@@ -242,6 +242,98 @@ function collideTrees(p, pad) {                          // kör-akadály: kitol
   }
 }
 
+// ===== Útkeresés (ADR-0016) =====
+// A* egy rácson a kiindulás és a cél köré vett ablakban; az akadályok (házak, fák) EGYSZER gyűlnek ki.
+// Korlátos (távolság + csomópontszám), hogy sosem fagyaszthassa a játékot; nincs út → null.
+const PATH_CELL = 20, PATH_MAX = 3000, PATH_MARGIN = 240, PATH_NODES = 12000, PATH_SNAP = 8;
+const CLEAR_FOOT = 12, CLEAR_VEH = 40;       // a szereplő/jármű sugara az akadályoktól
+function collectObstacles(cx, cy, r) { return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60) }; }
+function isBlocked(o, x, y, clear) {
+  for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
+  for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
+  return false;
+}
+function lineClearO(o, x0, y0, x1, y1, clear) {
+  const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(len / (PATH_CELL / 2)));
+  for (let i = 0; i <= n; i++) if (isBlocked(o, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, clear)) return false;
+  return true;
+}
+function blockedAt(x, y, clear) { return isBlocked(collectObstacles(x, y, ROAD_SPACING), x, y, clear); }
+function lineClear(x0, y0, x1, y1, clear) {
+  return lineClearO(collectObstacles((x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2 + 100), x0, y0, x1, y1, clear);
+}
+function findPath(x0, y0, x1, y1, clear) {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist > PATH_MAX) return null;
+  const bx0 = Math.min(x0, x1) - PATH_MARGIN, by0 = Math.min(y0, y1) - PATH_MARGIN;
+  const bx1 = Math.max(x0, x1) + PATH_MARGIN, by1 = Math.max(y0, y1) + PATH_MARGIN;
+  const o = collectObstacles((bx0 + bx1) / 2, (by0 + by1) / 2, Math.hypot(bx1 - bx0, by1 - by0) / 2);
+  if (lineClearO(o, x0, y0, x1, y1, clear)) return [{ x: x1, y: y1 }];       // szabad terep: egyenes
+  const cols = Math.ceil((bx1 - bx0) / PATH_CELL), rows = Math.ceil((by1 - by0) / PATH_CELL);
+  const state = new Uint8Array(cols * rows);                                  // 0 ismeretlen, 1 szabad, 2 foglalt
+  const cx = i => bx0 + (i + 0.5) * PATH_CELL, cy = j => by0 + (j + 0.5) * PATH_CELL;
+  const free = (i, j) => {
+    if (i < 0 || j < 0 || i >= cols || j >= rows) return false;
+    const k = j * cols + i;
+    if (!state[k]) state[k] = isBlocked(o, cx(i), cy(j), clear) ? 2 : 1;
+    return state[k] === 1;
+  };
+  const cellOf = (x, y) => [Math.min(cols - 1, Math.max(0, Math.floor((x - bx0) / PATH_CELL))), Math.min(rows - 1, Math.max(0, Math.floor((y - by0) / PATH_CELL)))];
+  const snap = (x, y) => {                                                   // a legközelebbi szabad cella (gyűrűkben)
+    const [ci, cj] = cellOf(x, y);
+    if (free(ci, cj)) return [ci, cj];
+    for (let r = 1; r <= PATH_SNAP; r++) {
+      let best = null, bd = Infinity;
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        if (Math.max(Math.abs(di), Math.abs(dj)) !== r || !free(ci + di, cj + dj)) continue;
+        const d = Math.hypot(cx(ci + di) - x, cy(cj + dj) - y);
+        if (d < bd) { bd = d; best = [ci + di, cj + dj]; }
+      }
+      if (best) return best;
+    }
+    return null;
+  };
+  const s = snap(x0, y0), g = snap(x1, y1);
+  if (!s || !g) return null;
+  // A*: bináris kupac [f, idx], oktil-heurisztika, nincs sarokvágás
+  const heap = [];
+  const push = (f, idx) => { heap.push([f, idx]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { let l = 2 * c + 1, r = l + 1, m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+  const SQ2 = Math.SQRT2, gi = g[0], gj = g[1];
+  const h = (i, j) => { const dx = Math.abs(i - gi), dy = Math.abs(j - gj); return dx + dy + (SQ2 - 2) * Math.min(dx, dy); };
+  const gs = new Float32Array(cols * rows).fill(Infinity), par = new Int32Array(cols * rows).fill(-1);
+  const sk = s[1] * cols + s[0], gk = gj * cols + gi;
+  gs[sk] = 0; push(h(s[0], s[1]), sk);
+  let expanded = 0, found = false;
+  while (heap.length) {
+    const [f, k] = pop(); const i = k % cols, j = (k / cols) | 0;
+    if (f > gs[k] + h(i, j) + 1e-3) continue;                                // elavult bejegyzés
+    if (k === gk) { found = true; break; }
+    if (++expanded > PATH_NODES) return null;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = i + di, nj = j + dj;
+      if (!free(ni, nj)) continue;
+      if (di && dj && (!free(i + di, j) || !free(i, j + dj))) continue;
+      const nk = nj * cols + ni, ng = gs[k] + (di && dj ? SQ2 : 1);
+      if (ng < gs[nk]) { gs[nk] = ng; par[nk] = k; push(ng + h(ni, nj), nk); }
+    }
+  }
+  if (!found) return null;
+  const cells = []; for (let k = gk; k !== -1 && k !== sk; k = par[k]) cells.push({ x: cx(k % cols), y: cy((k / cols) | 0) });
+  cells.reverse();
+  const goalFree = !isBlocked(o, x1, y1, clear);
+  if (cells.length) { if (goalFree) cells[cells.length - 1] = { x: x1, y: y1 }; } else cells.push(goalFree ? { x: x1, y: y1 } : { x: cx(gi), y: cy(gj) });
+  // sztringhúzás: a lehető legtávolabbi, még szabad rálátású pontra ugrunk
+  const P = [{ x: x0, y: y0 }].concat(cells), out = [];
+  for (let a = 0; a < P.length - 1;) {
+    let j = P.length - 1;
+    while (j > a + 1 && !lineClearO(o, P[a].x, P[a].y, P[j].x, P[j].y, clear)) j--;
+    out.push(P[j]); a = j;
+  }
+  return out;
+}
+
 // minden háznak egy kutya vagy macska, determinisztikusan a seedből; a kezdőpont a ház mellett
 const ANIMAL_ROAM = 60;          // ennyit kóborol a kezdőpont körül
 const BARK_RANGE = 130;          // ennyin belül két kutya egymásra ugat
@@ -1326,6 +1418,7 @@ netConnect();                                         // többjátékos mód, ha
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
   global.G = { player, net, netState, netReceive, updatePlayer, keys,
+    blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
     buildDrop, buildTake, netDrop, netTake,
     get localDropped() { return localDropped; }, dropHere, takeItem, groundItems,

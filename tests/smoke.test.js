@@ -658,6 +658,43 @@ check('controlsHint: asztali módban nyilak, érintős módban koppintás + E-go
   return /Nyilak/.test(a) && /Koppints/.test(b) && /E-gomb/.test(b) && !/Nyilak/.test(b);
 })());
 
+// --- Útkeresés ---
+check('blockedAt: ház belsejében igaz, az úton hamis', (() => {
+  const h = G.housesIn(0, 0, 3000)[0];
+  return G.blockedAt(h.x, h.y, 12) === true && G.blockedAt(0, 0, 12) === false;
+})());
+check('findPath: szabad terepen egyenes (egyetlen útpont = a cél)', (() => {
+  const p = G.findPath(0, 0, 300, 0, 12);
+  return !!p && p.length === 1 && Math.hypot(p[0].x - 300, p[0].y) < 1;
+})());
+check('findPath: a ház mögötti célhoz kerülő, ütközésmentes útvonalat ad', (() => {
+  const TOL = 25;
+  for (const h of G.housesIn(0, 0, 3000)) {
+    const a = { x: h.x - h.w / 2 - 40, y: h.y }, b = { x: h.x + h.w / 2 + 40, y: h.y };
+    if (G.blockedAt(a.x, a.y, 12) || G.blockedAt(b.x, b.y, 12) || G.lineClear(a.x, a.y, b.x, b.y, 12)) continue;
+    const p = G.findPath(a.x, a.y, b.x, b.y, 12);
+    if (!p || p.length < 2) return false;
+    let cx = a.x, cy = a.y;
+    for (const w of p) { if (!G.lineClear(cx, cy, w.x, w.y, 12)) return false; cx = w.x; cy = w.y; }
+    return Math.hypot(cx - b.x, cy - b.y) < TOL;
+  }
+  return false;                                           // kell lennie ilyen háznak a közelben
+})());
+check('findPath: akadályon belüli célt a legközelebbi szabad pontra igazítja', (() => {
+  const h = G.housesIn(0, 0, 3000)[0];
+  const p = G.findPath(0, 0, h.x, h.y, 12);
+  return !!p && p.length >= 1 && !G.blockedAt(p[p.length - 1].x, p[p.length - 1].y, 12);
+})());
+check('findPath: a falnak nyomódó kiindulásból is talál utat', (() => {
+  const h = G.housesIn(0, 0, 3000)[0];
+  const sx = h.x - h.w / 2 - 12, sy = h.y;               // pont az ütközési határon
+  return G.findPath(sx, sy, sx - 200, sy, 12) !== null;
+})());
+check('findPath: túl távoli célra null (nincs lefagyás), gyors', (() => {
+  const t0 = Date.now(); const p = G.findPath(0, 0, 9000, 0, 12);
+  return p === null && Date.now() - t0 < 500;
+})());
+
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
 const x0 = G.player.x;
 G.keys.ArrowRight = true;
