@@ -566,11 +566,32 @@ function toggleVehicle() {
   }
   if (best) { best.speed = 0; best.angle = best.a; player.riding = best; navClear(); }
 }
+// koppintásos vezetés: a cél felé fordul (arányosan), gyorsít; ha a cél a fékezési távon belül van, fékez
+function navVehicleInput(v, tx, ty, brakeDist) {
+  let diff = Math.atan2(ty - v.y, tx - v.x) - v.angle;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));     // -π..π
+  const turn = Math.max(-1, Math.min(1, diff * 3));
+  const dist = Math.hypot(tx - v.x, ty - v.y);
+  let fwd = 1;
+  if (dist < brakeDist) fwd = v.speed > 0 ? -1 : 0;
+  else if (Math.abs(diff) > 1.4 && v.speed > 200) fwd = -0.5;   // a cél mögöttünk van: lassítunk, hogy ráforduljunk
+  return { fwd, turn };
+}
 // vezetés: a nyilak a járművet irányítják, a kamera a járművet követi
 function updateDriving(dt) {
   const v = player.riding; if (!v) return;
-  const fwd = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
-  const turn = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  let fwd = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
+  let turn = (keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0);
+  if (anyArrow()) { if (nav.goal) navClear(); }          // a nyíl mindig felülírja a koppintásos célt
+  else if (nav.goal && !nav.indoor) {                    // koppintásos cél: útpontról útpontra
+    while (nav.pts.length && Math.hypot(nav.pts[0].x - v.x, nav.pts[0].y - v.y) <= (nav.pts.length > 1 ? 60 : 40)) nav.pts.shift();
+    if (!nav.pts.length || navStuck(dt, v.x, v.y)) navClear();
+    else {
+      const p = nav.pts[0], k = VEH[v.kind] || VEH.auto;
+      const brake = nav.pts.length === 1 ? v.speed * v.speed / (2 * k.accel) + 40 : 0;   // csak az utolsó pontnál fékez
+      ({ fwd, turn } = navVehicleInput(v, p.x, p.y, brake));
+    }
+  }
   updateVehiclePhysics(v, { fwd, turn }, dt);
   player.x = v.x; player.y = v.y; player.a = v.a;         // a kamera a járművet követi
 }
@@ -1502,6 +1523,7 @@ netConnect();                                         // többjátékos mód, ha
 if (typeof global !== 'undefined') {
   global.G = { player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
+    navVehicleInput,
     screenToWorld, isTap, handleTap, navSet, navClear, navStepFoot, get nav() { return nav; },
     resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
     buildDrop, buildTake, netDrop, netTake,

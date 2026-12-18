@@ -778,6 +778,25 @@ check('szobában a nyíl lenyomása törli a koppintásos célt', (() => {
   G.handleTap(G.W / 2, G.H / 2); G.keys.ArrowLeft = true; G.updateInterior(0.016); G.keys.ArrowLeft = false;
   const ok = !G.nav.goal; G.leaveHouse(); G.player.x = 0; G.player.y = 0; return ok;
 })());
+check('navVehicleInput: előre gyorsít, a cél felé fordul, közel fékez', (() => {
+  const v = { x: 0, y: 0, angle: 0, speed: 100, kind: 'auto' };
+  const ahead = G.navVehicleInput(v, 400, 0, 50);
+  const left = G.navVehicleInput(v, 0, -400, 50);          // negatív y felé: a szög csökken
+  const right = G.navVehicleInput(v, 0, 400, 50);
+  const near = G.navVehicleInput(v, 30, 0, 50);
+  return ahead.fwd === 1 && Math.abs(ahead.turn) < 0.2 && left.turn < 0 && right.turn > 0 && near.fwd < 0;
+})());
+check('autóval koppintott pontig vezet, megérkezik és nem kerengi (15 s alatt kész)', (() => {
+  G.navClear(); G.player.inHouse = null; G.player.riding = null;
+  const v = G.vehiclesIn(0, 0, 900).find(q => q.kind === 'auto') || G.vehiclesIn(0, 0, 900)[0];
+  v.speed = 0; v.angle = v.a; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+  const gx = v.x + Math.cos(v.angle) * 400 + Math.cos(v.angle + 1.2) * 120, gy = v.y + Math.sin(v.angle) * 400 + Math.sin(v.angle + 1.2) * 120;
+  const s = G.worldToScreen(gx, gy); G.handleTap(s[0], s[1]);
+  const had = !!G.nav.goal;
+  for (let i = 0; i < 940 && G.nav.goal; i++) G.updateDriving(0.016);
+  const done = !G.nav.goal && Math.hypot(v.x - gx, v.y - gy) < 80;
+  G.player.riding = null; G.navClear(); G.player.x = 0; G.player.y = 0; return had && done;
+})());
 
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
 const x0 = G.player.x;
