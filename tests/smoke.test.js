@@ -695,6 +695,61 @@ check('findPath: túl távoli célra null (nincs lefagyás), gyors', (() => {
   return p === null && Date.now() - t0 < 500;
 })());
 
+// --- Koppintás ---
+check('screenToWorld a worldToScreen inverze', (() => {
+  G.player.x = 120; G.player.y = -80;
+  const s = G.worldToScreen(500, 260), w = G.screenToWorld(s[0], s[1]);
+  G.player.x = 0; G.player.y = 0; return Math.hypot(w.x - 500, w.y - 260) < 0.01;
+})());
+check('isTap: rövid, kis mozgású érintés koppintás; húzás vagy hosszú nyomás nem', (() =>
+  G.isTap({ x: 10, y: 10, t: 0 }, { x: 14, y: 12, t: 120 }) &&
+  !G.isTap({ x: 10, y: 10, t: 0 }, { x: 60, y: 10, t: 120 }) &&
+  !G.isTap({ x: 10, y: 10, t: 0 }, { x: 10, y: 10, t: 900 }))());
+check('koppintás: a gyalogos az útvonalon halad és megérkezik, a cél törlődik', (() => {
+  G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = 0; G.player.y = 0;
+  const s = G.worldToScreen(300, 0); G.handleTap(s[0], s[1]);
+  if (!G.nav.goal) return false;
+  for (let i = 0; i < 400 && G.nav.goal; i++) G.updatePlayer(0.016);
+  const ok = !G.nav.goal && Math.hypot(G.player.x - 300, G.player.y) < 12;
+  G.player.x = 0; G.player.y = 0; return ok;
+})());
+check('koppintás: ház mögötti célhoz a játékos megkerüli a házat és odaér', (() => {
+  for (const h of G.housesIn(0, 0, 3000)) {
+    const a = { x: h.x - h.w / 2 - 40, y: h.y }, b = { x: h.x + h.w / 2 + 40, y: h.y };
+    if (G.blockedAt(a.x, a.y, 12) || G.blockedAt(b.x, b.y, 12) || G.lineClear(a.x, a.y, b.x, b.y, 12)) continue;
+    G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = a.x; G.player.y = a.y;
+    const s = G.worldToScreen(b.x, b.y); G.handleTap(s[0], s[1]);
+    for (let i = 0; i < 1500 && G.nav.goal; i++) G.updatePlayer(0.016);
+    const ok = !G.nav.goal && Math.hypot(G.player.x - b.x, G.player.y - b.y) < 25;
+    G.player.x = 0; G.player.y = 0; return ok;
+  }
+  return false;
+})());
+check('nyíl lenyomása azonnal törli a koppintásos célt', (() => {
+  G.navClear(); G.player.x = 0; G.player.y = 0;
+  const s = G.worldToScreen(300, 0); G.handleTap(s[0], s[1]);
+  G.keys.ArrowLeft = true; G.updatePlayer(0.016); G.keys.ArrowLeft = false;
+  const ok = !G.nav.goal; G.player.x = 0; G.player.y = 0; return ok;
+})());
+check('elakadás (1,5 mp alig mozdul) után a cél törlődik, a játékos nem megy a házba', (() => {
+  const h = G.housesIn(0, 0, 3000)[0];
+  G.navClear(); G.player.x = h.x - h.w / 2 - 14; G.player.y = h.y;
+  G.navSet({ x: h.x + h.w / 2 + 60, y: h.y }, [{ x: h.x + h.w / 2 + 60, y: h.y }]);   // egyenesen a házon át
+  for (let i = 0; i < 200 && G.nav.goal; i++) G.updatePlayer(0.016);
+  const ok = !G.nav.goal && !G.blockedAt(G.player.x, G.player.y, 4);
+  G.player.x = 0; G.player.y = 0; return ok;
+})());
+check('távoli (> 3000 px) koppintás nem fagy le: egyenes cél lesz', (() => {
+  G.navClear(); G.player.x = 0; G.player.y = 0;
+  const s = G.worldToScreen(9000, 0); const t0 = Date.now(); G.handleTap(s[0], s[1]);
+  const ok = Date.now() - t0 < 500 && G.nav.goal && G.nav.pts.length === 1; G.navClear(); return ok;
+})());
+check('házba lépéskor a koppintásos cél törlődik', (() => {
+  G.navClear(); G.player.x = 0; G.player.y = 0; G.navSet({ x: 50, y: 0 }, [{ x: 50, y: 0 }]);
+  const h = G.housesIn(0, 0, 3000)[0]; G.enterHouse(h); const a = !G.nav.goal; G.leaveHouse();
+  G.player.x = 0; G.player.y = 0; return a;
+})());
+
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
 const x0 = G.player.x;
 G.keys.ArrowRight = true;
