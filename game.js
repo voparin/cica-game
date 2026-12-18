@@ -478,7 +478,12 @@ function screenToWorld(sx, sy) {
 // koppintás = rövid, kis mozgású érintés (a húzás/nagyítás/mozgatás nem az)
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
-  if (player.inHouse) return;                            // a szoba (Task 4) külön ág
+  if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
+    if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
+    const r = player.inHouse, ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
+    navSet({ x: Math.max(16, Math.min(r.rw - 16, sx - ox)), y: Math.max(16, Math.min(r.rh - 16, sy - oy)) }, [], true);
+    return;
+  }
   const goal = screenToWorld(sx, sy);
   const clear = player.riding ? CLEAR_VEH : CLEAR_FOOT;
   navSet(goal, findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);   // nincs út / túl messze → egyenes
@@ -670,12 +675,18 @@ function onUse() {
 function updateInterior(dt) {
   if (!player.inHouse) return;
   const r = player.inHouse;
+  if (player.inBed || player.sitting != null) navClear();   // alvás/ülés megszakítja a koppintásos utat
   if (player.inBed) { player.sleepT += dt; if (player.sleepT > 2.2) player.inBed = false; return; }   // rövid alvás, majd felkel
   if (player.sitting != null) return;                    // ülés közben nincs mozgás (E-vel feláll)
   let dx = 0, dy = 0;
   if (keys.ArrowLeft) dx -= 1; if (keys.ArrowRight) dx += 1;
   if (keys.ArrowUp) dy -= 1; if (keys.ArrowDown) dy += 1;
-  if (dx || dy) { const n = Math.hypot(dx, dy); player.ix += (dx / n) * 180 * dt; player.iy += (dy / n) * 180 * dt; }
+  if (dx || dy) { if (nav.goal) navClear(); const n = Math.hypot(dx, dy); player.ix += (dx / n) * 180 * dt; player.iy += (dy / n) * 180 * dt; }
+  else if (nav.goal && nav.indoor) {                     // koppintásos cél a szobában: egyenesen, 180 px/s
+    const ex = nav.goal.x - player.ix, ey = nav.goal.y - player.iy, d = Math.hypot(ex, ey);
+    if (d <= 6) navClear();
+    else { const st = Math.min(d, 180 * dt); player.ix += ex / d * st; player.iy += ey / d * st; }
+  }
   player.ix = Math.max(16, Math.min(r.rw - 16, player.ix));   // a falakon belül
   player.iy = Math.max(16, Math.min(r.rh - 16, player.iy));
 }
@@ -885,6 +896,10 @@ function drawInterior() {
   else if (r.room && r.room.label) {                                        // egyéb speciális ház: a típus neve középen
     ctx.fillStyle = '#e8e2d4'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(r.room.label, ox + r.rw / 2, oy + r.rh / 2);
+  }
+  if (nav.goal && nav.indoor) {                                              // a koppintás helyén gyűrű
+    const k = 1 + 0.15 * Math.sin((time - nav.mark) * 6);
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(ox + nav.goal.x, oy + nav.goal.y, 14 * k, 7 * k, 0, 0, Math.PI * 2); ctx.stroke();
   }
   drawRoomHeader(ox, oy, r.rw, r.room);                                      // fejléc: teljes név + ikon (speciális típusnál)
   if (player.inBed) {

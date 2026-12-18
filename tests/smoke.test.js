@@ -749,6 +749,35 @@ check('házba lépéskor a koppintásos cél törlődik', (() => {
   const h = G.housesIn(0, 0, 3000)[0]; G.enterHouse(h); const a = !G.nav.goal; G.leaveHouse();
   G.player.x = 0; G.player.y = 0; return a;
 })());
+check('szobában koppintásra a játékos a falakon belüli pontra lép és megáll', (() => {
+  G.navClear(); G.player.inHouse = null;
+  const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  const r = G.player.inHouse, ox = G.W / 2 - r.rw / 2, oy = G.H / 2 - r.rh / 2;
+  G.handleTap(ox + r.rw / 2 + 40, oy + r.rh / 2 - 30);
+  const ok = G.nav.indoor && !!G.nav.goal;
+  for (let i = 0; i < 300 && G.nav.goal; i++) G.updateInterior(0.016);
+  const arrived = !G.nav.goal && Math.hypot(G.player.ix - (r.rw / 2 + 40), G.player.iy - (r.rh / 2 - 30)) < 8;
+  G.handleTap(ox - 500, oy - 500);                        // a szobán kívülre: a falra szorul
+  const clamped = !!G.nav.goal && G.nav.goal.x >= 16 && G.nav.goal.y >= 16;
+  G.navClear(); G.leaveHouse(); G.player.x = 0; G.player.y = 0; return ok && arrived && clamped;
+})());
+check('szobában ülve / alvás közben a koppintás nem csinál semmit', (() => {
+  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.player.sitting = 0; G.handleTap(G.W / 2, G.H / 2); const a = !G.nav.goal; G.player.sitting = null;
+  G.player.inBed = true; G.handleTap(G.W / 2, G.H / 2); const b = !G.nav.goal; G.player.inBed = false;
+  G.leaveHouse(); G.player.x = 0; G.player.y = 0; return a && b;
+})());
+check('szobában ha leülünk/lefekszünk, a koppintásos cél törlődik (nem sétál tovább felálláskor)', (() => {
+  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.handleTap(G.W / 2, G.H / 2); G.player.sitting = 0; G.updateInterior(0.016); const a = !G.nav.goal; G.player.sitting = null;
+  G.handleTap(G.W / 2, G.H / 2); G.player.inBed = true; G.updateInterior(0.016); const b = !G.nav.goal; G.player.inBed = false;
+  G.leaveHouse(); G.player.x = 0; G.player.y = 0; return a && b;
+})());
+check('szobában a nyíl lenyomása törli a koppintásos célt', (() => {
+  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.handleTap(G.W / 2, G.H / 2); G.keys.ArrowLeft = true; G.updateInterior(0.016); G.keys.ArrowLeft = false;
+  const ok = !G.nav.goal; G.leaveHouse(); G.player.x = 0; G.player.y = 0; return ok;
+})());
 
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
 const x0 = G.player.x;
