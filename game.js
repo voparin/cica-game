@@ -21,7 +21,12 @@ window.addEventListener('resize', resize);
 resize();
 
 // ===== Érintős mód (ADR-0016) =====
-let touchMode = ('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+// telefon/táblagép = az ELSŐDLEGES mutató durva (ujj); az érintőképernyős laptop egérrel/érintőpaddal asztali marad
+function detectTouch() {
+  if (typeof window.matchMedia === 'function') return !!window.matchMedia('(pointer: coarse)').matches;
+  return ('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+}
+let touchMode = detectTouch();
 function setTouchMode(on) {
   touchMode = !!on;
   if (typeof document !== 'undefined' && document.body && document.body.classList) document.body.classList.toggle('touch', touchMode);
@@ -446,10 +451,11 @@ window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys
 // ===== Koppintásos mozgás (ADR-0016) =====
 // A koppintás pontja a cél; a gyalogos/jármű a findPath útpontjait követi. Nyíl lenyomása, megérkezés,
 // elakadás (1,5 mp alatt < 20 px), házba lépés és jármű be-/kiszállás törli a célt.
-const nav = { goal: null, pts: [], indoor: false, refX: 0, refY: 0, refT: 0, mark: 0 };
+const nav = { goal: null, pts: [], indoor: false, refX: 0, refY: 0, refT: 0, mark: 0, bestD: Infinity, bestT: 0 };
 function navSet(goal, pts, indoor = false) {
   nav.goal = goal; nav.pts = pts.slice(); nav.indoor = indoor; nav.mark = time;
   nav.refX = indoor ? player.ix : player.x; nav.refY = indoor ? player.iy : player.y; nav.refT = 0;
+  nav.bestD = Infinity; nav.bestT = 0;
 }
 function navClear() { nav.goal = null; nav.pts = []; nav.indoor = false; }
 function anyArrow() { return !!(keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown); }
@@ -494,18 +500,31 @@ function drawNavMark() {                                 // gyűrű a célponton
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(sx, sy, 16 * k, 8 * k, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(47,111,208,.95)'; ctx.beginPath(); ctx.ellipse(sx, sy, 10 * k, 5 * k, 0, 0, Math.PI * 2); ctx.stroke();
 }
-let tapDown = null, pointersDown = 0, multiTouch = false;
+// az érintések követése pointerId szerint: az elsődleges ujj lenyomása mindig tiszta lappal indul
+// (egy elveszett pointerup nem némíthatja el végleg a koppintást); 2+ ujj = nem koppintás
+function makeTapTracker() {
+  const active = new Set(); let first = null, multi = false;
+  return {
+    down(p) { if (p.primary) { active.clear(); multi = false; } active.add(p.id); if (active.size > 1) multi = true; else first = p; },
+    up(p) {
+      active.delete(p.id);
+      const tap = (!multi && first && first.id === p.id && isTap(first, p)) ? p : null;
+      if (!active.size) { first = null; multi = false; }
+      return tap;
+    },
+    cancel() { active.clear(); first = null; multi = false; },
+  };
+}
 if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu böngészőben nincs
-  const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
-  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') return; pointersDown++; if (pointersDown > 1) multiTouch = true; tapDown = pos(e); });
+  const tracker = makeTapTracker();
+  const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); });
   canvas.addEventListener('pointerup', e => {
     if (e.pointerType === 'mouse') return;
-    pointersDown = Math.max(0, pointersDown - 1);
-    const u = pos(e);
-    if (tapDown && !multiTouch && isTap(tapDown, u)) { handleTap(u.x, u.y); goFullscreenOnce(); }
-    if (!pointersDown) { tapDown = null; multiTouch = false; }
+    const tap = tracker.up(pos(e));
+    if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
-  canvas.addEventListener('pointercancel', () => { pointersDown = 0; tapDown = null; multiTouch = false; });
+  canvas.addEventListener('pointercancel', () => tracker.cancel());
 }
 
 function updatePlayer(dt) {
@@ -585,6 +604,12 @@ function updateDriving(dt) {
   if (anyArrow()) { if (nav.goal) navClear(); }          // a nyíl mindig felülírja a koppintásos célt
   else if (nav.goal && !nav.indoor) {                    // koppintásos cél: útpontról útpontra
     while (nav.pts.length && Math.hypot(nav.pts[0].x - v.x, nav.pts[0].y - v.y) <= (nav.pts.length > 1 ? 60 : 40)) nav.pts.shift();
+    if (nav.pts.length) {                                // kerengés ellen: ha 5 mp-ig nem került közelebb az útponthoz, eldobjuk
+      if (nav.bestFor !== nav.pts[0]) { nav.bestFor = nav.pts[0]; nav.bestD = Infinity; nav.bestT = 0; }   // új útpont: új mérés
+      const d = Math.hypot(nav.pts[0].x - v.x, nav.pts[0].y - v.y);
+      if (d < nav.bestD - 5) { nav.bestD = d; nav.bestT = 0; }
+      else if ((nav.bestT += dt) > 5) { nav.pts.shift(); nav.bestD = Infinity; nav.bestT = 0; }
+    }
     if (!nav.pts.length || navStuck(dt, v.x, v.y)) navClear();
     else {
       const p = nav.pts[0], k = VEH[v.kind] || VEH.auto;
@@ -1523,7 +1548,7 @@ netConnect();                                         // többjátékos mód, ha
 if (typeof global !== 'undefined') {
   global.G = { player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
-    navVehicleInput,
+    navVehicleInput, detectTouch, makeTapTracker,
     screenToWorld, isTap, handleTap, navSet, navClear, navStepFoot, get nav() { return nav; },
     resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
     buildDrop, buildTake, netDrop, netTake,

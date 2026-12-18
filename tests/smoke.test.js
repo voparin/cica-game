@@ -786,6 +786,43 @@ check('navVehicleInput: előre gyorsít, a cél felé fordul, közel fékez', ((
   const near = G.navVehicleInput(v, 30, 0, 50);
   return ahead.fwd === 1 && Math.abs(ahead.turn) < 0.2 && left.turn < 0 && right.turn > 0 && near.fwd < 0;
 })());
+check('detectTouch: az elsődleges mutató dönt (érintőképernyős laptop = nem telefon)', (() => {
+  const old = window.matchMedia, oldT = window.ontouchstart;
+  window.ontouchstart = null;                                           // van érintés-API
+  window.matchMedia = q => ({ matches: false });                        // de az elsődleges mutató pontos (egér)
+  const laptop = G.detectTouch();
+  window.matchMedia = q => ({ matches: /coarse/.test(q) });             // telefon: durva mutató
+  const phone = G.detectTouch();
+  window.matchMedia = undefined;                                        // nincs matchMedia: az érintés-API dönt
+  const fallback = G.detectTouch();
+  delete window.ontouchstart; const none = G.detectTouch();
+  window.matchMedia = old; if (oldT !== undefined) window.ontouchstart = oldT;
+  return laptop === false && phone === true && fallback === true && none === false;
+})());
+check('tapTracker: elveszett pointerup után sem némul el a koppintás', (() => {
+  const t = G.makeTapTracker();
+  t.down({ id: 1, primary: true, x: 10, y: 10, t: 0 });                 // ennek az up-ja sosem érkezik
+  t.down({ id: 2, primary: true, x: 50, y: 50, t: 1000 });
+  const tap = t.up({ id: 2, x: 52, y: 51, t: 1100 });
+  return !!tap && tap.x === 52 && tap.y === 51;
+})());
+check('tapTracker: húzás és kétujjas mozdulat nem koppintás', (() => {
+  const t = G.makeTapTracker();
+  t.down({ id: 1, primary: true, x: 10, y: 10, t: 0 });
+  const drag = t.up({ id: 1, x: 90, y: 10, t: 100 });
+  t.down({ id: 1, primary: true, x: 10, y: 10, t: 200 }); t.down({ id: 2, primary: false, x: 60, y: 10, t: 210 });
+  const a = t.up({ id: 2, x: 61, y: 10, t: 300 }), b = t.up({ id: 1, x: 11, y: 10, t: 310 });
+  t.down({ id: 3, primary: true, x: 5, y: 5, t: 400 }); const ok = t.up({ id: 3, x: 6, y: 5, t: 450 });   // utána újra működik
+  return !drag && !a && !b && !!ok;
+})());
+check('autó: ha egy köztes útpont a fordulókörén belül van, nem kerengi örökké', (() => {
+  G.navClear(); G.player.inHouse = null;
+  const v = { x: 0, y: 0, angle: 0, a: 0, speed: 520, kind: 'auto' }; G.player.riding = v;
+  const goal = { x: 700, y: 0 };
+  G.navSet(goal, [{ x: 0, y: 100 }, goal]);                             // az első útpont oldalt, a fordulókörön belül
+  for (let i = 0; i < 2200 && G.nav.goal; i++) G.updateDriving(0.016);  // 35 s
+  const ok = !G.nav.goal; G.player.riding = null; G.navClear(); G.player.x = 0; G.player.y = 0; return ok;
+})());
 check('autóval koppintott pontig vezet, megérkezik és nem kerengi (15 s alatt kész)', (() => {
   G.navClear(); G.player.inHouse = null; G.player.riding = null;
   const v = G.vehiclesIn(0, 0, 900).find(q => q.kind === 'auto') || G.vehiclesIn(0, 0, 900)[0];
