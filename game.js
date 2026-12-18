@@ -567,7 +567,17 @@ function updateVehiclePhysics(v, input, dt) {
   collideTrees(v, 12);
 }
 
-const ENTER_RANGE = 46;          // ennyin belül lehet be-/felszállni
+const ENTER_RANGE = 34;          // a jármű TESTÉNEK széléhez mért távolság, ennyin belül lehet be-/felszállni
+// a jármű alapterülete (a rajzolt test fél-hossza/fél-szélessége; a ló fejét-farkát is belefoglalja)
+const VEH_BODY = { auto: { hl: 60, hw: 30 }, lo: { hl: 80, hw: 20 } };
+// a (x,y) pont távolsága a jármű (elforgatott) téglalap-testétől; a testen belül 0.
+// A középponttól mérni nem jó: a ló 104 px hosszú, a feje a középtől ~94 px-re van.
+function vehicleReach(v, x, y) {
+  const b = VEH_BODY[v.kind] || VEH_BODY.auto, ang = v.a != null ? v.a : v.angle || 0, c = Math.cos(ang), sn = Math.sin(ang);
+  const dx = x - v.x, dy = y - v.y;
+  const lx = dx * c + dy * sn, ly = -dx * sn + dy * c;          // a jármű saját koordinátái
+  return Math.hypot(Math.max(Math.abs(lx) - b.hl, 0), Math.max(Math.abs(ly) - b.hw, 0));
+}
 function toggleVehicle() {
   if (player.inHouse) return;                             // házban nincs jármű
   if (player.riding) {                                    // kiszállás a jármű mellé
@@ -579,8 +589,8 @@ function toggleVehicle() {
     return;
   }
   let best = null, bestD = ENTER_RANGE;                   // a legközelebbi jármű a sugáron belül
-  for (const v of vehiclesIn(player.x, player.y, ENTER_RANGE * 2)) {
-    const d = Math.hypot(v.x - player.x, v.y - player.y);
+  for (const v of vehiclesIn(player.x, player.y, 200)) {
+    const d = vehicleReach(v, player.x, player.y);
     if (d < bestD) { bestD = d; best = v; }
   }
   if (best) { best.speed = 0; best.angle = best.a; player.riding = best; navClear(); }
@@ -1562,7 +1572,7 @@ if (typeof global !== 'undefined') {
     treesIn, treesInBlock, collideTrees, TREE_R, occludesDoor, treeBlocksDoor,
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
-    updateVehiclePhysics, VEH,
+    updateVehiclePhysics, VEH, vehicleReach,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
     roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,

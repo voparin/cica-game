@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.15.1 – 2026-12-18
+
+- Javítás: a lóra/autóba a jármű teste mellett (fej, nyak, far, oldal) bárhol fel lehet
+  szállni. Eddig a felszállási távolságot a jármű közepétől mértük (46 px), így a ló feje
+  vagy hátsó része mellett állva az `E` nem szállított fel – koppintással, a ló rajzára
+  koppintva derült ki. Most a jármű téglalap-testétől mérjük (34 px).
+
 ## 0.15.0 – 2026-12-18
 
 - A játék telefonon is játszható (fekvő tájolásban, csak érintéssel): koppintásra a

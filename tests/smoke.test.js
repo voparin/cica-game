@@ -343,6 +343,16 @@ check('a közeli járműbe beszáll, majd kiszáll', (() => {
   G.toggleVehicle();
   return inside && !G.player.riding;
 })());
+check('a ló/autó testének bármelyik oldalánál (fej, nyak, far) fel lehet szállni, a távolabbról nem', (() => {
+  const place = (v, lx, ly) => { const c = Math.cos(v.a), sn = Math.sin(v.a); G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
+    G.player.x = v.x + lx * c - ly * sn; G.player.y = v.y + lx * sn + ly * c; G.toggleVehicle(); const r = !!G.player.riding; G.player.riding = null; return r; };
+  const horse = G.vehiclesIn(0, 0, 6000).find(q => q.kind === 'lo'), car = G.vehiclesIn(0, 0, 6000).find(q => q.kind === 'auto');
+  const okHorse = place(horse, 0, 30) && place(horse, 60, 28) && place(horse, 95, 0) && place(horse, -70, 0) && place(horse, 50, 25);   // közép, fej, a fej előtt, far, nyak
+  const okCar = place(car, 0, 50) && place(car, 85, 0) && place(car, -85, 0) && place(car, 55, 45);
+  const farHorse = place(horse, 0, 90) || place(horse, 140, 0) || place(horse, -130, 0);       // túl messze: nem száll fel
+  const farCar = place(car, 0, 110) || place(car, 150, 0);
+  return okHorse && okCar && !farHorse && !farCar;
+})());
 check('messziről nincs beszállás', (() => {
   G.player.riding = null; G.player.x = 1e6; G.player.y = 1e6; G.toggleVehicle(); return !G.player.riding;
 })());
