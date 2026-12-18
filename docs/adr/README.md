@@ -20,3 +20,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0013](0013-szoba-interakciok-es-halo-mezok.md) | Szoba-interakciók és a hold/bed hálózati mezők | Elfogadva | 2026-11-17 |
 | [0014](0014-megosztott-letett-targyak.md) | Megosztott, perzisztens letett tárgyak (az első közös világállapot) | Elfogadva | 2026-11-18 |
 | [0015](0015-iskolai-szo-es-matek.md) | Iskolai szó és matek – futásidejű, váltakozó tartalom | Elfogadva | 2026-11-18 |
+| [0016](0016-erintos-bemenet-es-utkereses.md) | Érintős bemenet és útkeresés (telefonon játszható) | Elfogadva | 2026-12-18 |

@@ -34,6 +34,11 @@ követi.
 - **Nyilak:** gyalogos mozgás; járműben vezetés (fel/le gyorsít-fékez, bal/jobb forgat).
 - **E:** kontextusfüggő – ajtó közelében ház be/ki (külön belső szoba), jármű
   közelében be-/felszállás (autó / ló), járműből kiszállás.
+- **Telefon (ADR-0016):** fekvő tájolás, csak érintéssel. Koppintás = cél (`handleTap`,
+  `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
+  (jobb alul, DOM) az `onUse()`-t hívja. A nyíl mindig felülírja a célt; az egér
+  pointer-eseményeit figyelmen kívül hagyjuk. Új, a világban megjelenő akadályt a
+  `collectObstacles`-ba (házak/fák) is vedd fel, hogy az útkereső kikerülje.
 
 ## Látvány (2.5D izometrikus, ADR-0006–0008)
 

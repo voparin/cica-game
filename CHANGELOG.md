@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.15.0 – 2026-12-18
+
+- A játék telefonon is játszható (fekvő tájolásban, csak érintéssel): koppintásra a
+  játékos odasétál, a jármű odavezet, a szobában odalép; a házakat és fákat kikerüli
+  (útkeresés). Az `E`-gomb jobb alul a képernyőn van; a nyíl (billentyű) mindig felülírja.
+- Éles kép telefonon (a képernyő sűrűségéhez igazodó vászon), álló tájolásnál
+  „Fordítsd fekvőre a telefont" felirat, érintős súgó; a böngésző nagyítása és mozgatása engedélyezett.
+- Az asztali (billentyűzetes) játék és a szerver változatlan.
+
 ## 0.14.0 – 2026-11-18
 
 - Az iskolában a nyitott könyvben mindig más-más értelmes szó látszik a tanult
