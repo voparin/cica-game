@@ -647,6 +647,16 @@ check('netState házban a bejárati ajtó pozícióját küldi (nem a belső koo
 })());
 check('a netConnect függvény létezik (a szerver ezt várja a kiszolgált fájlban)', /netConnect/.test(src));
 check('a vászon méretet kapott (resize lefutott)', G.W === 1280 && G.H === 720);
+check('resize: a belső felbontás a DPR-t követi (max 2×), a logikai W/H marad', (() => {
+  window.devicePixelRatio = 3; G.resize();
+  const ok = G.canvas.width === 1280 * 2 && G.canvas.height === 720 * 2 && G.W === 1280 && G.H === 720;
+  window.devicePixelRatio = 1; G.resize(); return ok && G.canvas.width === 1280;
+})());
+check('controlsHint: asztali módban nyilak, érintős módban koppintás + E-gomb', (() => {
+  G.setTouchMode(false); const a = G.controlsHint();
+  G.setTouchMode(true); const b = G.controlsHint(); G.setTouchMode(false);
+  return /Nyilak/.test(a) && /Koppints/.test(b) && /E-gomb/.test(b) && !/Nyilak/.test(b);
+})());
 
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
 const x0 = G.player.x;

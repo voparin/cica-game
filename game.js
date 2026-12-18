@@ -5,10 +5,51 @@
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-let W = 0, H = 0;
-function resize() { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; }
+let W = 0, H = 0, DPR = 1;
+// A logikai méret (W×H) CSS-pixel; a vászon belső felbontása a képernyő sűrűségét követi (max. 2×),
+// így telefonon éles a kép. A layout-viewport méretét használjuk, hogy a böngészős csippentéses
+// nagyítás ne állítsa át a vásznat (ADR-0016).
+function resize() {
+  const de = typeof document !== 'undefined' ? document.documentElement : null;
+  W = (de && de.clientWidth) || window.innerWidth;
+  H = (de && de.clientHeight) || window.innerHeight;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  if (canvas.style) { canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
+}
 window.addEventListener('resize', resize);
 resize();
+
+// ===== Érintős mód (ADR-0016) =====
+let touchMode = ('ontouchstart' in window) || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+function setTouchMode(on) {
+  touchMode = !!on;
+  if (typeof document !== 'undefined' && document.body && document.body.classList) document.body.classList.toggle('touch', touchMode);
+}
+setTouchMode(touchMode);
+// a vezérlés-súgó szövege: asztalon nyilak + E, telefonon koppintás + E-gomb
+function controlsHint() {
+  const act = player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy';
+  return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act;
+}
+// az E-gomb (DOM) az onUse()-t hívja; az első érintésre teljes képernyő (ahol a böngésző engedi)
+{
+  const btn = typeof document !== 'undefined' && document.getElementById ? document.getElementById('eBtn') : null;
+  if (btn && typeof btn.addEventListener === 'function') {
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); goFullscreenOnce(); onUse(); });
+  }
+}
+let fullscreenTried = false;
+function goFullscreenOnce() {
+  if (fullscreenTried || !touchMode || typeof document === 'undefined') return;
+  fullscreenTried = true;
+  try {
+    const de = document.documentElement;
+    const p = de && de.requestFullscreen ? de.requestFullscreen() : null;
+    const lock = () => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+    if (p && p.then) p.then(lock, () => {}); else lock();
+  } catch (e) { /* nem támogatott (pl. iOS Safari) */ }
+}
 
 // ===== Világ (végtelen, determinisztikus generálás) – ADR-0003 =====
 // Minden a pozícióból számolódik: nincs világbejárás, mindig csak a kamera körüli cellák.
@@ -709,7 +750,7 @@ function drawInterior() {
     drawPerson(ox + player.ix, oy + player.iy, 0, player.color, player.name, player.holding);
   }
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const hint = (r.room && r.room.school) ? 'E: pad (szó) / tábla (matek) / kijárat' : 'E: kijárat';
+  const hint = (r.room && r.room.school) ? (touchMode ? 'E-gomb' : 'E') + ': pad (szó) / tábla (matek) / kijárat' : (touchMode ? 'E-gomb' : 'E') + ': kijárat';
   ctx.fillText(hint, 12, 24);
 }
 
@@ -1170,7 +1211,7 @@ function draw() {
   // HUD
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
   ctx.fillText(net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', 12, 22);
-  ctx.fillText('Nyilak: mozgás/vezetés   E: ' + (player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy'), 12, 40);
+  ctx.fillText(controlsHint(), 12, 40);
 }
 
 // ===== Többjátékos mód (ADR-0002) =====
@@ -1270,6 +1311,7 @@ function frame(now) {
   const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;   // nagy ugrásokat levágjuk (háttérből visszatérés)
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
   updateNet(dt);
@@ -1284,6 +1326,7 @@ netConnect();                                         // többjátékos mód, ha
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
   global.G = { player, net, netState, netReceive, updatePlayer, keys,
+    resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
     buildDrop, buildTake, netDrop, netTake,
     get localDropped() { return localDropped; }, dropHere, takeItem, groundItems,
     hash32, rand01, onRoad, nearestRoad, ROAD_SPACING, ROAD_HALF,
