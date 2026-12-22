@@ -64,6 +64,6 @@ Az **alapterület (w×h) marad**; a funkciót tető-felépítmények és falrés
   szinten) kissé nagyobb, mint a tényleges rajz, ezért néhány ház alacsonyabb lesz.
 - (−) A rajzmennyiség házanként nő (a falrészletek ≤ ~60 rajzművelet/ház). Ezt a smoke teszt
   `drawCity` időmérése őrzi: 3840×2160-ban, a legtöbb házat mutató városközpontban a teljes
-  `drawCity` (házak + felépítmények + falrészletek, kamu ctx-szel) átlag ≤ 12 ms/képkocka;
+  `drawCity` (házak + felépítmények + falrészletek, kamu ctx-szel) átlag ≤ 30 ms/képkocka (helyben ~6 ms, a CI-gépen ~14 ms, ezért a határ a durva visszaesést fogja);
   a korábbi 6 ms-os határ csak a talajt és az utakat mérte.
 - (−) A `houseFeatures` megosztott, befagyasztott tábla: nem módosítható.
