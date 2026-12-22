@@ -31,7 +31,7 @@
 
 ---
 
-### 1. feladat: Átkelési helyek (`crossingsIn`, `crossingAnimal`)
+### Task 1: Átkelési helyek (`crossingsIn`, `crossingAnimal`)
 
 **Fájlok:** módosítás `world.js`; teszt `tests/world.test.js`
 
@@ -51,7 +51,7 @@
 
 ---
 
-### 2. feladat: Figyelmeztető táblák (`signsIn` új fajták)
+### Task 2: Figyelmeztető táblák (`signsIn` új fajták)
 
 **Fájlok:** módosítás `world.js`; teszt `tests/world.test.js`
 
@@ -66,7 +66,7 @@
 
 ---
 
-### 3. feladat: Lámpák (`lightsIn`, `lightState`)
+### Task 3: Lámpák (`lightsIn`, `lightState`)
 
 **Fájlok:** módosítás `world.js`; teszt `tests/world.test.js`
 
@@ -81,7 +81,7 @@
 
 ---
 
-### 4. feladat: Állatok a `game.js`-ben (rajzlista, rajz, enyhe ütközés)
+### Task 4: Állatok a `game.js`-ben (rajzlista, rajz, enyhe ütközés)
 
 **Fájlok:** módosítás `game.js`, `tests/smoke.test.js`
 
@@ -97,7 +97,7 @@
 
 ---
 
-### 5. feladat: Lámpák és táblák rajza
+### Task 5: Lámpák és táblák rajza
 
 **Fájlok:** módosítás `game.js`, `tests/smoke.test.js`
 
@@ -112,7 +112,7 @@
 
 ---
 
-### 6. feladat: Dokumentáció
+### Task 6: Dokumentáció
 
 **Fájlok:** létrehozás `docs/adr/0018-atkelo-allatok-es-lampak.md`; módosítás `docs/adr/README.md`, `CHANGELOG.md`, `CLAUDE.md`
 
