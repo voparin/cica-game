@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.18.0 – 2026-12-22
+
+- A speciális épületek a funkciójukat mutatják: a gyárnak fűrészfogas teteje, kéményei és
+  rolós kapuja van; az iskolának óratornya és két sor ablaka; az irodának tetődoboza,
+  antennája és sűrű ablakrácsa; a boltnak tetőperemes teteje, kirakata és csíkos napellenzője;
+  az étteremnek tetőterasza, kéménye, ablakai és az ajtó melletti lámpása. A lakóházak ablakai
+  is kaptak részleteket.
+- Az épületek alapterülete, ütközése, ajtaja és belseje nem változott; a felépítmények a
+  háztető hátsó felén állnak, és egy ház sem takarja másik ház ajtaját.
+- Mentett adatokat és a szervert nem érinti (nincs hálózati változás, a világverzió marad);
+  szerver-kiadás nem kell.
+
 ## 0.17.0 – 2026-12-22
 
 - Az országutakon időnként átugrik egy nyúl, őz vagy róka, a mezők mellett átballag egy

@@ -12,7 +12,7 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
@@ -65,6 +65,12 @@ követi.
 - Háztípusok (ADR-0010): `houseType(seed)` (lakóház/gyár/iskola/iroda/bolt/étterem),
   a speciálisok jele `houseSign` szerint az ajtó fölött; a belső `roomFor(type)` –
   a lakóház berendezett (`drawBedroom`, felirat nélkül), a többi a típus nevével.
+  Funkciót mutató külső (ADR-0019): az alapterület marad; a tető-felépítmények (kémény,
+  fűrészfog, óratorony, antenna, tetődoboz, tetőperem, terasz) a `World.houseFeatures(type)`
+  táblából (`HOUSE_FEATURES`) jönnek, a `drawRoofFeatures` rajzolja; a falrészleteket
+  (ablakok, gyári kapu, napellenző, lámpás) a `drawWallDetails` + `windowSlots` adja.
+  **Új felépítmény a `HOUSE_FEATURES`-be kerül** (a `silhouette`/`coversDoor` onnan olvassa,
+  így a takarás vele marad egy forrásból), a rajza a `drawRoofFeatures`-be.
 - Házrajz (ADR-0011): csak a kamera felőli falak (`visibleWalls`) + körvonal
   (nem átlátszó), nagy ajtó. Fák és állatok (ADR-0012): `treesIn`/`collideTrees`
   (ütközés), `animalFor`/`animalPose` (kóborló kutya/macska, a seedből + időből).
