@@ -1874,39 +1874,163 @@ function vehPt(sx, sy, a, lx, ly, lz = 0) {
 }
 function fillPoly(pts, fill) { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); }
 
-// autó: rendes KABRIÓ a talajon, menetirányba forgatva (nem dől); test, motorháztető,
-// nyitott utastér két üléssel, szélvédő, kerekek, fényszóró
-function drawCarSprite(sx, sy, a, color, name, model) {   // model: a Task 3-ig nem használt (egyelőre mindenki kabrió)
-  const LEN = 120, WID = 60, col = color || '#d42020';
-  const BELT = 20;                                       // a karosszéria „övvonala" (oldalmagasság)
-  drawShadow(sx, sy, 46, 22);
-  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz);
-  const hl = LEN / 2, hw = WID / 2;
-  // kerekek (a talajon, a test alatt), kissé kiállva
-  ctx.fillStyle = '#111';
-  for (const [lx, ly] of [[hl * 0.6, -hw - 2], [hl * 0.6, hw + 2], [-hl * 0.6, -hw - 2], [-hl * 0.6, hw + 2]]) {
-    const w = P(lx, ly, 3); ctx.beginPath(); ctx.ellipse(w[0], w[1], 10, 7, 0, 0, Math.PI * 2); ctx.fill();
+// ===== Lányos autómodellek (kabrió, bogár, kupé, kisbusz, limuzin) =====
+// Mind a VEH_BODY.auto (120×60) testén belül marad, ugyanazzal a vehPt-vetítéssel; nincs véletlen
+// (a díszek a karosszéria színéből / fix puha színekből), modellenként ≲ 50 rajzművelet.
+const CAR_GLASS = 'rgba(190,224,255,0.78)', CAR_SOFT = '#ffd6e8', CAR_HOT = '#ff5fa2';
+function carHeart(x, y, r, col) {                       // lapos szív-matrica (képernyő-koordinátában)
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(x, y + r * 0.9);
+  ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.2, x, y - r * 0.4);
+  ctx.bezierCurveTo(x + r * 0.7, y - r * 1.2, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+  ctx.closePath(); ctx.fill();
+}
+function carFlower(x, y, r, petal, center) {            // ötszirmú virág: szirmok egy úton, középpont
+  ctx.fillStyle = petal; ctx.beginPath();
+  for (let k = 0; k < 5; k++) {
+    const t = k * Math.PI * 2 / 5 - Math.PI / 2, px = x + Math.cos(t) * r * 0.9, py = y + Math.sin(t) * r * 0.9;
+    ctx.moveTo(px + r * 0.6, py); ctx.arc(px, py, r * 0.6, 0, Math.PI * 2);
   }
-  // oldalfalak (mind a 4, hátulról előre a kamerához: -y, -x, +x, +y) – legyen térfogata minden irányból
-  const side = (p0, p1, dark) => fillPoly([P(p0[0], p0[1], 0), P(p1[0], p1[1], 0), P(p1[0], p1[1], BELT), P(p0[0], p0[1], BELT)], shade(col, dark));
-  side([hl, -hw], [-hl, -hw], 0.1);                      // hátsó-bal oldal (távolabb)
-  side([hl, -hw], [hl, hw], 0.18);                       // eleje (orr)
-  side([-hl, -hw], [-hl, hw], 0.34);                     // hátulja (far)
-  side([hl, hw], [-hl, hw], 0.26);                       // kamera felőli oldal
-  // alsó karosszéria-lap (övvonal magasságában)
-  fillPoly([P(hl, -hw, BELT), P(hl, hw, BELT), P(-hl, hw, BELT), P(-hl, -hw, BELT)], col);
-  // motorháztető elöl + csomagtartó hátul (kissé lejtve, hogy legyen eleje/hátulja)
+  ctx.fill();
+  ctx.fillStyle = center; ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0, Math.PI * 2); ctx.fill();
+}
+function carBow(x, y, s, col) {                         // masni: két háromszög + csomó
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(x, y); ctx.lineTo(x - s * 1.7, y - s); ctx.lineTo(x - s * 1.7, y + s); ctx.closePath();
+  ctx.moveTo(x, y); ctx.lineTo(x + s * 1.7, y - s); ctx.lineTo(x + s * 1.7, y + s); ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = shade(col, 0.25); ctx.beginPath(); ctx.arc(x, y, s * 0.55, 0, Math.PI * 2); ctx.fill();
+}
+// melyik oldal (+1 = +y, -1 = -y) van közelebb a kamerához (lejjebb a képernyőn)
+function carNear(P, hw) { return P(0, hw, 0)[1] >= P(0, -hw, 0)[1] ? 1 : -1; }
+// kerekek az adott oldalon (ly előjele = side); sparkle: csillogó kerékagy
+function carWheels(P, xs, ly, side, sparkle) {
+  for (const lx of xs) {
+    const w = P(lx, ly * side, 3);
+    ctx.fillStyle = '#1b1b22'; ctx.beginPath(); ctx.ellipse(w[0], w[1], 10, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = sparkle ? '#fff' : '#e6e6ee'; ctx.beginPath(); ctx.ellipse(w[0], w[1], 4.5, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+    if (sparkle) {                                      // csillag-szikra a kerékagyon
+      ctx.strokeStyle = '#ff9ccb'; ctx.lineWidth = 1.2; ctx.beginPath();
+      ctx.moveTo(w[0] - 7, w[1]); ctx.lineTo(w[0] + 7, w[1]); ctx.moveTo(w[0], w[1] - 5); ctx.lineTo(w[0], w[1] + 5);
+      ctx.moveTo(w[0] - 4, w[1] - 3); ctx.lineTo(w[0] + 4, w[1] + 3); ctx.moveTo(w[0] - 4, w[1] + 3); ctx.lineTo(w[0] + 4, w[1] - 3);
+      ctx.stroke();
+    }
+  }
+}
+// téglatest-oldalfalak távolról közelre rendezve (a magas testnél is helyes takarás); deco(fal) az adott fal
+// után rajzol: fal.W(u, z) a fal mentén (u 0..1) és magasságban (z) ad képernyőpontot, fal.n = 'l'|'r'|'f'|'b'
+function carBox(P, cx, lx, wy, z0, z1, col, deco) {
+  const walls = [
+    { n: 'l', a: [cx + lx, -wy], b: [cx - lx, -wy], d: 0.1 },
+    { n: 'f', a: [cx + lx, -wy], b: [cx + lx, wy], d: 0.18 },
+    { n: 'b', a: [cx - lx, -wy], b: [cx - lx, wy], d: 0.34 },
+    { n: 'r', a: [cx + lx, wy], b: [cx - lx, wy], d: 0.26 },
+  ];
+  for (const w of walls) { w.W = (u, z) => P(w.a[0] + (w.b[0] - w.a[0]) * u, w.a[1] + (w.b[1] - w.a[1]) * u, z); w.sy = w.W(0.5, (z0 + z1) / 2)[1]; }
+  walls.sort((p, q) => p.sy - q.sy);
+  for (const w of walls) { fillPoly([w.W(0, z0), w.W(1, z0), w.W(1, z1), w.W(0, z1)], shade(col, w.d)); if (deco) deco(w); }
+}
+function carLid(P, cx, lx, wy, z, col) { fillPoly([P(cx + lx, -wy, z), P(cx + lx, wy, z), P(cx - lx, wy, z), P(cx - lx, -wy, z)], col); }
+function carLights(P, hl, hw, z) {                      // fényszórók az orron
+  ctx.fillStyle = '#fff';
+  for (const ly of [-hw * 0.6, hw * 0.6]) { const w = P(hl, ly, z); ctx.fillRect(w[0] - 2.5, w[1] - 2.5, 5, 5); }
+}
+
+// KABRIÓ: nyitott utastér, rózsaszín ülések, szív-matrica az oldalán, masni a motorháztetőn
+function carKabrio(P, col, hl, hw) {
+  const BELT = 20, near = carNear(P, hw);
+  carWheels(P, [hl * 0.6, -hl * 0.6], hw + 2, -near, false);
+  carBox(P, 0, hl, hw, 0, BELT, col, w => { if (w.n === 'l' || w.n === 'r') { const h = w.W(0.5, BELT * 0.5); carHeart(h[0], h[1], 5, '#fff'); } });
+  carWheels(P, [hl * 0.6, -hl * 0.6], hw + 2, near, false);
+  carLid(P, 0, hl, hw, BELT, col);
   fillPoly([P(hl, -hw, BELT), P(hl, hw, BELT), P(hl * 0.35, hw * 0.9, BELT + 6), P(hl * 0.35, -hw * 0.9, BELT + 6)], shade(col, -0.06));   // motorháztető
   fillPoly([P(-hl, -hw, BELT), P(-hl, hw, BELT), P(-hl * 0.35, hw * 0.9, BELT + 5), P(-hl * 0.35, -hw * 0.9, BELT + 5)], shade(col, 0.05)); // csomagtartó
-  // NYITOTT utastér (a középső rész besüllyesztve, sötét belső) = kabrió
-  fillPoly([P(hl * 0.32, -hw * 0.8, BELT + 6), P(hl * 0.32, hw * 0.8, BELT + 6), P(-hl * 0.32, hw * 0.8, BELT + 5), P(-hl * 0.32, -hw * 0.8, BELT + 5)], '#2a2320');
-  ctx.fillStyle = '#5a4636';                             // két ülés
+  fillPoly([P(hl * 0.32, -hw * 0.8, BELT + 6), P(hl * 0.32, hw * 0.8, BELT + 6), P(-hl * 0.32, hw * 0.8, BELT + 5), P(-hl * 0.32, -hw * 0.8, BELT + 5)], '#8a4a66');   // nyitott utastér
+  ctx.fillStyle = CAR_SOFT;                             // két rózsaszín ülés
   for (const lx of [hl * 0.12, -hl * 0.12]) { const s0 = P(lx, 0, BELT + 10); ctx.beginPath(); ctx.ellipse(s0[0], s0[1], 7, 5, 0, 0, Math.PI * 2); ctx.fill(); }
-  // szélvédő (áttetsző, a utastér eleje, kissé megdöntve felfelé)
-  fillPoly([P(hl * 0.34, -hw * 0.8, BELT + 6), P(hl * 0.34, hw * 0.8, BELT + 6), P(hl * 0.22, hw * 0.7, BELT + 20), P(hl * 0.22, -hw * 0.7, BELT + 20)], 'rgba(190,224,255,0.75)');
-  // fényszórók az orron
-  ctx.fillStyle = '#fff';
-  for (const ly of [-hw * 0.6, hw * 0.6]) { const w = P(hl, ly, BELT * 0.6); ctx.fillRect(w[0] - 2.5, w[1] - 2.5, 5, 5); }
+  fillPoly([P(hl * 0.34, -hw * 0.8, BELT + 6), P(hl * 0.34, hw * 0.8, BELT + 6), P(hl * 0.22, hw * 0.7, BELT + 20), P(hl * 0.22, -hw * 0.7, BELT + 20)], CAR_GLASS);   // szélvédő
+  carLights(P, hl, hw, BELT * 0.6);
+  const b = P(hl * 0.66, 0, BELT + 5); carBow(b[0], b[1], 4, '#fff');
+}
+
+// BOGÁR: kerek, kupolás tető (egymásra rakott, szűkülő ellipszis-gyűrűk), virág a motorháztetőn
+function carBogar(P, col, hl, hw) {
+  const ring = (rx, ry, z) => { const pts = []; for (let k = 0; k < 14; k++) { const t = k * Math.PI * 2 / 14; pts.push(P(Math.cos(t) * rx, Math.sin(t) * ry, z)); } return pts; };
+  const near = carNear(P, hw);
+  carWheels(P, [hl * 0.55, -hl * 0.55], hw * 0.88 + 2, -near, false);
+  const levels = [[0.95, 0.92, 0, 0.3], [0.97, 0.94, 7, 0.18], [0.92, 0.9, 14, 0.08], [0.84, 0.8, 20, 0], [0.7, 0.62, 26, -0.08]];
+  for (const [fx, fy, z, d] of levels) fillPoly(ring(hl * fx, hw * fy, z), shade(col, d));
+  carWheels(P, [hl * 0.55, -hl * 0.55], hw * 0.88 + 2, near, false);
+  fillPoly(ring(hl * 0.5, hw * 0.5, 33), shade(col, -0.18));                       // kupola teteje
+  fillPoly([P(hl * 0.36, -hw * 0.42, 24), P(hl * 0.36, hw * 0.42, 24), P(hl * 0.18, hw * 0.34, 32), P(hl * 0.18, -hw * 0.34, 32)], CAR_GLASS);   // szélvédő
+  fillPoly([P(-hl * 0.3, -hw * 0.4, 24), P(-hl * 0.3, hw * 0.4, 24), P(-hl * 0.16, hw * 0.3, 31), P(-hl * 0.16, -hw * 0.3, 31)], 'rgba(150,180,215,0.7)'); // hátsó ablak
+  ctx.fillStyle = '#fff';                                                          // kerek fényszórók
+  for (const ly of [-hw * 0.55, hw * 0.55]) { const w = P(hl * 0.92, ly, 14); ctx.beginPath(); ctx.arc(w[0], w[1], 3.2, 0, Math.PI * 2); ctx.fill(); }
+  const f = P(hl * 0.62, 0, 22); carFlower(f[0], f[1], 5, '#fff', '#ffd84a');       // virág a motorháztetőn
+}
+
+// KUPÉ: alacsony, ívelt (lépcsőzetesen szűkülő) tető, csillogó kerékagy, versenycsík
+function carKupe(P, col, hl, hw) {
+  const BELT = 14, near = carNear(P, hw), W2 = hw * 0.95, xs = [hl * 0.62, -hl * 0.62];
+  carWheels(P, xs, W2 + 2, -near, true);
+  carBox(P, 0, hl, W2, 0, BELT, col, w => { if (w.n === 'l' || w.n === 'r') { const h = w.W(0.4, BELT * 0.5); carHeart(h[0], h[1], 4, '#fff'); } });
+  carWheels(P, xs, W2 + 2, near, true);
+  carLid(P, 0, hl, W2, BELT, col);
+  fillPoly([P(hl, -W2 * 0.18, BELT), P(hl, W2 * 0.18, BELT), P(hl * 0.3, W2 * 0.18, BELT + 4), P(hl * 0.3, -W2 * 0.18, BELT + 4)], CAR_SOFT);   // csík a motorháztetőn
+  const glass = '#cfe6fb';
+  carBox(P, -hl * 0.1, hl * 0.4, W2 * 0.82, BELT, 20, glass);
+  carBox(P, -hl * 0.14, hl * 0.3, W2 * 0.66, 20, 25, glass);
+  carBox(P, -hl * 0.18, hl * 0.2, W2 * 0.5, 25, 28, col);
+  carLid(P, -hl * 0.18, hl * 0.2, W2 * 0.5, 28, shade(col, -0.12));
+  carLights(P, hl, W2, BELT * 0.55);
+}
+
+// KISBUSZ: magas és hosszú, ablaksor az oldalán, virágmintás oldal és tető
+function carBusz(P, col, hl, hw) {
+  const H = 44, Y = hw * 0.95, near = carNear(P, hw), xs = [hl * 0.6, -hl * 0.6];
+  carWheels(P, xs, Y + 2, -near, false);
+  carBox(P, 0, hl, Y, 0, H, col, w => {
+    if (w.n === 'l' || w.n === 'r') {
+      for (let k = 0; k < 4; k++) fillPoly([w.W(0.1 + k * 0.215, 24), w.W(0.28 + k * 0.215, 24), w.W(0.28 + k * 0.215, 37), w.W(0.1 + k * 0.215, 37)], CAR_GLASS);   // ablaksor
+      for (let k = 0; k < 3; k++) { const f = w.W(0.2 + k * 0.3, 12); carFlower(f[0], f[1], 4.5, k === 1 ? CAR_SOFT : '#fff', '#ffd84a'); }   // virágminta az ajtó alatt
+    } else if (w.n === 'f') fillPoly([w.W(0.1, 22), w.W(0.9, 22), w.W(0.9, 37), w.W(0.1, 37)], CAR_GLASS);                                      // szélvédő
+    else fillPoly([w.W(0.15, 24), w.W(0.85, 24), w.W(0.85, 36), w.W(0.15, 36)], 'rgba(150,180,215,0.7)');                                          // hátsó ablak
+  });
+  carWheels(P, xs, Y + 2, near, false);
+  carLid(P, 0, hl, Y, H, shade(col, -0.12));
+  const r = P(-hl * 0.1, 0, H); carFlower(r[0], r[1], 7, '#fff', '#ffd84a');          // nagy virág a tetőn
+  carLights(P, hl, Y, 12);
+}
+
+// LIMUZIN: hosszú, alacsony, sötétített ablakok, szív-díszek sora az oldalán
+function carLimuzin(P, col, hl, hw) {
+  const Y = hw * 0.8, BELT = 16, near = carNear(P, hw), xs = [hl * 0.68, -hl * 0.68];
+  carWheels(P, xs, Y + 2, -near, false);
+  carBox(P, 0, hl, Y, 0, BELT, col, w => {
+    if (w.n === 'l' || w.n === 'r') {
+      for (let k = 0; k < 3; k++) { const h = w.W(0.25 + k * 0.25, 8); carHeart(h[0], h[1], 3.6, '#fff'); }                                       // szív-díszek
+      fillPoly([w.W(0, 12.5), w.W(1, 12.5), w.W(1, 14), w.W(0, 14)], CAR_SOFT);                                                              // díszcsík
+    }
+  });
+  carWheels(P, xs, Y + 2, near, false);
+  carLid(P, 0, hl, Y, BELT, col);
+  const tint = '#3b2a4d';
+  carBox(P, -hl * 0.04, hl * 0.62, Y * 0.84, BELT, 28, col, w => {
+    if (w.n === 'l' || w.n === 'r') for (let k = 0; k < 3; k++) fillPoly([w.W(0.04 + k * 0.32, 18), w.W(0.3 + k * 0.32, 18), w.W(0.3 + k * 0.32, 26), w.W(0.04 + k * 0.32, 26)], tint);   // sötétített ablakok
+    else fillPoly([w.W(0.1, 18), w.W(0.9, 18), w.W(0.9, 26), w.W(0.1, 26)], tint);
+  });
+  carLid(P, -hl * 0.04, hl * 0.62, Y * 0.84, 28, shade(col, -0.1));
+  const h = P(hl * 0.8, 0, BELT + 1); carHeart(h[0], h[1], 4, '#fff');                // szív a motorháztetőn
+  carLights(P, hl, Y, 8);
+}
+
+const CAR_DRAW = { kabrio: carKabrio, bogar: carBogar, kupe: carKupe, busz: carBusz, limuzin: carLimuzin };
+// autó: lányos modellek (model: 'kabrio'|'bogar'|'kupe'|'busz'|'limuzin'; ismeretlen/hiányzó = kabrió),
+// a talajon, menetirányba forgatva (nem dől)
+function drawCarSprite(sx, sy, a, color, name, model) {
+  const col = color || '#d42020', draw = Object.prototype.hasOwnProperty.call(CAR_DRAW, model) ? CAR_DRAW[model] : carKabrio;
+  drawShadow(sx, sy, 46, 22);
+  draw((lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz), col, 60, 30);
   nameTag(sx, sy, name);
 }
 // ló: a talajon álló, menetirányba forgatott test (nem dől); lábak, nyak+fej, farok. ~2×

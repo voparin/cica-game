@@ -1163,6 +1163,32 @@ check('a hibás / ismeretlen üzenetet csendben kihagyja', true);
 // --- Szereplő-sprite-ok ---
 check('a sprite-rajzolók léteznek', typeof G.drawPerson === 'function' && typeof G.drawCarSprite === 'function' && typeof G.drawHorseSprite === 'function');
 check('egy sprite rajzolása nem dob hibát (kamu ctx)', (() => { try { G.drawPerson(100, 100, 0, '#fff', 'A'); G.drawCarSprite(100, 100, 1, '#f00'); G.drawHorseSprite(100, 100, 2, '#8a5a2b'); return true; } catch (e) { return false; } })());
+// --- Autómodellek (drawCarSprite model-paraméter): öt lányos modell, kabrió az alapértelmezett ---
+(function () {
+  const MODELS = ['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'];
+  const OPS = ['fill', 'stroke', 'fillRect', 'strokeRect', 'moveTo', 'lineTo', 'arc', 'ellipse', 'quadraticCurveTo', 'bezierCurveTo', 'rect', 'fillText', 'save', 'restore', 'translate', 'rotate', 'scale', 'beginPath', 'closePath'];
+  // a kamu ctx hívássorozata (név + argumentumok + az aktuális fillStyle/strokeStyle): ujjlenyomat, rajzművek száma, NaN
+  function rec(fn) {
+    const res = { sig: [], draws: 0, bad: 0 }; let fs_ = '', ss = '';
+    for (const m of OPS) ctxStub[m] = (...a) => {
+      if (m === 'fill' || m === 'stroke' || m === 'fillRect' || m === 'strokeRect' || m === 'fillText') res.draws++;
+      for (const v of a) if (typeof v === 'number' && !Number.isFinite(v)) res.bad++;
+      res.sig.push(m + '(' + a.map(v => typeof v === 'number' ? v.toFixed(2) : String(v)).join(',') + ')' + fs_ + '|' + ss);
+    };
+    Object.defineProperty(ctxStub, 'fillStyle', { configurable: true, get: () => fs_, set: v => { fs_ = String(v); } });
+    Object.defineProperty(ctxStub, 'strokeStyle', { configurable: true, get: () => ss, set: v => { ss = String(v); } });
+    try { fn(); } finally { for (const m of OPS) delete ctxStub[m]; delete ctxStub.fillStyle; delete ctxStub.strokeStyle; }
+    res.sig = res.sig.join(';'); return res;
+  }
+  const draw = (model, a) => rec(() => G.drawCarSprite(300, 300, a === undefined ? 0.7 : a, '#f2a6c8', undefined, model));
+  check('drawCarSprite: mind az öt modell kirajzolódik, nem dob, nincs NaN, és rajzol', MODELS.every(m => {
+    try { for (const a of [0, 1.6, 3.14, -1.6]) { const r = draw(m, a); if (r.bad || r.draws < 5) return false; } return true; } catch (e) { return false; }
+  }));
+  const sigs = MODELS.map(m => draw(m).sig);
+  check('drawCarSprite: a modellek rajzolatai páronként különböznek', new Set(sigs).size === MODELS.length);
+  check('drawCarSprite: ismeretlen / hiányzó modell = kabrió rajza', draw('trabant').sig === sigs[0] && draw('constructor').sig === sigs[0] && draw(undefined).sig === sigs[0] && draw(null).sig === sigs[0]);
+  check('drawCarSprite: modellenként a rajzműveletek száma korlátos (≤ 80), és determinisztikus', MODELS.every(m => { const r = draw(m); return r.draws <= 80 && draw(m).sig === r.sig; }));
+})();
 check('drawHorseSprite a mozgás-jelzővel (flags) sem dob hibát több irányban', (() => {
   try { for (const a of [0, 1.6, 3.14, -1.6]) { G.drawHorseSprite(100, 100, a, '#8a5a2b', 'Ló', { moving: true }); G.drawHorseSprite(100, 100, a, '#8a5a2b', 'Ló', { moving: false }); } return true; } catch (e) { return false; }
 })());
