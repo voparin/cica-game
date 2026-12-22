@@ -347,6 +347,43 @@ function animalsIn(cx, cy, radius) {                     // a közeli házak ál
   return out;
 }
 
+// ===== Átkelő állatok (vadveszély): nyúl, őz, róka, tehén az országúton =====
+// A világ órája (mp) – a World tiszta függvényei paraméterként kapják; a tesztben felülírható (setWorldClock).
+let worldClock = () => Date.now() / 1000;
+function setWorldClock(fn) { worldClock = fn; }
+// az átkelők listáját helyenként memoizáljuk (megosztott World-objektumok, nem módosítjuk); az állatok helye időfüggő, azt nem
+const crossMemo = { x: NaN, y: NaN, r: 0, list: [] };
+function crossingAnimalsIn(cx, cy, r, t) {               // [{ c, an }] – az adott időben épp átkelő állatok
+  if (crossMemo.x !== cx || crossMemo.y !== cy || crossMemo.r !== r) {
+    crossMemo.x = cx; crossMemo.y = cy; crossMemo.r = r; crossMemo.list = World.crossingsIn(cx, cy, r);
+  }
+  const out = [];
+  for (const c of crossMemo.list) { const an = World.crossingAnimal(c, t); if (an) out.push({ c, an }); }
+  return out;
+}
+// enyhe ütközés: átkelésenként egyszer (kulcs: c.id + ':' + n) lassít és megrántja a kamerát; az állat megijed (csak a rajzban)
+const HIT_SPEED = 60, HIT_REACH = 20, HIT_SLOW = 0.4, SHAKE_T = 0.25, SHAKE_AMP = 5;
+const animalHits = new Map();                            // kulcs → { c, n } – csak a még tartó átkelések (korlátos)
+let camShake = 0;
+const shake = { x: 0, y: 0 };                            // a kamera additív eltolása (képernyő-px)
+function checkAnimalHits(dt) {
+  camShake = Math.max(0, camShake - (dt > 0 ? dt : 0));
+  const f = camShake / SHAKE_T;                          // determinisztikus rezgés, lecsengő amplitúdóval
+  shake.x = f > 0 ? Math.sin(time * 60) * SHAKE_AMP * f : 0; shake.y = f > 0 ? Math.cos(time * 47) * SHAKE_AMP * 0.5 * f : 0;
+  if (player.inHouse) return;
+  const t = worldClock();
+  for (const [key, h] of animalHits) { const an = World.crossingAnimal(h.c, t); if (!an || an.n !== h.n) animalHits.delete(key); }   // a véget ért átkelések kiesnek
+  const v = player.riding;
+  if (!v || !(Math.abs(v.speed || 0) >= HIT_SPEED)) return;   // gyalogosan / lassan nincs ütközés
+  for (const { c, an } of crossingAnimalsIn(player.x, player.y, viewRadius(), t)) {
+    const key = c.id + ':' + an.n;
+    if (animalHits.has(key) || vehicleReach(v, an.x, an.y) > HIT_REACH) continue;
+    animalHits.set(key, { c, n: an.n });
+    v.speed *= HIT_SLOW; camShake = SHAKE_T;
+    break;                                               // képkockánként legfeljebb egy ütközés
+  }
+}
+
 // ===== Játékos =====
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
@@ -913,7 +950,7 @@ function vehicleQuad(wx, wy, a, len, wid) {
 // a világpontot képernyő-koordinátára: a kamera a játékosra centrál (szintén izo)
 function worldToScreen(x, y, z = 0) {
   const p = iso(x, y, z), c = iso(player.x, player.y, 0);
-  return [p.x - c.x + W / 2, p.y - c.y + H / 2];
+  return [p.x - c.x + W / 2 + shake.x, p.y - c.y + H / 2 + shake.y];   // + a rövid ütközés-rándulás
 }
 // képernyő-irány (dx jobbra, dy lefelé) → normált világ-irány, az izo inverze.
 // iso: sx=(wx-wy)*ISO_X, sy=(wx+wy)*ISO_Y  → wx = sx/(2*ISO_X)+sy/(2*ISO_Y), wy = sy/(2*ISO_Y)-sx/(2*ISO_X)
@@ -936,6 +973,10 @@ function buildDrawList() {
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, key: depthKey(t.x, t.y) });
   for (const g of animalsIn(player.x, player.y, R)) list.push({ type: 'allat', wx: g.x, wy: g.y, a: g.a, kind: g.an.kind, color: g.an.color, onTree: g.onTree, barking: g.barking, key: depthKey(g.x, g.y) });
+  for (const { c, an } of crossingAnimalsIn(player.x, player.y, R, worldClock())) {   // átkelő vadak / tehenek
+    const scared = animalHits.has(c.id + ':' + an.n);
+    list.push({ type: 'allat', wx: an.x, wy: an.y, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(an.x, an.y) });
+  }
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
@@ -1005,7 +1046,7 @@ function viewQuery() {
 }
 // a kamera eltolása (a worldToScreen tömb-foglalás nélküli változatához)
 const cam = { ox: 0, oy: 0 };
-function camUpdate() { const c = iso(player.x, player.y, 0); cam.ox = W / 2 - c.x; cam.oy = H / 2 - c.y; }
+function camUpdate() { const c = iso(player.x, player.y, 0); cam.ox = W / 2 - c.x + shake.x; cam.oy = H / 2 - c.y + shake.y; }
 const scrX = (wx, wy) => (wx - wy) * ISO_X + cam.ox, scrY = (wx, wy) => (wx + wy) * ISO_Y + cam.oy;
 // a világ-doboz (pad-del) teljesen a képernyőn kívül esik-e
 function boxOffScreen(x0, y0, x1, y1, pad) {
@@ -1290,7 +1331,7 @@ function drawCity() {
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
     else if (e.type === 'fa') drawTree(sx, sy, e.big);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
-    else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving });
+    else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
     else if (e.type === 'car') drawCarSprite(sx, sy, e.a, e.color, e.name);
     else if (e.type === 'horse') drawHorseSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving });
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold);   // a járművön ülő: feljebb, hogy kilátszódjon
@@ -1314,7 +1355,82 @@ function drawTree(sx, sy, big) {
 function drawAnimal(sx, sy, a, kind, color, flags) {
   flags = flags || {};
   if (kind === 'kutya') { drawDog(sx, sy, a, color, flags); return; }
+  if (kind === 'nyul') { drawRabbit(sx, sy, a, color, flags); return; }
+  if (kind === 'oz') { drawDeer(sx, sy, a, color, flags); return; }
+  if (kind === 'roka') { drawFox(sx, sy, a, color, flags); return; }
+  if (kind === 'tehen') { drawCow(sx, sy, a, color, flags); return; }
   drawCat(sx, sy, a, color, flags);
+}
+// --- az átkelő állatok (vadveszély) sziluettjei, a kutya/macska stílusában: talajon álló, menetirányba forgatott test ---
+// közös négylábú váz: lábak (átlós párok ellenfázisban), felső lap + oldal; `lift` = a test emelése (ugrás)
+function quadBody(P, LEN, WID, Z, col, ph, amp, legW, swingA, lift) {
+  ctx.strokeStyle = shade(col, 0.3); ctx.lineWidth = legW;
+  for (const [lx, ly, pp] of [[LEN * 0.3, -WID / 2, 0], [LEN * 0.3, WID / 2, Math.PI], [-LEN * 0.3, -WID / 2, Math.PI], [-LEN * 0.3, WID / 2, 0]]) {
+    const swing = Math.sin(ph + pp) * swingA * amp;
+    const foot = lift > 0 ? P(lx + (lx > 0 ? 1 : -1) * swingA * 1.4, ly, lift * 0.5) : P(lx + swing, ly, 0);   // ugrásban kinyújtott lábak
+    const hip = P(lx, ly, Z * 0.6 + lift);
+    ctx.beginPath(); ctx.moveTo(foot[0], foot[1]); ctx.lineTo(hip[0], hip[1]); ctx.stroke();
+  }
+  fillPoly([P(LEN / 2, -WID / 2, Z + lift), P(LEN / 2, WID / 2, Z + lift), P(-LEN / 2, WID / 2, Z + lift), P(-LEN / 2, -WID / 2, Z + lift)], col);
+  fillPoly([P(LEN / 2, WID / 2, Z * 0.6 + lift), P(-LEN / 2, WID / 2, Z * 0.6 + lift), P(-LEN / 2, WID / 2, Z + lift), P(LEN / 2, WID / 2, Z + lift)], shade(col, 0.22));
+}
+// nyúl: kicsi szürkésbarna, hosszú fülek, fehér pamacs-farok; szökdécsel (a fázisból)
+function drawRabbit(sx, sy, a, color, flags) {
+  const LEN = 22, WID = 11, col = color || '#9a8468', ph = flags.phase || 0;
+  const up = flags.moving === false ? 0 : Math.abs(Math.sin(ph)) * 7;   // szökdécselés
+  drawShadow(sx, sy, 10, 5);
+  const P = (lx, ly, lz) => vehPt(sx, sy - up, a, lx, ly, lz);
+  ctx.fillStyle = col; ctx.beginPath(); const b = P(0, 0, 7); ctx.ellipse(b[0], b[1], 11, 7, 0, 0, Math.PI * 2); ctx.fill();   // gömbölyű test
+  const head = P(LEN * 0.5, 0, 11); ctx.beginPath(); ctx.ellipse(head[0], head[1], 5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = shade(col, 0.1); ctx.lineWidth = 3; ctx.lineCap = 'round';                // hosszú fülek
+  for (const dy of [-2, 2]) { const e0 = P(LEN * 0.45, dy, 14), e1 = P(LEN * 0.3, dy * 1.5, 26); ctx.beginPath(); ctx.moveTo(e0[0], e0[1]); ctx.lineTo(e1[0], e1[1]); ctx.stroke(); }
+  ctx.lineCap = 'butt';
+  const tail = P(-LEN * 0.5, 0, 8); ctx.fillStyle = '#f4f1ea'; ctx.beginPath(); ctx.arc(tail[0], tail[1], 3.5, 0, Math.PI * 2); ctx.fill();
+  const eye = P(LEN * 0.6, 0, 12); ctx.fillStyle = '#1b1410'; ctx.beginPath(); ctx.arc(eye[0], eye[1], 1.2, 0, Math.PI * 2); ctx.fill();
+}
+// őz: karcsú barna test, hosszú lábak (ugrásban kinyújtva), fehér far-folt, kis agancs; a `hop` emeli
+function drawDeer(sx, sy, a, color, flags) {
+  const LEN = 56, WID = 16, Z = 30, col = color || '#a0643a', ph = flags.phase || 0, amp = flags.moving === false ? 0 : 1;
+  const lift = Math.max(0, Math.min(1, flags.hop || 0)) * 18;
+  drawShadow(sx, sy, 22 - lift * 0.3, 9 - lift * 0.15);
+  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz);
+  quadBody(P, LEN, WID, Z, col, ph, amp, 3, 7, lift);
+  const rump = P(-LEN / 2, 0, Z + lift - 2); ctx.fillStyle = '#efe6d6'; ctx.beginPath(); ctx.ellipse(rump[0], rump[1], 5, 4, 0, 0, Math.PI * 2); ctx.fill();
+  const neck0 = P(LEN * 0.4, 0, Z + lift), head = P(LEN * 0.6, 0, Z + 16 + lift);
+  ctx.strokeStyle = col; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(neck0[0], neck0[1]); ctx.lineTo(head[0], head[1]); ctx.stroke();
+  ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(head[0], head[1], 6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5a4028'; ctx.lineWidth = 2;                                              // kis agancs
+  for (const dy of [-3, 3]) { const h0 = P(LEN * 0.58, dy, Z + 20 + lift), h1 = P(LEN * 0.55, dy * 2, Z + 30 + lift); ctx.beginPath(); ctx.moveTo(h0[0], h0[1]); ctx.lineTo(h1[0], h1[1]); ctx.stroke(); }
+}
+// róka: narancsvörös test, fehér mellény, fekete lábvég, dús fehér végű farok
+function drawFox(sx, sy, a, color, flags) {
+  const LEN = 40, WID = 13, Z = 14, col = color || '#d8642a', ph = flags.phase || 0, amp = flags.moving === false ? 0 : 1;
+  drawShadow(sx, sy, 17, 7);
+  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz);
+  quadBody(P, LEN, WID, Z, col, ph, amp, 3, 5, 0);
+  const wag = Math.sin(ph * 0.7) * 3 * amp;                                                    // dús farok
+  const t0 = P(-LEN / 2, 0, Z), t1 = P(-LEN * 0.85, wag, Z + 2), tip = P(-LEN * 1.02, wag, Z + 1);
+  ctx.strokeStyle = col; ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(t0[0], t0[1]); ctx.lineTo(t1[0], t1[1]); ctx.stroke();
+  ctx.strokeStyle = '#f4efe6'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(t1[0], t1[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke(); ctx.lineCap = 'butt';
+  const head = P(LEN * 0.55, 0, Z + 4); ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(head[0], head[1], 6.5, 5, 0, 0, Math.PI * 2); ctx.fill();
+  const snout = P(LEN * 0.75, 0, Z + 2); ctx.fillStyle = '#f4efe6'; ctx.beginPath(); ctx.ellipse(snout[0], snout[1], 3.5, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2b1a10';                                                                    // hegyes, sötét végű fülek
+  for (const dy of [-3.5, 3.5]) { const b = P(LEN * 0.52, dy, Z + 8), t = P(LEN * 0.52, dy, Z + 15), s2 = P(LEN * 0.6, dy, Z + 8); ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(t[0], t[1]); ctx.lineTo(s2[0], s2[1]); ctx.closePath(); ctx.fill(); }
+}
+// tehén: nagy fekete-fehér foltos test, rózsaszín orr, kis szarvak, lassan lépked
+function drawCow(sx, sy, a, color, flags) {
+  const LEN = 80, WID = 32, Z = 34, col = color || '#f2f0ea', ph = flags.phase || 0, amp = flags.moving === false ? 0 : 1;
+  drawShadow(sx, sy, 34, 15);
+  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz);
+  quadBody(P, LEN, WID, Z, col, ph, amp, 6, 5, 0);
+  ctx.fillStyle = '#1e1e1e';                                                                    // fekete foltok a háton
+  for (const [lx, ly, r] of [[LEN * 0.15, -WID * 0.15, 9], [-LEN * 0.2, WID * 0.2, 8], [-LEN * 0.05, -WID * 0.3, 5]]) { const p = P(lx, ly, Z); ctx.beginPath(); ctx.ellipse(p[0], p[1], r, r * 0.6, 0, 0, Math.PI * 2); ctx.fill(); }
+  const head = P(LEN * 0.6, 0, Z + 4); ctx.fillStyle = '#1e1e1e'; ctx.beginPath(); ctx.ellipse(head[0], head[1], 11, 8, 0, 0, Math.PI * 2); ctx.fill();
+  const muzzle = P(LEN * 0.72, 0, Z); ctx.fillStyle = '#e7a6a6'; ctx.beginPath(); ctx.ellipse(muzzle[0], muzzle[1], 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = 2.5;                                            // kis szarvak
+  for (const dy of [-6, 6]) { const h0 = P(LEN * 0.57, dy, Z + 11), h1 = P(LEN * 0.57, dy * 1.7, Z + 17); ctx.beginPath(); ctx.moveTo(h0[0], h0[1]); ctx.lineTo(h1[0], h1[1]); ctx.stroke(); }
+  const t0 = P(-LEN / 2, 0, Z), t1 = P(-LEN * 0.56, Math.sin(ph) * 3 * amp, Z * 0.35);            // lógó farok
+  ctx.strokeStyle = '#1e1e1e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(t0[0], t0[1]); ctx.lineTo(t1[0], t1[1]); ctx.stroke();
 }
 // macska: a talajon álló, menetirányba forgatott, karcsú test; hegyes fülek, hosszú felcsapott farok; láb-animáció
 function drawCat(sx, sy, a, color, flags) {
@@ -1620,6 +1736,7 @@ function frame(now) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
+  checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
   updateNet(dt);
   draw();
   requestAnimationFrame(frame);
@@ -1646,6 +1763,7 @@ if (typeof global !== 'undefined') {
     vehiclesIn,
     treesIn, collideTrees, TREE_R, treeBlocksDoor,
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
+    crossingAnimalsIn, checkAnimalHits, setWorldClock, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, vehicleReach,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
@@ -1654,7 +1772,7 @@ if (typeof global !== 'undefined') {
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
-    drawTree, drawAnimal, drawDog, drawCat,
+    drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
     drawCity,
     get W() { return W; }, get H() { return H; } };

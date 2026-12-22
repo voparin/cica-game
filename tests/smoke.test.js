@@ -1040,6 +1040,70 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
   delete ctxStub.fillText; G.player.x = SP.x; G.player.y = SP.y;
   return inTown && outside;
 })());
+// --- Átkelő állatok (vadveszély): rajzlista, rajz, enyhe ütközés (Task 4) ---
+{
+  const crossings = World.crossingsIn(SP.x, SP.y, 20000).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
+  const CV = crossings.find(c => c.kind === 'vad') || crossings[0];
+  const durOf = (c) => c.kind === 'tehen' ? World.C.CROSS_DUR_TEHEN : World.C.CROSS_DUR_VAD;
+  const midT = (c, n) => c.phase + c.cycle * n + durOf(c) * 0.5;            // az n-edik átkelés közepe
+  const hasApi = typeof G.crossingAnimalsIn === 'function' && typeof G.setWorldClock === 'function' && typeof G.checkAnimalHits === 'function';
+  check('van átkelő a kezdőpont körül (a tesztekhez)', !!CV);
+  check('crossingAnimalsIn: az átkelés közepén állatot ad (c + an új fajjal), az ablakon kívül []', (() => {
+    if (!hasApi || !CV) return false;
+    const t = midT(CV, 3), a = G.crossingAnimalsIn(CV.x, CV.y, 200, t), b = G.crossingAnimalsIn(CV.x, CV.y, 200, t + durOf(CV) + 1);
+    return a.length === 1 && a[0].c.id === CV.id && ['nyul', 'oz', 'roka', 'tehen'].includes(a[0].an.kind) && Number.isFinite(a[0].an.x) && b.length === 0;
+  })());
+  check('buildDrawList: egy átkelőnél az átkelés alatt \'allat\' elem új fajjal, a lista kulcs szerint rendezett', (() => {
+    if (!hasApi || !CV) return false;
+    const t = midT(CV, 3); G.setWorldClock(() => t);
+    G.player.inHouse = null; G.player.riding = null; G.player.x = CV.x + 80; G.player.y = CV.y;
+    const list = G.buildDrawList();
+    let ok = true; try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+    G.player.x = SP.x; G.player.y = SP.y;
+    return ok && list.some(e => e.type === 'allat' && ['nyul', 'oz', 'roka', 'tehen'].includes(e.kind)) && sortedByKey(list);
+  })());
+  check('drawAnimal: a nyúl/őz/róka/tehén rajza nem dob (mozgásban, ugrásban, ijedten is)', (() => {
+    try { for (const k of ['nyul', 'oz', 'roka', 'tehen']) for (const f of [{}, { phase: 2, moving: true, hop: 0.8, scared: true }, { moving: false }]) G.drawAnimal(200, 200, 0.7, k, null, f); return true; } catch (e) { console.error(e); return false; }
+  })());
+  check('ütközés: 120 px/s-os jármű az állat útjában → sebesség 0,4×, camShake > 0; a második képkockán ugyanabból az átkelésből nincs újabb lassítás', (() => {
+    if (!hasApi || !CV) return false;
+    const t = midT(CV, 4); G.setWorldClock(() => t);
+    const an = G.crossingAnimalsIn(CV.x, CV.y, 200, t)[0].an;
+    const v = { id: 'teszt_auto', kind: 'auto', x: an.x, y: an.y, a: 0, angle: 0, speed: 120, color: '#d42020' };
+    G.player.inHouse = null; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+    G.checkAnimalHits(0.016);
+    const s1 = v.speed, sh1 = G.camShake;
+    G.checkAnimalHits(0.016);
+    const s2 = v.speed;
+    return Math.abs(s1 - 48) < 1e-9 && sh1 > 0 && sh1 <= 0.25 && s2 === s1;
+  })());
+  check('ütközés: lassú (< 60 px/s) jármű nem üt; a camShake lecseng 0-ra (nem negatív, nem NaN)', (() => {
+    if (!hasApi || !CV) return false;
+    G.checkAnimalHits(1); const decayed = G.camShake;
+    const t = midT(CV, 5); G.setWorldClock(() => t);
+    const an = G.crossingAnimalsIn(CV.x, CV.y, 200, t)[0].an;
+    const v = { id: 'teszt_auto2', kind: 'auto', x: an.x, y: an.y, a: 0, angle: 0, speed: 50 };
+    G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+    G.checkAnimalHits(0.016);
+    return decayed === 0 && v.speed === 50 && G.camShake === 0;
+  })());
+  check('ütközés: gyalogosan és házban nincs ütközés (camShake 0 marad)', (() => {
+    if (!hasApi || !CV) return false;
+    const t = midT(CV, 6); G.setWorldClock(() => t);
+    const an = G.crossingAnimalsIn(CV.x, CV.y, 200, t)[0].an;
+    G.player.riding = null; G.player.x = an.x; G.player.y = an.y;
+    G.checkAnimalHits(0.016);
+    const foot = G.camShake === 0;
+    const v = { id: 'teszt_auto3', kind: 'auto', x: an.x, y: an.y, a: 0, angle: 0, speed: 200 };
+    G.player.riding = v; G.player.inHouse = { back: { x: an.x, y: an.y } };
+    G.checkAnimalHits(0.016);
+    const house = G.camShake === 0 && v.speed === 200;
+    G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+    G.setWorldClock(() => Date.now() / 1000);
+    return foot && house;
+  })());
+}
+
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
   G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés
