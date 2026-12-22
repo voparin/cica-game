@@ -781,17 +781,18 @@
   // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
   const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
   const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
+  function signFree(x, y) {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa (városi és átkelő-táblákhoz)
+    const rd = roadDist(x, y);
+    if (!rd.road || rd.d - rd.road.w / 2 < 8 || rd.d - rd.road.w / 2 > 30) return false;
+    if (housesIn(x, y, 60).some((h) => Math.abs(x - h.x) <= h.w / 2 + 4 && Math.abs(y - h.y) <= h.h / 2 + 4)) return false;
+    if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + 4)) return false;
+    return !treesIn(x, y, C.TREE_R + 6).length;
+  }
   function buildSigns(rx, ry) {
     const reg = regionAt(rx, ry);
     if (!reg.town) return [];
     const N = reg.node, R = reg.town.r, out = [];
-    const free = (x, y) => {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa
-      const rd = roadDist(x, y);
-      if (!rd.road || rd.d - rd.road.w / 2 < 8 || rd.d - rd.road.w / 2 > 30) return false;
-      if (housesIn(x, y, 60).some((h) => Math.abs(x - h.x) <= h.w / 2 + 4 && Math.abs(y - h.y) <= h.h / 2 + 4)) return false;
-      if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + 4)) return false;
-      return !treesIn(x, y, C.TREE_R + 6).length;
-    };
+    const free = signFree;
     for (const road of roadsNear(N.x, N.y, R + 100)) {
       if (road.kind !== 'ut') continue;
       for (let i = 1; i < road.pts.length; i++) {
@@ -839,10 +840,65 @@
     return out;
   }
   const signsOf = lru(160, buildSigns);
+
+  // --- figyelmeztető táblák az átkelők előtt: átkelőnként kettő (a: a +érintő irányába haladóknak, az átkelő ELŐTT; b: a másik irányból jövőknek,
+  // az átkelő túloldalán), az út mentén 150–260 px-re, a haladási irány szerinti jobb kéz felől. Fajta = az átkelő fajtája ('vad'|'tehen'), felirat nélkül.
+  // Az `a` szög a tábla "nézési" iránya: a közeledő forgalom felé (a haladással szemben), a városi táblák mintájára. ---
+  const CROSS_SIGN_ALONG = [200, 170, 230, 150, 260];
+  function buildCrossSigns(c) {
+    const road = roadsNear(c.x, c.y, 10).find((r) => r.id === c.road);
+    if (!road) return [];
+    let seg = 1, bd = Infinity;   // az átkelő szakasza (az út pts[seg-1]→pts[seg])
+    for (let i = 1; i < road.pts.length; i++) {
+      const p = road.pts[i - 1], q = road.pts[i], vx = q.x - p.x, vy = q.y - p.y, l2 = vx * vx + vy * vy;
+      const u = l2 ? Math.max(0, Math.min(1, ((c.x - p.x) * vx + (c.y - p.y) * vy) / l2)) : 0, d = Math.hypot(c.x - p.x - vx * u, c.y - p.y - vy * u);
+      if (d < bd) { bd = d; seg = i; }
+    }
+    const fwd = [{ x: c.x, y: c.y }], back = [{ x: c.x, y: c.y }];   // útpont-láncok az átkelőtől előre / hátra
+    for (let j = seg; j < road.pts.length; j++) fwd.push(road.pts[j]);
+    for (let j = seg - 1; j >= 0; j--) back.push(road.pts[j]);
+    const walk = (chain, s) => {   // az átkelőtől s hosszra az út mentén: pont + a lánc irányába mutató egység-érintő
+      let rem = s;
+      for (let j = 1; j < chain.length; j++) {
+        const l = Math.hypot(chain[j].x - chain[j - 1].x, chain[j].y - chain[j - 1].y);
+        if (l >= rem || j === chain.length - 1) {
+          const u = l ? rem / l : 0, ux = l ? (chain[j].x - chain[j - 1].x) / l : 1, uy = l ? (chain[j].y - chain[j - 1].y) / l : 0;
+          return { x: chain[j - 1].x + (chain[j].x - chain[j - 1].x) * u, y: chain[j - 1].y + (chain[j].y - chain[j - 1].y) * u, ux, uy };
+        }
+        rem -= l;
+      }
+      return null;
+    };
+    const out = [];
+    // a forgalom az átkelő felé tart, vagyis a lánccal szemben: jobb keze (uy, −ux) – a városi táblákkal azonos konvenció
+    for (const [dir, chain] of [['a', back], ['b', fwd]]) {
+      let found = null;
+      for (const along of CROSS_SIGN_ALONG) {
+        const w = walk(chain, along);
+        if (!w || Math.hypot(w.x - c.x, w.y - c.y) < 150) continue;   // kanyarban se kerüljön közelebb 150 px-nél
+        for (const gap of SIGN_GAPS) {
+          const off = road.w / 2 + gap, x = w.x + w.uy * off, y = w.y - w.ux * off;
+          if (signFree(x, y)) { found = { id: `t_${c.id}_${dir}`, kind: c.kind, x, y, text: '', a: Math.atan2(w.uy, w.ux) }; break; }
+        }
+        if (found) break;
+      }
+      if (found) out.push(found);
+    }
+    return out;
+  }
+  const crossSignCache = new Map();
+  const crossSignsOf = (c) => {   // gyorsítótárazott (LRU), átkelőnként
+    if (crossSignCache.has(c.id)) { const v = crossSignCache.get(c.id); crossSignCache.delete(c.id); crossSignCache.set(c.id, v); return v; }
+    const v = buildCrossSigns(c);
+    crossSignCache.set(c.id, v);
+    if (crossSignCache.size > ROAD_CACHE) crossSignCache.delete(crossSignCache.keys().next().value);
+    return v;
+  };
   function signsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben álló táblák [{id,kind,x,y,text,a}] (megosztott objektumok)
     const out = [], R = C.REGION;
     const x0 = Math.floor((cx - r) / R) - 1, x1 = Math.floor((cx + r) / R) + 1, y0 = Math.floor((cy - r) / R) - 1, y1 = Math.floor((cy + r) / R) + 1;
     for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) for (const s of signsOf(rx, ry)) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);
+    for (const c of crossingsIn(cx, cy, r + 300)) for (const s of crossSignsOf(c)) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);   // a tábla ≤ ~270 px-re áll az átkelőtől
     return out;
   }
 

@@ -428,7 +428,8 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
         if (!(gap >= 8 && gap <= 30) || World.onRoad(s.x, s.y)) return false;
         if (World.housesIn(s.x, s.y, 60).some((h) => inRect(s.x, s.y, h, 4))) return false;
         if (World.circlesIn(s.x, s.y, 60).some((c) => Math.hypot(s.x - c.x, s.y - c.y) < c.r + 4)) return false;
-        if (!['telepules', 'seb', 'vege'].includes(s.kind) || typeof s.text !== 'string' || !s.text) return false;
+        const wild = s.kind === 'vad' || s.kind === 'tehen';   // az átkelő-táblákon nincs felirat
+        if (!['telepules', 'seb', 'vege', 'vad', 'tehen'].includes(s.kind) || typeof s.text !== 'string' || (wild ? s.text !== '' : !s.text)) return false;
       }
     }
     return n > 30;
@@ -535,6 +536,47 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     return a === b && a === c && JSON.parse(a).length > 0 && JSON.parse(a).some((x) => x.x < 0 && x.y < 0);
   })());
   check('crossingsIn a körre szűr', (() => { const l = World.crossingsIn(1200, -900, 2500); return l.length > 0 && l.every((c) => Math.hypot(c.x - 1200, c.y + 900) <= 2500); })());
+  // --- figyelmeztető táblák az átkelők előtt (signsIn 'vad' / 'tehen' fajtái) ---
+  const WS = World.signsIn(0, 0, 9500 + 400).filter((s) => (s.kind === 'vad' || s.kind === 'tehen') && CR.has(s.id.replace(/_[ab]$/, '').replace(/^t_/, '')));   // a LIST átkelőinek táblái (a kör pereme körüli többi átkelőé nem)
+  const wsOf = (c) => WS.filter((s) => s.id.startsWith('t_' + c.id + '_'));
+  const wsBy = (c, d) => WS.find((s) => s.id === 't_' + c.id + '_' + d);
+  console.log(`  (átkelő-tábla: ${WS.length} az átkelőkhöz: ${LIST.length})`);
+  check('átkelő-táblák: átkelőnként pontosan 2 (t_<átkelő>_a és _b), az átkelő fajtájával, felirat nélkül', LIST.length > 0 && LIST.every((c) => {
+    const w = wsOf(c);
+    return w.length === 2 && !!wsBy(c, 'a') && !!wsBy(c, 'b') && w.every((s) => s.kind === c.kind && s.text === '' && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.a));
+  }) && new Set(WS.map((s) => s.id)).size === WS.length && WS.length === 2 * LIST.length);
+  const footOf = (s) => {   // a tábla legközelebbi pontja az úton (az út-polyvonalon)
+    const road = World.roadDist(s.x, s.y).road; let best = Infinity, f = null;
+    for (let i = 1; i < road.pts.length; i++) {
+      const p = road.pts[i - 1], q = road.pts[i], vx = q.x - p.x, vy = q.y - p.y, l2 = vx * vx + vy * vy, u = l2 ? Math.max(0, Math.min(1, ((s.x - p.x) * vx + (s.y - p.y) * vy) / l2)) : 0;
+      const fx = p.x + vx * u, fy = p.y + vy * u, d = Math.hypot(s.x - fx, s.y - fy);
+      if (d < best) { best = d; f = { x: fx, y: fy }; }
+    }
+    return f;
+  };
+  check('átkelő-táblák: 150–270 px-re az átkelőtől (út mentén 150–260 + oldaleltolás), kétoldalt (a: előtte, b: utána), a közeledő forgalom jobb keze felől', LIST.every((c) => {
+    const tx = Math.cos(c.a), ty = Math.sin(c.a), A = wsBy(c, 'a'), B = wsBy(c, 'b');
+    if (!A || !B) return false;
+    const al = (s) => (s.x - c.x) * tx + (s.y - c.y) * ty;   // út menti összetevő (+: az érintő irányában)
+    const dA = Math.hypot(A.x - c.x, A.y - c.y), dB = Math.hypot(B.x - c.x, B.y - c.y);
+    // a tábla a közeledő forgalom felé néz (a = a haladással szemben); a haladás jobb keze: (−dy, dx) = (sin a, −cos a)
+    const right = (s) => { const f = footOf(s); return (s.x - f.x) * Math.sin(s.a) - (s.y - f.y) * Math.cos(s.a) > 0; };
+    return al(A) < 0 && al(B) > 0 && dA >= 150 && dB >= 150 && dA <= 270 && dB <= 270 && right(A) && right(B)
+      && Math.cos(A.a - c.a) < 0.5 && Math.cos(B.a - c.a) > -0.5 && Math.cos(A.a - (c.a + Math.PI)) > 0.5 && Math.cos(B.a - c.a) > 0.5;   // a szög az út menti irányokat követi (kanyarban is)
+  }));
+  check('átkelő-táblák: az út szélétől 8–30 px, nem úton / házban / tóban / fán', WS.every((s) => {
+    const rd = World.roadDist(s.x, s.y), gap = rd.d - rd.road.w / 2;
+    return gap >= 8 && gap <= 30 && !World.onRoad(s.x, s.y) && !World.housesIn(s.x, s.y, 60).some((h) => inRectC(s.x, s.y, h, 4))
+      && !World.circlesIn(s.x, s.y, 100).some((k) => Math.hypot(s.x - k.x, s.y - k.y) < k.r + 4) && !World.treesIn(s.x, s.y, World.C.TREE_R + 6).length;
+  }));
+  check('átkelő-táblák: signsIn a körre szűr, determinista (régió-gyorsítótár kiürítése után is), negatív koordinátán is', (() => {
+    const a = JSON.stringify(World.signsIn(-4000, -3000, 3000)), l = JSON.parse(a);
+    for (let i = 0; i < 700; i++) World.signsIn(120000 + i * 1800, -90000, 10);
+    const b = JSON.stringify(World.signsIn(-4000, -3000, 3000));
+    return a === b && l.every((s) => Math.hypot(s.x + 4000, s.y + 3000) <= 3000) && l.some((s) => (s.kind === 'vad' || s.kind === 'tehen') && s.x < 0 && s.y < 0);
+  })());
+  check('átkelő-táblák: nem keverednek a városi táblákkal (az id nem telepules/seb/vege végű, a városi tábla nem a_/b végű)', WS.every((s) => !/_(telepules|seb|vege)$/.test(s.id) && /_[ab]$/.test(s.id))
+    && World.signsIn(0, 0, 9900).filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege').every((s) => /_(telepules|seb|vege)$/.test(s.id)));
   check('átkelők fajtája: erdő/hegy környékén vad, barázdás mező környékén tehén (mindkettő előfordul)', (() => {
     let ok = true;
     for (const c of LIST) {

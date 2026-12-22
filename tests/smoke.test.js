@@ -1025,7 +1025,7 @@ check('egy hegy mellett a rajzlistában van \'hegy\' elem (csúccsal, h magassá
 check('a kezdőváros körül a rajzlistában van \'tabla\' elem (kind + text), és a lista kulcs szerint rendezett', (() => {
   G.player.x = SP.x; G.player.y = SP.y;
   const list = G.buildDrawList(), t = list.filter(e => e.type === 'tabla');
-  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege'].includes(e.kind) && typeof e.text === 'string' && e.text.length > 0) && sortedByKey(list);
+  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen'].includes(e.kind) && typeof e.text === 'string' && (e.kind === 'vad' || e.kind === 'tehen' ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
 })());
 check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', (() => {
   if (typeof G.drawHud !== 'function') return false;
