@@ -1,7 +1,7 @@
 'use strict';
 // Világgenerátor (régió-alapú, determinisztikus) – tiszta függvények, nincs rajzolás és nincs hálózat.
 // Böngészőben globális `World`, Node-ban `module.exports` (a tesztek és a szerver is ezt használja).
-// Ez a váz: hash-függvények és hangolható állandók; a régiók, utak, városok és a táj a következő lépésekben jönnek.
+// Jelenleg: hash-függvények, hangolható állandók és a régiók (típus, csomópont, gyorsítótár); az utak, városok és a táj a következő lépésekben jönnek.
 (function () {
   // pozíció-alapú egész hash → 0..2^32-1, determinisztikus (ugyanaz a bemenet → ugyanaz a kimenet)
   function hash32(ix, iy) {
@@ -35,7 +35,43 @@
     REGION_CACHE: 96,                     // a régió-gyorsítótár legfeljebb ennyi régiót tart
   };
 
-  const World = { hash32, rand01, C };
+  // --- régiók: a világ REGION×REGION-es cellákra osztott; minden cellának típusa és egy csomópontja van ---
+  const TAJ_TIPUSOK = ['erdo', 'to', 'hegy', 'mezo'];
+  const regionOf = (x, y) => ({ rx: Math.floor(x / C.REGION), ry: Math.floor(y / C.REGION) });
+
+  // régió-gyorsítótár (LRU): a Map beszúrási sorrendje adja a „legrégebben használtat”
+  const regionCache = new Map();
+  function regionAt(rx, ry) {
+    const key = rx + ',' + ry;
+    let reg = regionCache.get(key);
+    if (reg) { regionCache.delete(key); regionCache.set(key, reg); return reg; }   // találat: a végére (legfrissebb)
+    const u = C.NODE_U_MIN + rand01(rx, ry, 1) * (C.NODE_U_MAX - C.NODE_U_MIN);
+    const v = C.NODE_U_MIN + rand01(rx, ry, 2) * (C.NODE_U_MAX - C.NODE_U_MIN);
+    const even = (((rx + ry) % 2) + 2) % 2 === 0;   // negatívra is helyes paritás
+    const isTown = rand01(rx, ry, 3) < (even ? C.TOWN_PAIR_PROB : C.TOWN_ODD_PROB);
+    const type = isTown ? 'varos' : TAJ_TIPUSOK[Math.floor(rand01(rx, ry, 4) * TAJ_TIPUSOK.length)];
+    const town = isTown ? { r: Math.round(C.TOWN_R_MIN + rand01(rx, ry, 5) * (C.TOWN_R_MAX - C.TOWN_R_MIN)), name: '' } : null;
+    reg = { rx, ry, type, node: { x: (rx + u) * C.REGION, y: (ry + v) * C.REGION }, town };
+    regionCache.set(key, reg);
+    if (regionCache.size > C.REGION_CACHE) regionCache.delete(regionCache.keys().next().value);   // a legrégebbi kiesik
+    return reg;
+  }
+  const cacheSize = () => regionCache.size;
+
+  // a (x,y) pontot tartalmazó város (a legközelebbi csomópont korongja); a szomszéd régiók koronga is átnyúlhat
+  function townAt(x, y) {
+    const { rx, ry } = regionOf(x, y);
+    let best = null, bestD = Infinity;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const reg = regionAt(rx + dx, ry + dy);
+      if (!reg.town) continue;
+      const d = Math.hypot(x - reg.node.x, y - reg.node.y);
+      if (d <= reg.town.r && d < bestD) { bestD = d; best = { rx: reg.rx, ry: reg.ry, name: reg.town.name, r: reg.town.r, x: reg.node.x, y: reg.node.y }; }
+    }
+    return best;
+  }
+
+  const World = { hash32, rand01, C, regionOf, regionAt, cacheSize, townAt };
   globalThis.World = World;
   if (typeof module !== 'undefined') module.exports = World;
 })();
