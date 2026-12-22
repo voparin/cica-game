@@ -361,6 +361,14 @@ function crossingAnimalsIn(cx, cy, r, t) {               // [{ c, an }] – az a
   for (const c of crossMemo.list) { const an = World.crossingAnimal(c, t); if (an) out.push({ c, an }); }
   return out;
 }
+// a közlekedési lámpák listája helyenként memoizált (megosztott World-objektumok, nem módosítjuk); az állapotuk időfüggő, azt képkockánként számoljuk
+const lightMemo = { x: NaN, y: NaN, r: 0, list: [] };
+function lightsNear(cx, cy, r) {
+  if (lightMemo.x !== cx || lightMemo.y !== cy || lightMemo.r !== r) {
+    lightMemo.x = cx; lightMemo.y = cy; lightMemo.r = r; lightMemo.list = World.lightsIn(cx, cy, r);
+  }
+  return lightMemo.list;
+}
 // enyhe ütközés: átkelésenként egyszer (kulcs: c.id + ':' + n) lassít és megrántja a kamerát; az állat megijed (csak a rajzban)
 const HIT_SPEED = 60, HIT_REACH = 20, HIT_SLOW = 0.4, SHAKE_T = 0.25, SHAKE_AMP = 5;
 const animalHits = new Map();                            // kulcs → { c, n } – csak a még tartó átkelések (korlátos)
@@ -972,6 +980,11 @@ function buildDrawList() {
   for (const s of World.signsIn(player.x, player.y, R)) list.push({ type: 'tabla', wx: s.x, wy: s.y, kind: s.kind, text: s.text, key: depthKey(s.x, s.y) });
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, key: depthKey(t.x, t.y) });
+  const lt = worldClock();
+  for (const l of lightsNear(player.x, player.y, R)) {   // közlekedési lámpák: minden póznának külön elem, a saját tengelye állapotával (nem akadály)
+    const st = World.lightState(l, lt);
+    for (const p of l.poles) list.push({ type: 'lampa', wx: p.x, wy: p.y, axis: p.axis, state: st[p.axis], key: depthKey(p.x, p.y) });
+  }
   for (const g of animalsIn(player.x, player.y, R)) list.push({ type: 'allat', wx: g.x, wy: g.y, a: g.a, kind: g.an.kind, color: g.an.color, onTree: g.onTree, barking: g.barking, key: depthKey(g.x, g.y) });
   for (const { c, an } of crossingAnimalsIn(player.x, player.y, R, worldClock())) {   // átkelő vadak / tehenek
     const scared = animalHits.has(c.id + ':' + an.n);
@@ -1156,10 +1169,50 @@ function drawMountain(sx, sy, r, h) {
 }
 
 // tábla: oszlop + tábla. telepules = kék tábla fehér szegéllyel és a város nevével; seb = fehér kör piros szegéllyel, „30”;
-// vege = fehér kör, halvány „30”, fekete áthúzással (a korlátozás vége)
+// vege = fehér kör, halvány „30”, fekete áthúzással (a korlátozás vége);
+// vad / tehen = EU-s figyelmeztető háromszög (csúcsával felfelé, vastag piros szegély, fehér belső) fekete ugró őz / tehén sziluettel
+const WARN_RED = '#d42020', WARN_BLACK = '#111111';
+function warnTriangle(sx, base, half, h, inset) {      // háromszög-útvonal a súlypont körül `inset`-re kicsinyítve (ctx.beginPath után)
+  const cy = base - h / 3, k = inset;                 // a súlypont az alaptól h/3-ra
+  ctx.moveTo(sx, cy + (base - h - cy) * k); ctx.lineTo(sx + half * k, cy + (base - cy) * k); ctx.lineTo(sx - half * k, cy + (base - cy) * k); ctx.closePath();
+}
+function drawWarnSign(sx, sy, kind) {
+  const base = sy - 33, half = 17, h = 30;             // ~34 px széles háromszög a ~36 px-es oszlop tetején
+  ctx.lineJoin = 'round';
+  ctx.fillStyle = WARN_RED; ctx.strokeStyle = WARN_RED; ctx.lineWidth = 2;
+  ctx.beginPath(); warnTriangle(sx, base, half, h, 1); ctx.fill(); ctx.stroke();        // piros szegély (lekerekített sarok)
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); warnTriangle(sx, base, half, h, 0.68); ctx.fill();   // fehér belső
+  ctx.save(); ctx.translate(sx, base - 8.5); ctx.scale(0.62, 0.62);   // a sziluett a belső háromszög szélesebb, alsó felében
+  ctx.fillStyle = WARN_BLACK; ctx.strokeStyle = WARN_BLACK; ctx.lineCap = 'round';
+  ctx.beginPath();
+  if (kind === 'vad') {                                // ugró őz jobbra: hosszúkás test, nyak + fej, agancs, előre/hátra nyújtott lábak
+    ctx.ellipse(-1, 0, 6.5, 2.8, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(10, -6, 2.6, 1.7, -0.4, 0, Math.PI * 2); ctx.fill();      // fej
+    ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(5, -1); ctx.lineTo(9, -5.5); ctx.stroke();   // nyak
+    ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(9, -7); ctx.lineTo(6.5, -9.5); ctx.moveTo(10, -7.5); ctx.lineTo(9, -9.5); ctx.stroke();   // agancs
+    ctx.lineWidth = 2.2; ctx.beginPath();
+    ctx.moveTo(4, 1.5); ctx.lineTo(10.5, 4.5); ctx.moveTo(3, 2); ctx.lineTo(8, 6.5);       // előre nyújtott lábak
+    ctx.moveTo(-6, 1.5); ctx.lineTo(-12, 4); ctx.moveTo(-5, 2); ctx.lineTo(-10.5, 6.5);    // hátranyújtott lábak
+    ctx.moveTo(-7, -1); ctx.lineTo(-9, -3); ctx.stroke();                                  // kis farok
+  } else {                                             // tehén jobbra: zömök test, lehajtott fej szarvakkal, négy láb, farok, tőgy
+    ctx.ellipse(-0.5, -1, 7.5, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(9, -1.5, 3, 2.2, 0.3, 0, Math.PI * 2); ctx.fill();        // fej
+    ctx.beginPath(); ctx.ellipse(-1, 2.6, 2, 1.3, 0, 0, Math.PI * 2); ctx.fill();          // tőgy
+    ctx.lineWidth = 2.4; ctx.beginPath();
+    ctx.moveTo(-5.5, 1); ctx.lineTo(-5.5, 7); ctx.moveTo(-2.5, 1.5); ctx.lineTo(-2.5, 7);
+    ctx.moveTo(3, 1.5); ctx.lineTo(3, 7); ctx.moveTo(5.5, 1); ctx.lineTo(5.5, 7);          // lábak
+    ctx.moveTo(-8, -3); ctx.lineTo(-10.5, 2);                                              // lógó farok
+    ctx.stroke();
+    ctx.lineWidth = 1.7; ctx.beginPath(); ctx.moveTo(8.5, -3.2); ctx.lineTo(8, -5.5); ctx.moveTo(10.5, -3); ctx.lineTo(11.5, -5.2); ctx.stroke();   // szarvak
+  }
+  ctx.restore(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
 function drawSign(sx, sy, kind, text) {
+  const warn = kind === 'vad' || kind === 'tehen';
   drawShadow(sx, sy - 4, 6, 3);
-  ctx.fillStyle = '#8d9399'; ctx.fillRect(sx - 1.5, sy - 34, 3, 34);   // oszlop
+  const post = warn ? 36 : 34;
+  ctx.fillStyle = '#8d9399'; ctx.fillRect(sx - 1.5, sy - post, 3, post);   // oszlop
+  if (warn) { drawWarnSign(sx, sy, kind); return; }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (kind === 'telepules') {
     ctx.font = 'bold 12px sans-serif';
@@ -1181,6 +1234,22 @@ function drawSign(sx, sy, kind, text) {
     }
   }
   ctx.textBaseline = 'alphabetic';
+}
+
+// közlekedési lámpa: szürke oszlop + sötét ház három lámpával (felül piros, középen sárga, alul zöld);
+// az aktuális állapot lámpája fényes (kis izzással), a többi tompa
+const LIGHT_COLORS = { piros: '#ff3b2f', sarga: '#ffd230', zold: '#35e06a', pirosDim: '#4a1a18', sargaDim: '#4d4010', zoldDim: '#173d22', house: '#2a2d33', post: '#8d9399' };
+const LIGHT_LAMPS = [['piros', -35], ['sarga', -26.5], ['zold', -18]];   // a lámpák sorrendje és a talp feletti magassága (px)
+function drawLight(sx, sy, state) {
+  const C = LIGHT_COLORS;
+  drawShadow(sx, sy - 2, 5, 2.5);
+  ctx.fillStyle = C.post; ctx.fillRect(sx - 1.5, sy - 38, 3, 38);                   // oszlop (~38 px)
+  ctx.fillStyle = C.house; ctx.fillRect(sx - 5.5, sy - 40, 11, 27);                  // a lámpaház
+  for (const [name, dy] of LIGHT_LAMPS) {
+    const on = name === state, cy = sy + dy;
+    if (on) { ctx.globalAlpha = 0.3; ctx.fillStyle = C[name]; ctx.beginPath(); ctx.arc(sx, cy, 8, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }   // izzás
+    ctx.fillStyle = on ? C[name] : C[name + 'Dim']; ctx.beginPath(); ctx.arc(sx, cy, 3.2, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 // egy ház kirajzolása izometrikusan: látható oldalfalak + tető a típus szerint
@@ -1329,6 +1398,7 @@ function drawCity() {
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (e.type === 'hegy') drawMountain(sx, sy, e.r, e.h);
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
+    else if (e.type === 'lampa') drawLight(sx, sy, e.state);
     else if (e.type === 'fa') drawTree(sx, sy, e.big);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
@@ -1773,7 +1843,7 @@ if (typeof global !== 'undefined') {
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
-    drawGround, drawRoads, drawLakes, drawSign, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
+    drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
     drawCity,
     get W() { return W; }, get H() { return H; } };
 }

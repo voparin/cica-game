@@ -1104,6 +1104,70 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
   })());
 }
 
+// --- Lámpák és vadveszély-táblák rajza (Task 5) ---
+{
+  const lights = World.lightsIn(SP.x, SP.y, 20000).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
+  const LT = lights[0];
+  const atPhase = (l, k) => -l.phase + k;                                  // a ciklus k. másodperce (ew: 0–10 zöld, 12–22 piros)
+  const standAt = (x, y) => { G.player.inHouse = null; G.player.riding = null; G.player.x = x; G.player.y = y; };
+  // a ctx.fillStyle értékeinek megfigyelése (a kamu ctx a beállított értéket tárolja; egy tulajdonság-csapda gyűjti)
+  function recordFills(fn) {
+    const seen = new Set(); let cur = '';
+    Object.defineProperty(ctxStub, 'fillStyle', { configurable: true, get: () => cur, set: v => { cur = v; seen.add(String(v)); } });
+    try { fn(); } finally { delete ctxStub.fillStyle; }
+    return seen;
+  }
+  check('van lámpa a kezdőpont körül (a tesztekhez)', !!LT);
+  check('drawSign: a \'vad\' és \'tehen\' tábla (üres szöveggel is) nem dob, és nem az ismeretlen-korong ágra esik', (() => {
+    try {
+      const a = recordFills(() => G.drawSign(300, 300, 'vad', '')), b = recordFills(() => G.drawSign(300, 300, 'tehen', '')), v = recordFills(() => G.drawSign(300, 300, 'vege', ''));
+      return a.size > 0 && b.size > 0 && a.has('#ffffff') && b.has('#ffffff') && a.has('#111111') && b.has('#111111') && !v.has('#111111');
+    } catch (e) { console.error(e); return false; }
+  })());
+  check('drawLight: a három állapot (zold/sarga/piros) nem dob; a piros állapot a piros lámpaszínt, a zöld a zöldet rajzolja, és különböznek', (() => {
+    if (typeof G.drawLight !== 'function') return false;
+    try {
+      const f = {}; for (const st of ['zold', 'sarga', 'piros']) f[st] = recordFills(() => G.drawLight(200, 200, st));
+      const LC = G.LIGHT_COLORS;
+      return !!LC && f.piros.has(LC.piros) && !f.piros.has(LC.zold) && f.zold.has(LC.zold) && !f.zold.has(LC.piros) && f.sarga.has(LC.sarga)
+        && f.piros.has(LC.zoldDim) && f.zold.has(LC.pirosDim) && LC.piros !== LC.zold;
+    } catch (e) { console.error(e); return false; }
+  })());
+  check('buildDrawList: egy lámpánál két \'lampa\' elem a pózna helyén, a tengelye szerinti állapottal (ew zöld ↔ ns piros, majd fordítva), rendezett lista', (() => {
+    if (!LT) return false;
+    const poles = LT.poles; let ok = true;
+    standAt(LT.x, LT.y);
+    for (const [k, ew, ns] of [[5, 'zold', 'piros'], [15, 'piros', 'zold'], [11, 'sarga', 'sarga']]) {
+      G.setWorldClock(() => atPhase(LT, k));
+      const list = G.buildDrawList(), ls = list.filter(e => e.type === 'lampa' && poles.some(p => p.x === e.wx && p.y === e.wy));
+      const st = { ew, ns };
+      ok = ok && ls.length === 2 && poles.every(p => { const e = ls.find(x => x.wx === p.x && x.wy === p.y); return e && e.axis === p.axis && e.state === st[p.axis]; }) && sortedByKey(list)
+        && ls.every(e => e.key === G.depthKey(e.wx, e.wy));
+    }
+    try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+    G.setWorldClock(() => Date.now() / 1000); G.player.x = SP.x; G.player.y = SP.y;
+    return ok;
+  })());
+  check('drawCity: a rajzlista minden lámpa-állapotának színe tényleg kirajzolódik (a lámpánál piros ↔ zöld, majd sárga), idővel változik', (() => {
+    if (!LT || !G.LIGHT_COLORS) return false;
+    const LC = G.LIGHT_COLORS; standAt(LT.x, LT.y); let ok = true;
+    for (const k of [5, 15, 11]) {
+      G.setWorldClock(() => atPhase(LT, k));
+      const states = new Set(G.buildDrawList().filter(e => e.type === 'lampa').map(e => e.state)), fills = recordFills(() => G.drawCity());
+      ok = ok && states.size > 0 && [...states].every(st => fills.has(LC[st]));
+      const mine = G.buildDrawList().filter(e => LT.poles.some(p => p.x === e.wx && p.y === e.wy && e.type === 'lampa')).map(e => e.state).join();
+      ok = ok && mine === (k === 5 ? 'zold,piros' : k === 15 ? 'piros,zold' : 'sarga,sarga');
+    }
+    G.setWorldClock(() => Date.now() / 1000); G.player.x = SP.x; G.player.y = SP.y;
+    return ok;
+  })());
+  check('a lámpa nem akadály: az oszlop helye szabad (blockedAt hamis), és a lineClear igaz marad az úton / az oszlopon át', (() => {
+    if (!LT) return false;
+    return LT.poles.every(p => G.blockedAt(p.x, p.y, 12) === false && G.lineClear(p.x - 30, p.y, p.x + 30, p.y, 12))
+      && G.lineClear(LT.x - 60, LT.y, LT.x + 60, LT.y, 12);
+  })());
+}
+
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
   G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés
