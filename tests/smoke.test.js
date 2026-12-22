@@ -714,9 +714,9 @@ check('netState a hold és bed mezőt is küldi', (() => {
   const s = G.netState(); G.player.holding = '';
   return s.hold === 'konyv' && s.bed === false;
 })());
-check('buildDrop és buildTake a helyes üzenetet állítja össze', (() => {
+check('buildDrop és buildTake a helyes üzenetet állítja össze (drop: w:2 világverzió)', (() => {
   const d = G.buildDrop('maci', 10, 20), t = G.buildTake(7);
-  return d.t === 'drop' && d.name === 'maci' && d.x === 10 && d.y === 20 && t.t === 'take' && t.id === 7;
+  return d.t === 'drop' && d.name === 'maci' && d.x === 10 && d.y === 20 && d.w === 2 && t.t === 'take' && t.id === 7;
 })());
 check('az items üzenetet a net.items-be tölti', (() => {
   G.netReceive(JSON.stringify({ t: 'items', list: [{ id: 1, name: 'maci', x: 5, y: 6 }] }));

@@ -2,7 +2,7 @@
 // A többjátékos szerver tesztje (ADR-0044): elindítja a szervert egy szabad porton, két WebSocket-klienssel
 // ellenőrzi, hogy kiszolgálja a játékot, és a játékosok látják egymás helyzetét.
 // Futtatás: node tests/server.test.js   (Node 22+, a beépített WebSocket-kliens miatt)
-const { createServer, encodeFrame, decodeFrames, cleanState, fileStore, normName, nameId, googleVerifier, GOOGLE_CLIENT_ID } = require('../server.js');
+const { createServer, encodeFrame, decodeFrames, cleanState, fileStore, normName, nameId, googleVerifier, GOOGLE_CLIENT_ID, WORLD_VERSION, parseItems } = require('../server.js');
 const crypto = require('crypto');
 // kamu Google: saját kulcspárral aláírt azonosító-jegyek (a valódi Google-t a teszt nem hívja)
 const { publicKey: G_PUB, privateKey: G_PRIV } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -42,6 +42,11 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   check('a store elmenti és visszaadja a letett tárgyak listáját', (await st2.getItems()) === '[{"id":1,"name":"maci","x":5,"y":6}]');
   check('üres store esetén a tárgylista null', (await fileStore(fs.mkdtempSync(path.join(os.tmpdir(), 'cica-empty-'))).getItems()) == null);
 
+  check('a WORLD_VERSION 2', WORLD_VERSION === 2);
+  check('parseItems: régi (tömb) alakú lista eldobódik', parseItems('[{"id":1,"name":"maci","x":5,"y":6}]').length === 0);
+  check('parseItems: {v:2,list} megmarad', (() => { const l = parseItems('{"v":2,"list":[{"id":3,"name":"maci","x":5,"y":6}]}'); return l.length === 1 && l[0].id === 3; })());
+  check('parseItems: más verzió, hibás vagy üres bemenet üres lista', parseItems('{"v":1,"list":[{"id":1}]}').length === 0 && parseItems('nem json').length === 0 && parseItems(null).length === 0 && parseItems('{"v":2}').length === 0);
+
   // élő szerver két klienssel
   const { server, players } = createServer(fileStore(DIR), googleVerifier(GOOGLE_CLIENT_ID, async () => [G_JWK]));
   await new Promise(r => server.listen(0, r));
@@ -70,16 +75,27 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   check('a hibás üzenetet kihagyja, a mozgást továbbítja', !!(b.last && b.last.find(p => p.id === a.id && p.x === 150)));
 
   // ---- letett tárgyak (megosztott világállapot) ----
-  a.ws.send(JSON.stringify({ t: 'drop', name: 'maci', x: 1234, y: 5678 }));
+  a.ws.send(JSON.stringify({ t: 'drop', name: 'maci', x: 1234, y: 5678, w: 2 }));
   await until(() => b.items.some(it => it.name === 'maci' && it.x === 1234));
   check('a letett tárgyat a másik játékos is megkapja (name, x, y)', b.items.some(it => it.name === 'maci' && it.x === 1234 && it.y === 5678));
   const dropped = b.items.find(it => it.name === 'maci' && it.x === 1234);
   b.ws.send(JSON.stringify({ t: 'take', id: dropped.id }));
   await until(() => !a.items.some(it => it.id === dropped.id));
   check('a felvett tárgy mindkét kliensnél eltűnik', !a.items.some(it => it.id === dropped.id) && !b.items.some(it => it.id === dropped.id));
-  const nBefore = a.items.length; a.ws.send(JSON.stringify({ t: 'drop', name: 'bomba', x: 0, y: 0 })); await wait(150);
+  const nBefore = a.items.length; a.ws.send(JSON.stringify({ t: 'drop', name: 'bomba', x: 0, y: 0, w: 2 })); await wait(150);
   check('hibás nevű tárgyat nem tesz le', a.items.length === nBefore);
-  for (let i = 0; i < 60; i++) a.ws.send(JSON.stringify({ t: 'drop', name: 'konyv', x: i, y: 0 })); await wait(400);
+  // ---- világverzió: csak a w:2 drop érvényes ----
+  a.ws.send(JSON.stringify({ t: 'drop', name: 'ceruza', x: 11, y: 22 })); await wait(150);
+  check('w nélküli drop nem kerül a listába', !a.items.some(it => it.x === 11 && it.y === 22));
+  a.ws.send(JSON.stringify({ t: 'drop', name: 'ceruza', x: 11, y: 22, w: 1 })); await wait(150);
+  check('w:1 drop nem kerül a listába', !a.items.some(it => it.x === 11 && it.y === 22));
+  a.ws.send(JSON.stringify({ t: 'drop', name: 'ceruza', x: 11, y: 22, w: 2 }));
+  await until(() => a.items.some(it => it.x === 11 && it.y === 22));
+  check('w:2 drop a listába kerül', a.items.some(it => it.name === 'ceruza' && it.x === 11 && it.y === 22));
+  await wait(100);
+  const saved = JSON.parse(await fileStore(DIR).getItems());
+  check('a szerver {v:2,list} alakban menti a tárgylistát', saved && !Array.isArray(saved) && saved.v === 2 && Array.isArray(saved.list) && saved.list.some(it => it.x === 11 && it.y === 22));
+  for (let i = 0; i < 60; i++) a.ws.send(JSON.stringify({ t: 'drop', name: 'konyv', x: i, y: 0, w: 2 })); await wait(400);
   check('a letétel ráta-korlátos (nem nő korlátlanul)', a.items.length <= 40);
   a.ws.close();
   await until(() => players.size === 1 && b.last && b.last.length === 1);
@@ -196,6 +212,21 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   const status = await (await fetch(base + '/status')).json();
   check('a /status kiírja, hányan játszanak', status.players === 1);
   b.ws.close(); await wait(100);
+  // ---- újraindítás: a {v:2} lista visszatölt, a régi alakú eldobódik ----
+  const startWith = async (store) => {
+    const srv = createServer(store).server; await new Promise(r => srv.listen(0, r));
+    const c = { items: null }; c.ws = new WebSocket(`ws://127.0.0.1:${srv.address().port}/ws`);
+    c.ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.t === 'items') c.items = m.list; };
+    await until(() => c.items !== null); return { srv, c };
+  };
+  const rs1 = await startWith(fileStore(DIR));
+  check('újraindítás után a {v:2} tárgylista visszatölt', rs1.c.items.some(it => it.name === 'ceruza' && it.x === 11 && it.y === 22));
+  rs1.c.ws.close(); rs1.srv.close();
+  const LEG = fs.mkdtempSync(path.join(os.tmpdir(), 'cica-legacy-'));
+  await fileStore(LEG).setItems('[{"id":1,"name":"maci","x":5,"y":6}]');
+  const rs2 = await startWith(fileStore(LEG));
+  check('újraindítás után a régi (tömb) alakú tárgylista eldobódik', rs2.c.items.length === 0);
+  rs2.c.ws.close(); rs2.srv.close(); fs.rmSync(LEG, { recursive: true, force: true });
   server.close(); fs.rmSync(DIR, { recursive: true, force: true });
   console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden szerverteszt sikeres');
   process.exit(failed ? 1 : 0);

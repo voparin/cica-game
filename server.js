@@ -34,6 +34,12 @@ const NAME_RE = /^[\p{L}\p{N} _.-]{3,16}$/u, PASS_MIN = 6, PASS_MAX = 64, MAX_PR
 const HIT_RANGE = 1600, HIT_MAX = 120, HIT_PER_SEC = 30, HIT_DMG_PER_SEC = 150, FRAG_MIN_DMG = 50, FRAG_GAP_MS = 15000;   // játékosok közötti harc: lőtávolság, legnagyobb sebzés, találat / mp
 const LOCK_FAILS = 5, LOCK_MS = 15 * 60000, IP_PER_10MIN = 40, SAVE_GAP_MS = 1000, MAX_STATE = 2048, IO_TIMEOUT = 8000;
 const MAX_DROPPED = 300, DROP_PER_MIN = 20, ITEM_NAMES = ['konyv', 'ceruza', 'tarsas', 'maci'];   // megosztott letett tárgyak: korlát, ráta, engedett nevek
+const WORLD_VERSION = 2;   // a világ változata: a kliens game.js-ében is ugyanennek kell lennie; csak a w:2 `drop` érvényes, és a mentett lista {v:2,list}
+// A mentett tárgylista szövegéből a listát adja: a régi (tömb) alak és bármi, ami nem {v:WORLD_VERSION,list} – eldobódik (üres lista).
+function parseItems(json) {
+  try { const o = JSON.parse(json || 'null'); if (o && typeof o === 'object' && !Array.isArray(o) && o.v === WORLD_VERSION && Array.isArray(o.list)) return o.list.slice(-MAX_DROPPED); } catch (e) { /* hibás */ }
+  return [];
+}
 const normName = n => (typeof n === 'string' ? n.normalize('NFKC').trim().replace(/\s+/g, ' ') : '');   // NFKC: a széles / összetett alakok egyformák
 const nameId = n => 'u_' + encodeURIComponent(normName(n).toLowerCase());   // kis- és nagybetű nem számít
 const b64u = b => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -254,8 +260,8 @@ function createServer(store = defaultStore(), verifyGoogle = googleVerifier()) {
   let nextId = 1;
   // ---- megosztott, mentett világállapot: a földre letett tárgyak ----
   let dropped = [], nextItemId = 1;
-  store.getItems().then(j => { try { const a = JSON.parse(j || '[]'); if (Array.isArray(a)) { dropped = a.slice(-MAX_DROPPED); nextItemId = dropped.reduce((m, it) => Math.max(m, it.id || 0), 0) + 1; } } catch (e) { /* üres/hibás */ } }).catch(() => {});
-  const saveItems = () => { store.setItems(JSON.stringify(dropped)).catch(e => console.error('tárgymentés', e.message)); };
+  store.getItems().then(j => { dropped = parseItems(j); nextItemId = dropped.reduce((m, it) => Math.max(m, it.id || 0), 0) + 1; }).catch(() => {});
+  const saveItems = () => { store.setItems(JSON.stringify({ v: WORLD_VERSION, list: dropped })).catch(e => console.error('tárgymentés', e.message)); };
   const bcastItems = () => { const f = encodeFrame(JSON.stringify({ t: 'items', list: dropped })); if (f) for (const [, q] of players) if (!q.sock.destroyed) q.sock.write(f); };
   // ---- játékosok közötti harc: a lövő kliens jelzi a találatot, a szerver ellenőrzi és továbbítja a sérültnek ----
   function combatHit(p, msg) {
@@ -332,6 +338,7 @@ function createServer(store = defaultStore(), verifyGoogle = googleVerifier()) {
         else if (msg && msg.t === 'frag') combatFrag(p, msg);
         else if (msg && msg.t === 'drop') {
           const now = Date.now(); p.drops = p.drops.filter(t => now - t < 60000);
+          if (msg.w !== WORLD_VERSION) continue;                                   // más világverzióból (vagy verzió nélkül) érkező letétel nem érvényes
           if (p.drops.length >= DROP_PER_MIN || !ITEM_NAMES.includes(msg.name)) continue;   // ráta-korlát + csak ismert tárgy
           p.drops.push(now);
           dropped.push({ id: nextItemId++, name: msg.name, x: num(msg.x, -1e7, 1e7), y: num(msg.y, -1e7, 1e7) });
@@ -365,7 +372,7 @@ function createServer(store = defaultStore(), verifyGoogle = googleVerifier()) {
   return { server, players };
 }
 
-module.exports = { createServer, encodeFrame, decodeFrames, cleanState, fileStore, accounts, normName, nameId, googleVerifier, GOOGLE_CLIENT_ID };
+module.exports = { WORLD_VERSION, parseItems, createServer, encodeFrame, decodeFrames, cleanState, fileStore, accounts, normName, nameId, googleVerifier, GOOGLE_CLIENT_ID };
 
 if (require.main === module) {
   const port = +process.env.PORT || 8080;

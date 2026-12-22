@@ -1539,7 +1539,8 @@ function netState() {                                 // amit a többiek látnak
 }
 
 // letett tárgyak hálózati rétege: a szerver megosztott listájához
-function buildDrop(name, x, y) { return { t: 'drop', name, x: Math.round(x), y: Math.round(y) }; }
+const WORLD_VERSION = 2;   // a világ változata – egyezzen a server.js WORLD_VERSION-jével (a szerver csak ezt fogadja el)
+function buildDrop(name, x, y) { return { t: 'drop', name, x: Math.round(x), y: Math.round(y), w: WORLD_VERSION }; }
 function buildTake(id) { return { t: 'take', id }; }
 function netDrop(name, x, y) { if (net.online && net.ws) { try { net.ws.send(JSON.stringify(buildDrop(name, x, y))); return true; } catch (e) { /* a következő körben */ } } return false; }
 function netTake(id) { if (net.online && net.ws) { try { net.ws.send(JSON.stringify(buildTake(id))); return true; } catch (e) { /* a következő körben */ } } return false; }
