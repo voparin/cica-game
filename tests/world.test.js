@@ -131,6 +131,31 @@ check('coversDoor: oldalt (az ajtó oszlopán kívül) álló ház nem takar', (
   return !World.coversDoor(kezi(200, 0, 100, 100, 102), h);   // keleti szomszéd, ugyanabban a sorban
 })());
 
+// --- felépítmények (houseFeatures) és a takarási sziluett ---
+check('minden speciális háztípusnak van felépítménye, a lakóháznak nincs', (() => {
+  if (typeof World.houseFeatures !== 'function') return false;
+  return ['gyar', 'iskola', 'iroda', 'bolt', 'etterem'].every((t) => World.houseFeatures(t).length > 0)
+    && World.houseFeatures('lakohaz').length === 0;
+})());
+check('a felépítmények az alapterületen belül vannak, hátul', (() => {
+  if (typeof World.houseFeatures !== 'function') return false;
+  return World.HOUSE_TYPES.every((t) => World.houseFeatures(t).every((f) =>
+    typeof f.kind === 'string' && Math.abs(f.fx) <= 1 && f.fy >= -1 && f.fy <= 0 && f.top >= 6 && f.r > 0));
+})());
+check('a magas felépítmény a sziluettben benne van (coversDoor)', (() => {
+  if (typeof World.houseFeatures !== 'function') return false;
+  const IX = World.ISO_X, IY = World.ISO_Y, pr = (x, y, z) => ({ x: (x - y) * IX, y: (x + y) * IY - z });
+  const gyar = { x: 0, y: 0, w: 100, h: 80, height: 70, roofType: 'lapos', type: 'gyar' };
+  const kemeny = World.houseFeatures('gyar').filter((f) => f.kind === 'kemeny').sort((a, b) => b.top - a.top)[0];
+  const tip = pr(gyar.x + kemeny.fx * gyar.w / 2, gyar.y + kemeny.fy * gyar.h / 2, gyar.height + kemeny.top);
+  // az ajtó téglalapjának alja (képernyőn) éppen a kémény csúcsa alatt 4 px-szel: a kémény metszi, a doboz nem
+  const dsx = tip.x, dsy = tip.y + 4;
+  const dx = (dsx / IX + dsy / IY) / 2, dy = (dsy / IY - dsx / IX) / 2;   // inverz vetítés z=0-n
+  const h = { x: dx, y: dy - 66, w: 100, h: 100, height: 46, roofType: 'lapos', door: { x: dx, y: dy } };
+  const szuz = Object.assign({}, gyar, { type: 'lakohaz' });   // felépítmény nélküli sziluett
+  return World.coversDoor(gyar, h) === true && World.coversDoor(szuz, h) === false;
+})());
+
 // geometriai segédek a tesztekhez
 const rectOf = (h, pad = 0) => ({ a: h.x - h.w / 2 - pad, b: h.y - h.h / 2 - pad, c: h.x + h.w / 2 + pad, d: h.y + h.h / 2 + pad });
 const ptRect = (x, y, R) => Math.hypot(Math.max(R.a - x, 0, x - R.c), Math.max(R.b - y, 0, y - R.d));

@@ -304,6 +304,30 @@
     };
   }
 
+  // --- felépítmények a lapos tetőn / a ház körül (típusonként; konstans tábla, sosem módosítjuk) ---
+  // fx,fy ∈ [−1,1]: a ház alapterületén belül (x = h.x + fx*w/2, y = h.y + fy*h/2); fy ≤ 0: a hátsó fél, az ajtó/tábla elöl szabad.
+  // top: a felépítmény teteje a lapos tető fölött (z); r: képernyőn vett fél-szélesség (px). A takarási sziluett is ezt használja.
+  const HOUSE_FEATURES = {
+    lakohaz: [],
+    gyar: [
+      { kind: 'kemeny', fx: 0.55, fy: -0.55, top: 56, r: 7 },
+      { kind: 'kemeny', fx: 0.15, fy: -0.55, top: 46, r: 7 },
+      { kind: 'fureszfog', fx: 0, fy: -0.1, top: 14, r: 30 },
+    ],
+    iskola: [{ kind: 'torony', fx: 0, fy: -0.5, top: 52, r: 12 }],
+    iroda: [
+      { kind: 'antenna', fx: -0.3, fy: -0.4, top: 34, r: 3 },
+      { kind: 'tetodoboz', fx: 0.3, fy: -0.3, top: 12, r: 12 },
+    ],
+    bolt: [{ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22 }],
+    etterem: [
+      { kind: 'terasz', fx: 0, fy: -0.4, top: 22, r: 24 },
+      { kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6 },
+    ],
+  };
+  const NO_FEATURES = [];
+  const houseFeatures = (type) => HOUSE_FEATURES[type] || NO_FEATURES;
+
   // --- takarás-szabály: az `o` ház vetített sziluettje metszi-e a `h` ház ajtajának képernyő-téglalapját ---
   const ISO_X = 0.5, ISO_Y = 0.25;                      // a game.js iso() vetítésével egyező
   const DOOR_RECT_W = 22, DOOR_RECT_H = 56;             // az ajtó-téglalap: ±22 px széles, 56 px magas (felfelé)
@@ -315,6 +339,10 @@
     const pk = ROOF_PEAK[o.roofType] || 0;
     if (o.roofType === 'nyereg') { p.push(proj(o.x - hw, o.y, z + pk)); p.push(proj(o.x + hw, o.y, z + pk)); }
     else if (pk) p.push(proj(o.x, o.y, z + pk));
+    for (const f of houseFeatures(o.type)) {              // felépítmények: csúcspont + két oldalpont (±r px képernyő-x)
+      const q = proj(o.x + f.fx * hw, o.y + f.fy * hh, z + f.top);
+      p.push(q, { x: q.x - f.r, y: q.y }, { x: q.x + f.r, y: q.y });
+    }
     p.sort((a, b) => a.x - b.x || a.y - b.y);             // monoton lánc (Andrew)
     const cr = (o2, a, b) => (a.x - o2.x) * (b.y - o2.y) - (a.y - o2.y) * (b.x - o2.x);
     const lo = [], up = [];
@@ -979,7 +1007,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
+    housesIn, coversDoor, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
