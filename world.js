@@ -747,6 +747,9 @@
   // Az `i`-edik jármű helye az út egy szakaszának közepe (hash-ből), az út szélességének ~55%-ára a középvonaltól oldalra.
   // Érvényes, ha az saját útja a legközelebbi, és nem esik házba, tóba/hegybe vagy fa mellé; ha nem, a hely kimarad (az id marad).
   const VEH_OFF = 0.55, VEH_PAD = 40, VEH_APART = 120;
+  // Autómodellek és lányos (pasztell / rózsaszín) színek; a parkoló autó modellje és színe a seedből jön.
+  const CAR_MODELS = ['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'];
+  const CAR_COLORS = ['#f4a6c8', '#ff7eb6', '#c9a7f0', '#a8d8f0', '#b8e6c8', '#ffd1a8', '#fff0a0', '#f7b5b5'];
   function buildVehicles(road) {
     const [kind, rx, ry] = road.id.split('_'), kx = Number(rx), ky = Number(ry), out = [];
     const salt = kind === 'e' ? 51 : 61, nSeg = road.pts.length - 1;
@@ -765,7 +768,9 @@
         if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + VEH_PAD)) continue;
         if (treesIn(x, y, VEH_PAD + C.TREE_R).length) continue;
         const k2 = rand01(kx * 131 + i, ky, salt + 3) < 0.5 ? 'auto' : 'lo';
-        out.push({ id: `v_${road.id}_${i}`, x, y, a: Math.atan2(q.y - p.y, q.x - p.x), kind: k2, color: k2 === 'auto' ? '#d42020' : '#8a5a2b' });
+        const veh = { id: `v_${road.id}_${i}`, x, y, a: Math.atan2(q.y - p.y, q.x - p.x), kind: k2, color: k2 === 'auto' ? CAR_COLORS[Math.floor(rand01(kx * 131 + i, ky, salt + 4) * CAR_COLORS.length)] : '#8a5a2b' };
+        if (k2 === 'auto') veh.model = CAR_MODELS[Math.floor(rand01(kx * 131 + i, ky, salt + 5) * CAR_MODELS.length)];
+        out.push(veh);
         break;
       }
     }
@@ -1065,7 +1070,7 @@
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
     housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
-    houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
+    CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;
   if (typeof module !== 'undefined') module.exports = World;

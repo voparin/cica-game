@@ -18,11 +18,12 @@ const MAX_PLAYERS = 32, MAX_MSG = 60000, IDLE_MS = 15000, MAX_BACKLOG = 64 * 102
 // egy játékos állapotának szűrése (a kliensre nem bízunk semmit)
 const num = (v, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
 const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').slice(0, n) : '');
+const CAR_MODELS = ['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'];   // egyezzen a world.js CAR_MODELS-ével
 function cleanState(s) {
   if (!s || typeof s !== 'object') return null;
   return {
     name: str(s.name, 16) || 'Játékos', x: num(s.x, -1e7, 1e7), y: num(s.y, -1e7, 1e7), a: num(s.a, -10, 10),
-    car: !!s.car, len: num(s.len, 10, 200), wid: num(s.wid, 8, 120), c0: str(s.c0, 9), c1: str(s.c1, 9), kind: str(s.kind, 12),
+    car: !!s.car, len: num(s.len, 10, 200), wid: num(s.wid, 8, 120), c0: str(s.c0, 9), c1: str(s.c1, 9), kind: str(s.kind, 12), model: CAR_MODELS.includes(s.model) ? s.model : '',
     shirt: str(s.shirt, 9), head: str(s.head, 9), legs: str(s.legs, 9), hat: str(s.hat, 9), hp: num(s.hp, 0, 100), dead: !!s.dead,
     hold: str(s.hold, 12), bed: !!s.bed,
   };

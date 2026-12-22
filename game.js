@@ -93,7 +93,7 @@ function collideHouses(p, pad) {
 // Nincs AI-forgalom; ezek csak be-/felszállható járművek (ADR-0004).
 // Kivétel a determinisztikus világ alól (ADR-0009): a mozgatott járművek az új helyükön
 // maradnak, és localStorage-ba mentődnek. A kulcs a jármű formula-ID-je.
-const movedVehicles = new Map();                     // id → { x, y, angle, speed, kind, color }
+const movedVehicles = new Map();                     // id → { x, y, angle, speed, kind, color, model }
 const VEH_KEY = 'cica.vehicles2';                  // új világ → új kulcs; a régi (szofi.vehicles) tartalma kimarad
 function loadVehicles() {
   try {
@@ -110,16 +110,16 @@ function saveVehicles() {
     localStorage.setItem(VEH_KEY, JSON.stringify(o));
   } catch (e) { /* a mentés nem kritikus */ }
 }
-function setVehicleMoved(id, v) { movedVehicles.set(id, { x: v.x, y: v.y, angle: v.angle, speed: v.speed || 0, kind: v.kind, color: v.color }); }
+function setVehicleMoved(id, v) { movedVehicles.set(id, { x: v.x, y: v.y, angle: v.angle, speed: v.speed || 0, kind: v.kind, color: v.color, model: v.model }); }
 
 // a (cx, cy) körüli sugárban álló járművek: a világ járműhelyei (másolatként, mert a World objektumai
 // megosztottak), a mozgatottak az új helyükön (a formula-helyükön már nem)
-function vehicleFrom(id, m) { return { x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, id }; }
+function vehicleFrom(id, m) { return { x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, model: m.kind === 'auto' ? (m.model || 'kabrio') : undefined, id }; }
 function vehiclesIn(cx, cy, radius) {
   const out = [];
   for (const s of World.vehicleSlotsIn(cx, cy, radius)) {
     if (movedVehicles.has(s.id)) continue;
-    out.push({ x: s.x, y: s.y, a: s.a, kind: s.kind, speed: 0, angle: s.a, color: s.color, id: s.id });
+    out.push({ x: s.x, y: s.y, a: s.a, kind: s.kind, speed: 0, angle: s.a, color: s.color, model: s.model, id: s.id });
   }
   for (const [id, m] of movedVehicles) if (Math.hypot(m.x - cx, m.y - cy) <= radius) out.push(vehicleFrom(id, m));
   return out;
@@ -999,12 +999,12 @@ function buildDrawList() {
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
-    list.push({ type: v.kind === 'lo' ? 'horse' : 'car', wx: v.x, wy: v.y, a: v.a, color: v.color, key: depthKey(v.x, v.y) });
+    list.push({ type: v.kind === 'lo' ? 'horse' : 'car', wx: v.x, wy: v.y, a: v.a, color: v.color, model: v.model, key: depthKey(v.x, v.y) });
   }
   for (const o of net.others.values()) {
     const key = depthKey(o.x, o.y);
     if (o.car) {                                         // jármű + a rajta ülő másik játékos
-      list.push({ type: o.kind === 'lo' ? 'horse' : 'car', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', key, moving: true });
+      list.push({ type: o.kind === 'lo' ? 'horse' : 'car', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', model: o.model || 'kabrio', key, moving: true });
       list.push({ type: 'person', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', name: o.name, key, rider: true, hold: o.hold || '' });
     } else {
       list.push({ type: 'person', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', name: o.name, key, hold: o.hold || '', bed: !!o.bed });
@@ -1013,7 +1013,7 @@ function buildDrawList() {
   const pkey = depthKey(player.x, player.y);
   if (player.riding) {                                   // a saját jármű + rajta mi magunk
     const vt = player.riding.kind === 'lo' ? 'horse' : 'car';
-    list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
+    list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
     list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, hold: player.holding });
   } else {
     list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding });
@@ -1666,7 +1666,7 @@ function drawCity() {
     else if (e.type === 'fa') drawTree(sx, sy, e.big);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
-    else if (e.type === 'car') drawCarSprite(sx, sy, e.a, e.color, e.name);
+    else if (e.type === 'car') drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);
     else if (e.type === 'horse') drawHorseSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving });
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold);   // a járművön ülő: feljebb, hogy kilátszódjon
     else {
@@ -1876,7 +1876,7 @@ function fillPoly(pts, fill) { ctx.fillStyle = fill; ctx.beginPath(); pts.forEac
 
 // autó: rendes KABRIÓ a talajon, menetirányba forgatva (nem dől); test, motorháztető,
 // nyitott utastér két üléssel, szélvédő, kerekek, fényszóró
-function drawCarSprite(sx, sy, a, color, name) {
+function drawCarSprite(sx, sy, a, color, name, model) {   // model: a Task 3-ig nem használt (egyelőre mindenki kabrió)
   const LEN = 120, WID = 60, col = color || '#d42020';
   const BELT = 20;                                       // a karosszéria „övvonala" (oldalmagasság)
   drawShadow(sx, sy, 46, 22);
@@ -1982,12 +1982,12 @@ const net = { ws: null, id: 0, online: false, others: new Map(), sendT: 0, tries
 function netState() {                                 // amit a többiek látnak belőlünk
   if (player.inHouse) {                                // házban: a többiek az ajtónál állva látnak
     const b = player.inHouse.back;
-    return { name: player.name, x: Math.round(b.x), y: Math.round(b.y), a: 0, car: false, kind: '', shirt: player.color, hold: player.holding || '', bed: !!player.inBed };
+    return { name: player.name, x: Math.round(b.x), y: Math.round(b.y), a: 0, car: false, kind: '', model: '', shirt: player.color, hold: player.holding || '', bed: !!player.inBed };
   }
   const riding = player.riding;
   return {
     name: player.name, x: Math.round(player.x), y: Math.round(player.y), a: player.a,
-    car: !!riding, kind: riding ? riding.kind : '', shirt: player.color, hold: player.holding || '', bed: false,
+    car: !!riding, kind: riding ? riding.kind : '', model: riding && riding.kind === 'auto' ? (riding.model || 'kabrio') : '', shirt: player.color, hold: player.holding || '', bed: false,
   };
 }
 
@@ -2046,7 +2046,7 @@ function netReceive(text) {                           // a szerver üzenetei: he
       if (!p || p.id === net.id) continue;            // magunkat nem rajzoljuk kétszer
       seen.add(p.id);
       const o = net.others.get(p.id) || {};
-      o.x = p.x; o.y = p.y; o.a = p.a; o.name = p.name; o.color = p.shirt; o.car = p.car; o.kind = p.kind; o.hold = p.hold; o.bed = p.bed;
+      o.x = p.x; o.y = p.y; o.a = p.a; o.name = p.name; o.color = p.shirt; o.car = p.car; o.kind = p.kind; o.model = p.model; o.hold = p.hold; o.bed = p.bed;
       net.others.set(p.id, o);
     }
     for (const id of net.others.keys()) if (!seen.has(id)) net.others.delete(id);   // kilépettek

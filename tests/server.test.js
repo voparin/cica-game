@@ -33,6 +33,8 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   check('a túl nagy keretet elutasítja', decodeFrames(Buffer.from([0x81, 127, 0, 0, 0, 0, 0, 0, 0, 1])).bad === true);
   const st = cleanState({ name: '<b>Pista</b>\u0007 nagyon hosszú név', x: 1e12, y: 'x', a: 2, car: 1, hp: 500, c0: '#ff0000' });
   check('a kliens adatait szűri (név, számok, határok)', st.name === 'bPista/b nagyon ' && st.x === 1e7 && st.y === 0 && st.car === true && st.hp === 100 && st.c0 === '#ff0000');
+  check('a cleanState átengedi az ismert autómodellt', ['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'].every(m => cleanState({ car: true, model: m }).model === m));
+  check('a cleanState az ismeretlen / túl hosszú / nem szöveges modellt üresre szűri', ['ufo', 'x'.repeat(40), '<b>', 5, null, {}].every(m => cleanState({ car: true, model: m }).model === '') && cleanState({ car: true }).model === '');
   check('hibás állapotot eldob', cleanState(null) === null && cleanState(5) === null);
   check('a maszkolatlan kliens-keretet elutasítja (RFC 6455)', decodeFrames(Buffer.from([0x81, 2, 0x68, 0x69])).bad === true);
   check('a túl nagy vezérlőkeretet elutasítja', decodeFrames(Buffer.concat([Buffer.from([0x89, 0x80 | 126, 0, 200, 1, 2, 3, 4]), Buffer.alloc(200)])).bad === true);
@@ -61,10 +63,11 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   await until(() => a.id && b.id);
   check('mindkét kliens csatlakozik, saját azonosítót kap', a.id > 0 && b.id > 0 && a.id !== b.id && players.size === 2);
   a.ws.send(JSON.stringify({ t: 'state', s: { name: 'Anna', x: 100, y: 200, a: 1, car: false, shirt: '#2f6fd0' } }));
-  b.ws.send(JSON.stringify({ t: 'state', s: { name: 'Bence', x: 5000, y: 6000, a: 0, car: true, c0: '#d42020', len: 72, wid: 36 } }));
+  b.ws.send(JSON.stringify({ t: 'state', s: { name: 'Bence', x: 5000, y: 6000, a: 0, car: true, kind: 'auto', model: 'busz', c0: '#d42020', len: 72, wid: 36 } }));
   await until(() => a.last && a.last.length === 2 && b.last && b.last.length === 2);
   const seenByA = a.last && a.last.find(p => p.id === b.id), seenByB = b.last && b.last.find(p => p.id === a.id);
   check('a játékosok látják egymás helyzetét és kinézetét', !!seenByA && seenByA.x === 5000 && seenByA.car === true && !!seenByB && seenByB.shirt === '#2f6fd0');
+  check('a jármű modellje átmegy a szerveren a másik játékoshoz', seenByA.model === 'busz' && seenByB.model === '');
   check('fiók nélkül a név „Vendég” (a kliens nem adhatja ki magát másnak)', seenByA.name === 'Vendég ' + b.id && seenByB.name === 'Vendég ' + a.id);
   a.ws.send(JSON.stringify({ t: 'state', s: { name: 'Anna', x: 100, y: 200, a: 1, hold: 'maci', bed: true } }));
   await until(() => { const s = b.last && b.last.find(p => p.id === a.id); return s && s.hold === 'maci'; });

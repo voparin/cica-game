@@ -120,6 +120,28 @@ check('a mozgatott jármű az új helyén jelenik meg, a vehiclesIn a movedVehic
   G.movedVehicles.delete(v0.id);
   return !!far && Math.abs(far.x - (v0.x + 4777)) < 1 && !near;
 })());
+check('a mozgatott jármű mentése/betöltése megőrzi a modellt; hiányzó modell → kabrió', (() => {
+  G.movedVehicles.clear(); global.localStorage.removeItem('cica.vehicles2');
+  G.setVehicleMoved('v_modell', { x: 7, y: 8, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8', model: 'busz' });
+  G.setVehicleMoved('v_regi_auto', { x: 9, y: 9, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8' });
+  G.saveVehicles(); G.movedVehicles.clear(); G.loadVehicles();
+  const near = G.vehiclesIn(7, 8, 5).find(v => v.id === 'v_modell'), old = G.vehiclesIn(9, 9, 5).find(v => v.id === 'v_regi_auto');
+  G.movedVehicles.clear(); G.saveVehicles();
+  return !!near && near.model === 'busz' && !!old && old.model === 'kabrio';
+})());
+check('a vehiclesIn a parkoló autók modelljét is adja', (() => {
+  const autos = G.vehiclesIn(SP.x, SP.y, 3000).filter(v => v.kind === 'auto');
+  return autos.length > 0 && autos.every(v => World.CAR_MODELS.includes(v.model));
+})());
+check('netState járműben a modellt is küldi (hiányzó → kabrió), gyalogosan üres', (() => {
+  G.player.inHouse = null; G.player.x = 10; G.player.y = 20;
+  G.player.riding = { x: 10, y: 20, a: 0.5, angle: 0.5, kind: 'auto', model: 'limuzin' };
+  const s1 = G.netState();
+  G.player.riding = { x: 10, y: 20, a: 0.5, angle: 0.5, kind: 'auto' };
+  const s2 = G.netState();
+  G.player.riding = null; const s3 = G.netState();
+  return s1.model === 'limuzin' && s2.model === 'kabrio' && s3.model === '';
+})());
 check('a mozgatott járművek az új kulccsal (cica.vehicles2) mentődnek, a régi szofi.vehicles kimarad', (() => {
   G.movedVehicles.clear();
   global.localStorage.setItem('szofi.vehicles', JSON.stringify({ v_regi: { x: 1, y: 2, angle: 0, speed: 0, kind: 'auto', color: '#d42020' } }));

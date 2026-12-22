@@ -538,7 +538,17 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
     const rd = World.roadsNear(v.x, v.y, 10).find((r) => r.id === eid);
     return rd && angEq(v.a, nearestAngle(rd, v.x, v.y));
   }));
-  check('járművek: kind auto/lo, a szín a régi konvenció szerint', VS.every((v) => (v.kind === 'auto' && v.color === '#d42020') || (v.kind === 'lo' && v.color === '#8a5a2b')) && VS.some((v) => v.kind === 'auto') && VS.some((v) => v.kind === 'lo'));
+  check('járművek: kind auto/lo; a ló színe a régi, az autó színe a lányos CAR_COLORS-ból', VS.every((v) => (v.kind === 'auto' && World.CAR_COLORS.includes(v.color)) || (v.kind === 'lo' && v.color === '#8a5a2b')) && VS.some((v) => v.kind === 'auto') && VS.some((v) => v.kind === 'lo'));
+  check('CAR_MODELS és CAR_COLORS: 5 modell, legalább 6 hex szín (nincs a régi piros)', JSON.stringify(World.CAR_MODELS) === JSON.stringify(['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'])
+    && World.CAR_COLORS.length >= 6 && World.CAR_COLORS.every((c) => /^#[0-9a-f]{6}$/i.test(c)) && !World.CAR_COLORS.includes('#d42020'));
+  check('járművek: minden autónak van modellje (CAR_MODELS), a lónak nincs; legalább 3 különböző modell a mintában', (() => {
+    const autos = VS.filter((v) => v.kind === 'auto'), models = new Set(autos.map((v) => v.model));
+    return autos.length > 10 && autos.every((v) => World.CAR_MODELS.includes(v.model)) && VS.filter((v) => v.kind === 'lo').every((v) => v.model === undefined) && models.size >= 3;
+  })());
+  check('járművek: a modell és a szín determinisztikus (újraépítve is ugyanaz), többféle szín fordul elő', (() => {
+    const a = World.vehicleSlotsIn(1200, -900, 2500).map((v) => v.model + v.color).join();
+    return a === World.vehicleSlotsIn(1200, -900, 2500).map((v) => v.model + v.color).join() && new Set(VS.filter((v) => v.kind === 'auto').map((v) => v.color)).size >= 4;
+  })());
   check('vehicleSlotsIn determinista és a körre szűr', (() => {
     const a = JSON.stringify(World.vehicleSlotsIn(1200, -900, 2500));
     for (let i = 0; i < 600; i++) World.vehicleSlotsIn(90000 + i * 1800, -90000, 10);
