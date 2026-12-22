@@ -12,11 +12,11 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`); jelenleg váz: `hash32`/`rand01` és az állandók (`World.C`) |
-| `game.js` | a játék: 2.5D izometrikus város (utcák, színes tetős házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0003–0008) |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `hash32`/`rand01`, állandók (`World.C`) |
+| `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
-| `tests/world.test.js` | a `world.js` tesztje (Node, függőség nélkül) |
+| `tests/world.test.js` | a `world.js` világ-szintű invariánsainak tesztje (Node, függőség nélkül) |
 | `tests/smoke.test.js` | füstteszt kamu böngészőkörnyezetben (Node, függőség nélkül) |
 | `tests/server.test.js` | a szerver tesztje két valódi WebSocket-klienssel (Node 22+) |
 | `.github/workflows/deploy.yml` | CI: teszt, majd publikálás GitHub Pages-re |
@@ -40,17 +40,28 @@ követi.
   `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
   (jobb alul, DOM) az `onUse()`-t hívja. A nyíl mindig felülírja a célt; az egér
   pointer-eseményeit figyelmen kívül hagyjuk. Új, a világban megjelenő akadályt a
-  `collectObstacles`-ba (házak/fák) is vedd fel, hogy az útkereső kikerülje.
+  `collectObstacles`-ba, az `isBlocked`-ba és az ütközésbe (`collideHouses`/`collideTrees`/
+  `collideTerrain`; a tó/hegy kör-akadály, `World.circlesIn`) is vedd fel, hogy az útkereső
+  kikerülje. A `findPath` a nagy körök (tó, hegy) körül kitolja a keresési ablakot.
 
 ## Látvány (2.5D izometrikus, ADR-0006–0008)
 
 - A kirajzolás izometrikus (`iso`, `worldToScreen` magassággal); a világ `(x,y)`
   és a fizika változatlan. A nyíl-bemenet a képernyőhöz igazodik (`screenToWorldDir`).
 - A takarás mélység szerint: `buildDrawList` összegyűjti a kamera körüli házakat,
-  járműveket és szereplőket, `depthKey` szerint rendezve rajzol. **Új, a világban
-  megjelenő dolgot a `buildDrawList`-be is vegyél fel, hogy helyesen takarjon.**
+  járműveket, hegycsúcsokat (`'hegy'`), táblákat (`'tabla'`) és szereplőket,
+  `depthKey` szerint rendezve rajzol. **Új, a világban megjelenő dolgot a
+  `buildDrawList`-be is vegyél fel, hogy helyesen takarjon.**
 - Házak: `drawHouse` (oldalfalak + tető a `roofType` szerint), színek/magasság a
-  seedből (`HOUSE_WALLS`/`HOUSE_ROOFS`/`ROOF_TYPES`); utcák: `drawStreets`.
+  seedből (`HOUSE_WALLS`/`HOUSE_ROOFS`/`ROOF_TYPES`).
+- Világ (ADR-0017): a `world.js` generálja (régiók, városok, utak, táj); a `game.js` csak
+  burkolja és rajzolja. Rajz: `drawGround` (zöld talaj, erdő, mező), `drawLakes`, `drawRoads`
+  (görbe sávok, középvonal), `drawMountain` és `drawSign` (a rajzlistából), `drawHud`
+  (város neve). A `World` lekérdezései (`housesIn`, `treesIn`, `regionAt`, `signsIn` stb.)
+  **megosztott, cache-elt objektumokat** adnak: sosem módosítsd őket. A tényleges
+  régiótípus `World.terrainAt(rx, ry).type` (a `regionAt().type` csak a szándékolt).
+  A `vehicleSlotsIn` / `signsIn` hívásához képernyő-ablak méretű sugár kell (néhány ezer
+  px; nagy sugárral lassú). A játék kezdőpontja `G.spawnPoint()` (a (0,0) város főutcája).
 - Háztípusok (ADR-0010): `houseType(seed)` (lakóház/gyár/iskola/iroda/bolt/étterem),
   a speciálisok jele `houseSign` szerint az ajtó fölött; a belső `roomFor(type)` –
   a lakóház berendezett (`drawBedroom`, felirat nélkül), a többi a típus nevével.
@@ -89,10 +100,12 @@ csak sikeres teszt után publikál.
   így a többiek járműként látnak. Házban lét alatt a bejárati ajtó pozícióját
   küldjük (a házban lévő a többieknek az ajtónál áll) – nincs szerver-módosítás.
 - **Letett tárgyak (ADR-0014):** közös, mentett világállapot a szerveren. Kliens →
-  szerver: `{ t:'drop', name, x, y }` és `{ t:'take', id }`. Szerver → kliens:
+  szerver: `{ t:'drop', name, x, y, w:2 }` és `{ t:'take', id }`. A `w` a világverzió
+  (`WORLD_VERSION`, a `game.js`-ben és a `server.js`-ben egyező): a szerver csak `w === 2`
+  letételt fogad, és `{v:2,list}` alakban menti a listát (a régi alakot eldobja). Szerver → kliens:
   `{ t:'items', list:[…] }` (csatlakozáskor és minden változásnál). Korlát
   (`MAX_DROPPED`) + ráta (`DROP_PER_MIN`) + `ITEM_NAMES` whitelist; mentés a store
-  `getItems`/`setItems`-szel. Offline a kliens localStorage-ban (`groundItems`).
+  `getItems`/`setItems`-szel. Offline a kliens localStorage-ban (`cica.items2`, `groundItems`); a mentett járművek kulcsa `cica.vehicles2`.
 
 Új, a hálózaton átvitt mezőt a `game.js` `netState`-ben **és** a `server.js`
 `cleanState`-ben is fel kell venni, különben a szerver kiszűri.

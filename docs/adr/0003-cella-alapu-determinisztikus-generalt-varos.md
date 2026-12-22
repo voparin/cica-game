@@ -1,6 +1,6 @@
 # ADR-0003: Cella-alapú, determinisztikus, generált város
 
-- **Státusz:** Elfogadva
+- **Státusz:** Részben felváltva: [ADR-0017](0017-regio-alapu-vilag.md) (a rács-modellt régió-alapú világ váltotta; a determinizmus elve megmaradt)
 - **Dátum:** 2026-11-17
 
 ## Kontextus

@@ -2,6 +2,20 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.16.0 – 2026-12-22
+
+- Új, régió-alapú világ: nevesített városok (településtábla a bejáratnál, 30-as sebességkorlát
+  a városban, „Vége" tábla a kijáratnál), köztük kanyargós, változó szélességű, szélesebb utak.
+- Táj a városokon kívül: tavak és hegyek (nem lehet beléjük menni, az útkereső kikerüli),
+  erdők, barázdás mezők; zöld talaj. A HUD kiírja a város nevét.
+- A házak az utcák mentén sorban állnak, és egyik ház sem takarja más ház ajtaját.
+- A játék a (0,0) város főutcáján kezdődik.
+- A régi mentések nem érvényesek: a régi világban letett tárgyak és a mentett járműpozíciók
+  elvesznek (új mentési kulcsok: `cica.items2`, `cica.vehicles2`; a szerver `{v:2,list}`
+  formátumot és `w:2` jelzésű letételt fogad).
+- Megjegyzés: amíg a szerver (Cloud Run) nincs újra kiadva, a megosztott letett tárgyak az új
+  világban zavarosak lehetnek.
+
 ## 0.15.1 – 2026-12-18
 
 - Javítás: a lóra/autóba a jármű teste mellett (fej, nyak, far, oldal) bárhol fel lehet

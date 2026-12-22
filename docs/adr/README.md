@@ -7,7 +7,7 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 |---|---|---|---|
 | [0001](0001-bongeszos-jatek-tiszta-html-javascript-canvas.md) | Böngészős játék tiszta HTML + JavaScript (Canvas 2D) alapon | Elfogadva | 2026-11-17 |
 | [0002](0002-tobbjatekos-szerver-websockettel.md) | Többjátékos szerver WebSockettel, függőség nélkül | Elfogadva | 2026-11-17 |
-| [0003](0003-cella-alapu-determinisztikus-generalt-varos.md) | Cella-alapú, determinisztikus, generált város | Elfogadva | 2026-11-17 |
+| [0003](0003-cella-alapu-determinisztikus-generalt-varos.md) | Cella-alapú, determinisztikus, generált város | Részben felváltva: [ADR-0017](0017-regio-alapu-vilag.md) | 2026-11-17 |
 | [0004](0004-kozos-iranyitott-jarmufizika-es-be-felszallas.md) | Közös, irányított járműfizika és E-s be-/felszállás | Elfogadva | 2026-11-17 |
 | [0005](0005-hazak-belseje-kulon-szoba.md) | Házak belseje külön koordináta-rendszerű szobaként | Elfogadva | 2026-11-17 |
 | [0006](0006-izometrikus-2-5d-vetites.md) | Izometrikus 2.5D vetítés | Elfogadva | 2026-11-17 |
@@ -21,3 +21,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0014](0014-megosztott-letett-targyak.md) | Megosztott, perzisztens letett tárgyak (az első közös világállapot) | Elfogadva | 2026-11-18 |
 | [0015](0015-iskolai-szo-es-matek.md) | Iskolai szó és matek – futásidejű, váltakozó tartalom | Elfogadva | 2026-11-18 |
 | [0016](0016-erintos-bemenet-es-utkereses.md) | Érintős bemenet és útkeresés (telefonon játszható) | Elfogadva | 2026-12-18 |
+| [0017](0017-regio-alapu-vilag.md) | Régió-alapú világ: városok, kanyargós utak, táj, táblák (az ADR-0003 rács-modelljét váltja) | Elfogadva | 2026-12-22 |
