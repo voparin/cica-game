@@ -97,5 +97,142 @@ check('roadDist: az út szélén d ≈ w/2, a közepén 0; negatív koordinátá
   return d0.d < 1e-6 && World.onRoad(p.x, p.y) && World.roadDist(0, 0).d >= 0;
 })());
 
+// --- városok: utcák, házak, takarás-szabály (coversDoor) ---
+check('World.ISO_X === 0.5 és ISO_Y === 0.25 (a game.js-sel egyező vetítés)', World.ISO_X === 0.5 && World.ISO_Y === 0.25);
+check('houseType és a paletták átkerültek (azonos értékkel)', (() => {
+  const W = World;
+  if (!W.houseType || !W.HOUSE_TYPES) return false;
+  const regi = (s) => { const r = (s >>> 12) % 10; return r < 5 ? 'lakohaz' : W.HOUSE_TYPES[1 + ((s >>> 16) % 5)]; };
+  for (let i = 0; i < 500; i++) { const s = World.hash32(i, 7 * i); if (W.houseType(s) !== regi(s)) return false; }
+  return JSON.stringify(W.HOUSE_TYPES) === JSON.stringify(['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'])
+    && JSON.stringify(W.ROOF_TYPES) === JSON.stringify(['nyereg', 'sator', 'lapos'])
+    && W.HOUSE_WALLS.length === 8 && W.HOUSE_WALLS[0] === '#b85c4a' && W.HOUSE_ROOFS.length === 5 && W.HOUSE_ROOFS[0] === '#8a3b2e'
+    && W.SPECIAL_WALLS.length === 5 && W.SPECIAL_WALLS[0] === '#8a8f98';
+})());
+
+// kézzel megadott ház a coversDoor egységtesztjéhez
+const kezi = (x, y, w, h, height, roofType = 'lapos') => ({ x, y, w, h, height, roofType, door: { x, y: y + h / 2 + 16 } });
+check('coversDoor: a közvetlenül az ajtó előtt álló magas ház takar', (() => {
+  const h = kezi(0, 0, 100, 100, 46), o = kezi(80, 146, 100, 100, 102);   // o az ajtó (0,66) elé, a kamera felé (+x+y)
+  return World.coversDoor && World.coversDoor(o, h) === true;
+})());
+check('coversDoor: elég távol nem takar; önmagát sem takarja', (() => {
+  const h = kezi(0, 0, 100, 100, 46);
+  return !World.coversDoor(kezi(1000, 1000, 100, 100, 102), h) && !World.coversDoor(kezi(600, 0, 100, 100, 102), h) && !World.coversDoor(h, h);
+})());
+check('coversDoor: a sorrend számít (a távolabbi nem takar, akkor sem, ha a vetülete átfed)', (() => {
+  const h = kezi(0, 0, 100, 100, 46), o = kezi(80, 146, 100, 100, 102);
+  // h az o-hoz képest távolabb van: h nem takarhatja o ajtaját; egy mögé (−x−y) tett magas ház sem takar
+  const mogotte = kezi(-60, -40, 100, 100, 102);
+  return World.coversDoor(h, o) === false && World.coversDoor(mogotte, h) === false;
+})());
+check('coversDoor: oldalt (az ajtó oszlopán kívül) álló ház nem takar', (() => {
+  const h = kezi(0, 0, 100, 100, 46);
+  return !World.coversDoor(kezi(200, 0, 100, 100, 102), h);   // keleti szomszéd, ugyanabban a sorban
+})());
+
+// geometriai segédek a tesztekhez
+const rectOf = (h, pad = 0) => ({ a: h.x - h.w / 2 - pad, b: h.y - h.h / 2 - pad, c: h.x + h.w / 2 + pad, d: h.y + h.h / 2 + pad });
+const ptRect = (x, y, R) => Math.hypot(Math.max(R.a - x, 0, x - R.c), Math.max(R.b - y, 0, y - R.d));
+const ptSeg = (x, y, p, q) => { const vx = q.x - p.x, vy = q.y - p.y, l2 = vx * vx + vy * vy; const t = l2 ? Math.max(0, Math.min(1, ((x - p.x) * vx + (y - p.y) * vy) / l2)) : 0; return Math.hypot(x - p.x - vx * t, y - p.y - vy * t); };
+const segHitsRect = (p, q, R) => {   // Liang–Barsky vágás
+  let t0 = 0, t1 = 1; const dx = q.x - p.x, dy = q.y - p.y;
+  for (const [pp, qq] of [[-dx, p.x - R.a], [dx, R.c - p.x], [-dy, p.y - R.b], [dy, R.d - p.y]]) {
+    if (pp === 0) { if (qq < 0) return false; continue; }
+    const t = qq / pp; if (pp < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+};
+const segRect = (p, q, R) => segHitsRect(p, q, R) ? 0 : Math.min(ptRect(p.x, p.y, R), ptRect(q.x, q.y, R),
+  ptSeg(R.a, R.b, p, q), ptSeg(R.c, R.b, p, q), ptSeg(R.a, R.d, p, q), ptSeg(R.c, R.d, p, q));
+const roadRect = (road, R) => { let m = Infinity; for (let i = 1; i < road.pts.length; i++) m = Math.min(m, segRect(road.pts[i - 1], road.pts[i], R)); return m; };
+
+// a házhalmaz összes invariánsa; hibánál az első hiba szövegét adja (különben '')
+function hazHibak(H) {
+  const fields = ['x', 'y', 'w', 'h', 'door', 'seed', 'type', 'wall', 'roof', 'roofType', 'height', 'town'];
+  for (const h of H) {
+    if (!fields.every((k) => k in h)) return 'hiányzó mező';
+    if (h.door.x !== h.x || h.door.y !== h.y + h.h / 2 + 16) return 'ajtó-képlet';
+    if (h.type !== World.houseType(h.seed)) return 'típus';
+    const sp = h.type !== 'lakohaz';
+    if (sp ? !World.SPECIAL_WALLS.includes(h.wall) : !World.HOUSE_WALLS.includes(h.wall)) return 'fal-szín';
+    if (!World.HOUSE_ROOFS.includes(h.roof) || !World.ROOF_TYPES.includes(h.roofType) || (sp && h.roofType !== 'lapos')) return 'tető';
+    if (!(sp ? [70, 86, 102] : [34, 46, 58]).includes(h.height)) return 'magasság ' + h.height;
+    if (h.w < 80 || h.w > 170 || h.h < 80 || h.h > 170) return 'méret';
+    const g = World.regionAt(h.town.rx, h.town.ry);
+    if (!g.town) return 'nem városban';
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (Math.hypot(h.x + sx * h.w / 2 - g.node.x, h.y + sy * h.h / 2 - g.node.y) > g.town.r) return 'a korongon kívül';
+  }
+  // páronként: átfedés (+10 px) és takarás (csak a közeli párokra – messziről nem takarhat)
+  const byX = [...H].sort((p, q) => p.x - q.x);
+  for (let i = 0; i < byX.length; i++) for (let j = i + 1; j < byX.length && byX[j].x - byX[i].x < 900; j++) {
+    const a = byX[i], b = byX[j];
+    if (Math.abs(a.y - b.y) > 900) continue;
+    const A = rectOf(a, 5), B = rectOf(b, 5);
+    if (A.a < B.c && B.a < A.c && A.b < B.d && B.b < A.d) return `átfedés (${a.x},${a.y}) (${b.x},${b.y})`;
+    if (World.coversDoor(a, b) || World.coversDoor(b, a)) return `takarás (${a.x},${a.y}) (${b.x},${b.y})`;
+  }
+  // utak: a ház téglalapja minden út folyosóján kívül (+8 px); az ajtó szabad és utca közelében
+  for (const h of H) {
+    const R = rectOf(h);
+    for (const road of World.roadsNear(h.x, h.y, 300)) if (roadRect(road, R) <= road.w / 2 + 8) return `úton: ${road.id} (${h.x},${h.y})`;
+    if (H.some((o) => ptRect(h.door.x, h.door.y, rectOf(o)) === 0)) return 'az ajtó házban';
+    if (!(World.roadDist(h.door.x, h.door.y).d <= 90)) return 'az ajtó messze az utcától';
+  }
+  return '';
+}
+
+const HAZAK = World.housesIn ? World.housesIn(900, 900, 6500) : [];
+check('housesIn a 7×7 mintán ad házakat (sok városban)', HAZAK.length > 100 && new Set(HAZAK.map((h) => h.town.rx + ',' + h.town.ry)).size >= 20);
+{ const e = World.housesIn ? hazHibak(HAZAK) : 'nincs housesIn'; check('a mintán: alak, korong, nincs átfedés, nincs takarás, nincs úton, az ajtó elérhető' + (e ? ' – ' + e : ''), !e); }
+check('van speciális ház a központ körül és lakóház kívül', (() => {
+  let sp = 0, lak = 0;
+  for (const h of HAZAK) { const g = World.regionAt(h.town.rx, h.town.ry), d = Math.hypot(h.x - g.node.x, h.y - g.node.y) / g.town.r; if (h.type !== 'lakohaz' && d < 0.5) sp++; if (h.type === 'lakohaz' && d > 0.5) lak++; }
+  return sp >= 1 && lak >= 1;
+})());
+check('housesIn determinista (a cache-ből kiesés után is)', (() => {
+  const a = JSON.stringify(World.housesIn(-2000, 3000, 2500));
+  for (let i = 0; i < 300; i++) World.housesIn(90000 + i * 1800, 90000, 10);   // kiszorítja a gyorsítótárakat
+  return a === JSON.stringify(World.housesIn(-2000, 3000, 2500)) && a.length > 10;
+})());
+check('housesIn a sugárra szűr (a távoli házak nincsenek benne)', (() => {
+  const r = World.regionAt(0, 0).node, H = World.housesIn(r.x, r.y, 200);
+  return H.every((h) => Math.abs(h.x - r.x) <= 200 + h.w / 2 && Math.abs(h.y - r.y) <= 200 + h.h / 2);
+})());
+check('a város utcái: kind:utca, w:104, id u_<rx>_<ry>_<n> egyedi, folytonos', (() => {
+  const all = World.roadsNear(900, 900, 6500), u = all.filter((o) => o.kind === 'utca');
+  if (u.length < 40) return false;
+  if (new Set(u.map((o) => o.id)).size !== u.length) return false;
+  return u.every((o) => o.w === 104 && /^u_-?\d+_-?\d+_\d+$/.test(o.id) && o.pts.length >= 2
+    && o.pts.every((p, i) => i === 0 || Math.hypot(p.x - o.pts[i - 1].x, p.y - o.pts[i - 1].y) <= 45));
+})());
+check('minden városnak van főutcája a csomópont y-vonalán, és roadDist látja', (() => {
+  for (const [a, b] of SAMPLE) {
+    const g = World.regionAt(a, b); if (!g.town) continue;
+    const f = World.roadsNear(g.node.x, g.node.y, 1).find((o) => o.id === `u_${a}_${b}_0`);
+    if (!f || !f.pts.every((p) => Math.abs(p.y - g.node.y) < 1e-6)) return false;
+    if (World.roadDist(g.node.x + 0.3 * g.town.r, g.node.y + 40).d > 40 + 1e-6) return false;
+  }
+  return true;
+})());
+check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalán', SAMPLE.every(([a, b]) => {
+  const g = World.regionAt(a, b); if (!g.town) return true;
+  const ut = utak(g.node.x, g.node.y, 1).some((o) => o.id === `s_${a}_${b}` || o.id === `s_${a}_${b - 1}`);
+  const kereszt = World.roadsNear(g.node.x, g.node.y, 1).some((o) => o.kind === 'utca' && o.pts.every((p) => Math.abs(p.x - g.node.x) < 1e-6));
+  return !ut || kereszt;
+}));
+{
+  // kimerítő pásztázás: sok város (negatív koordinátákon is), városonként és együtt
+  const t0 = Date.now(), varosok = new Set(); let e = '';
+  for (let a = -9; a <= 9 && !e; a += 3) for (let b = -9; b <= 9 && !e; b += 3) {
+    const H = World.housesIn((a + 1) * 1800 + 900, (b + 1) * 1800 + 900, 2700);
+    for (const h of H) varosok.add(h.town.rx + ',' + h.town.ry);
+    e = hazHibak(H);
+  }
+  const varos = varosok.size;
+  check(`kimerítő pásztázás: ${varos} város – nincs takarás/átfedés/úton álló ház` + (e ? ' – ' + e : ''), !e && varos >= 30);
+  console.log(`  (pásztázás: ${Date.now() - t0} ms)`);
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

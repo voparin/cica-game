@@ -1,7 +1,8 @@
 'use strict';
 // Világgenerátor (régió-alapú, determinisztikus) – tiszta függvények, nincs rajzolás és nincs hálózat.
 // Böngészőben globális `World`, Node-ban `module.exports` (a tesztek és a szerver is ezt használja).
-// Jelenleg: hash-függvények, hangolható állandók, a régiók (típus, csomópont, gyorsítótár) és az országutak; a városok és a táj a következő lépésekben jönnek.
+// Jelenleg: hash-függvények, hangolható állandók, a régiók (típus, csomópont, gyorsítótár), az országutak, a városok (utcák,
+// sorházak, takarás-szabály: coversDoor) és a ház-paletták; a táj a következő lépésekben jön.
 (function () {
   // pozíció-alapú egész hash → 0..2^32-1, determinisztikus (ugyanaz a bemenet → ugyanaz a kimenet)
   function hash32(ix, iy) {
@@ -156,20 +157,28 @@
     return road;
   }
 
-  // a (cx,cy) középpontú, r sugarú körhöz közeli utak (a kör ±2 régiós szomszédságából; a középvonal befoglaló dobozára szűrve)
+  // az út középvonalának befoglaló doboza (lustán, nem felsorolható mezőként – a JSON-alakot nem változtatja)
+  function boxOf(road) {
+    if (!road.box) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of road.pts) { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x); d = Math.max(d, p.y); } Object.defineProperty(road, 'box', { value: { a, b, c, d }, enumerable: false }); }
+    return road.box;
+  }
+
+  // a (cx,cy) középpontú, r sugarú körhöz közeli utak (a kör ±2 régiós szomszédságából; a középvonal befoglaló dobozára szűrve).
+  // Előbb az országutak (`kind:'ut'`), utánuk a városi utcák (`kind:'utca'`) – egyenlő távolságnál a roadDist az országutat adja.
   function roadsNear(cx, cy, r) {
     const R = C.REGION, out = [];
     const x0 = Math.floor((cx - r) / R) - 2, x1 = Math.floor((cx + r) / R) + 2;
     const y0 = Math.floor((cy - r) / R) - 2, y1 = Math.floor((cy + r) / R) + 2;
+    const near = (road) => { const m = r + road.w / 2, bx = boxOf(road); return !(cx + m < bx.a || cx - m > bx.c || cy + m < bx.b || cy - m > bx.d); };
     for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) {
       for (const kind of ['e', 's']) {
         const road = roadOf(kind, rx, ry);
-        if (!road) continue;
-        if (!road.box) { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const p of road.pts) { a = Math.min(a, p.x); b = Math.min(b, p.y); c = Math.max(c, p.x); d = Math.max(d, p.y); } Object.defineProperty(road, 'box', { value: { a, b, c, d }, enumerable: false }); }
-        const m = r + road.w / 2, bx = road.box;
-        if (cx + m < bx.a || cx - m > bx.c || cy + m < bx.b || cy - m > bx.d) continue;
-        out.push(road);
+        if (road && near(road)) out.push(road);
       }
+    }
+    // a városi utcák csak a saját régiójuk városkorongjában vannak: elég a kör ±1 régiós szomszédsága
+    for (let rx = x0 + 1; rx <= x1 - 1; rx++) for (let ry = y0 + 1; ry <= y1 - 1; ry++) {
+      for (const st of townStreets(rx, ry)) if (near(st)) out.push(st);
     }
     return out;
   }
@@ -178,6 +187,8 @@
   function roadDist(x, y) {
     let bestD = Infinity, best = null;
     for (const road of roadsNear(x, y, C.REGION)) {
+      const bx = boxOf(road);   // a doboza a mostani legjobbnál messzebb van: nem lehet közelebb
+      if (Math.hypot(Math.max(bx.a - x, 0, x - bx.c), Math.max(bx.b - y, 0, y - bx.d)) >= bestD) continue;
       const pts = road.pts;
       for (let i = 1; i < pts.length; i++) {
         const ax = pts[i - 1].x, ay = pts[i - 1].y, vx = pts[i].x - ax, vy = pts[i].y - ay;
@@ -191,7 +202,248 @@
   }
   function onRoad(x, y) { const r = roadDist(x, y); return !!r.road && r.d <= r.road.w / 2; }
 
-  const World = { hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad };
+  // --- kis LRU-gyorsítótár (a régió-cache mintájára) ---
+  function lru(limit, make) {
+    const m = new Map();
+    return (rx, ry) => {
+      const key = rx + ',' + ry;
+      if (m.has(key)) { const v = m.get(key); m.delete(key); m.set(key, v); return v; }
+      const v = make(rx, ry);
+      m.set(key, v);
+      if (m.size > limit) m.delete(m.keys().next().value);
+      return v;
+    };
+  }
+  const sampleLine = (ax, ay, bx, by) => {   // egyenes szakasz pontjai, legfeljebb C.SAMPLE lépéssel
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / C.SAMPLE)), pts = [];
+    for (let i = 0; i <= n; i++) pts.push({ x: i === n ? bx : ax + (bx - ax) * i / n, y: i === n ? by : ay + (by - ay) * i / n });
+    return pts;
+  };
+
+  // --- városi utcák (`kind:'utca'`, `u_<rx>_<ry>_<n>`): tengelyirányúak, a városkorongon belül ---
+  // 0: főutca a csomópont y-vonalán (a két bevezető vonalában); 1–2 párhuzamos E–W utca ±SP-re; utánuk 1–3 N–S kereszt-utca
+  // (ha függőleges út csatlakozik, az első a csomópont x-vonalán van, a bevezető ebbe torkollik).
+  function buildTown(rx, ry) {   // a város utca-váza: { streets, ew:[{y, half, id}], sp } vagy null
+    const reg = regionAt(rx, ry);
+    if (!reg.town) return null;
+    const N = reg.node, r = reg.town.r;
+    const sp = Math.round(C.STREET_GAP_MIN + rand01(rx, ry, 31) * (Math.min(C.STREET_GAP_MAX, r - 60) - C.STREET_GAP_MIN));
+    // egy párhuzamos utca mindig délre kerül (az északi utca házsora a korongon kívül esne), kettő: ±SP
+    const offs = rand01(rx, ry, 32) < 0.5 ? [sp] : [-sp, sp];
+    const streets = [], ew = [];
+    const add = (pts) => { const id = `u_${rx}_${ry}_${streets.length}`; streets.push({ id, kind: 'utca', w: C.TOWN_STREET_W, pts }); return id; };
+    for (const off of [0, ...offs]) {
+      const y = N.y + off, half = off === 0 ? r : Math.sqrt(r * r - off * off);
+      ew.push({ y, half, main: off === 0, id: add(sampleLine(N.x - half, y, N.x + half, y)) });
+    }
+    const yMin = Math.min(...ew.map((s) => s.y)), yMax = Math.max(...ew.map((s) => s.y));
+    const xs = [];
+    if (roadOf('s', rx, ry) || roadOf('s', rx, ry - 1)) xs.push(N.x);
+    const want = 1 + Math.floor(rand01(rx, ry, 34) * (r > 450 ? 3 : 2));   // kis városban legfeljebb 2 (különben nem marad telek)
+    for (let k = 0; k < 8 && xs.length < want; k++) {
+      const x = Math.round(N.x + (rand01(rx, ry, 40 + k) * 2 - 1) * 0.65 * r);
+      if (xs.every((o) => Math.abs(o - x) >= 220)) xs.push(x);
+    }
+    xs.forEach((x, i) => {
+      const ch = Math.sqrt(Math.max(0, r * r - (x - N.x) ** 2));
+      const a = i === 0 && x === N.x ? N.y - r : Math.max(yMin, N.y - ch), b = i === 0 && x === N.x ? N.y + r : Math.min(yMax, N.y + ch);
+      if (b - a >= 60) add(sampleLine(x, a, x, b));
+    });
+    return { reg, streets, ew };
+  }
+  const townOf = lru(256, buildTown);
+  function townStreets(rx, ry) { const t = townOf(rx, ry); return t ? t.streets : []; }
+
+  // --- házak: típus és paletták (a game.js-ből átemelve, azonos értékekkel) ---
+  const HOUSE_WALLS = ['#b85c4a', '#d9a05b', '#6f8f6a', '#5b7fa6', '#c9b47e', '#9a6fa0', '#c77f9e', '#7a8a99'];
+  const HOUSE_ROOFS = ['#8a3b2e', '#5a4632', '#394a5a', '#6b5641', '#3f5e46'];
+  const SPECIAL_WALLS = ['#8a8f98', '#9aa6b2', '#7f93a8', '#86a0a6', '#9c9aa8'];   // hűvös/semleges: a speciális épületeknek
+  const ROOF_TYPES = ['nyereg', 'sator', 'lapos'];
+  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
+  // determinisztikus típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
+  function houseType(seed) {
+    const r = (seed >>> 12) % 10;
+    if (r < 5) return 'lakohaz';
+    return HOUSE_TYPES[1 + ((seed >>> 16) % 5)];     // gyar..etterem
+  }
+  const HOUSE_H_MIN = 34, SPECIAL_H_MIN = 70;          // a legkisebb magasság (lakóház / speciális)
+  const houseHeight = (seed, special) => (special ? SPECIAL_H_MIN + ((seed >>> 9) % 3) * 16 : HOUSE_H_MIN + ((seed >>> 9) % 3) * 12);
+  function makeHouse(cx, cy, w, h, seed, rx, ry) {
+    const type = houseType(seed), special = type !== 'lakohaz';
+    return {
+      x: cx, y: cy, w, h, door: { x: cx, y: cy + h / 2 + 16 }, seed, type,
+      wall: special ? SPECIAL_WALLS[seed % SPECIAL_WALLS.length] : HOUSE_WALLS[seed % HOUSE_WALLS.length],
+      roof: HOUSE_ROOFS[(seed >>> 3) % HOUSE_ROOFS.length],
+      roofType: special ? 'lapos' : ROOF_TYPES[(seed >>> 6) % ROOF_TYPES.length],   // a speciális épület lapos tetős
+      height: houseHeight(seed, special),
+      town: { rx, ry },
+    };
+  }
+
+  // --- takarás-szabály: az `o` ház vetített sziluettje metszi-e a `h` ház ajtajának képernyő-téglalapját ---
+  const ISO_X = 0.5, ISO_Y = 0.25;                      // a game.js iso() vetítésével egyező
+  const DOOR_RECT_W = 22, DOOR_RECT_H = 56;             // az ajtó-téglalap: ±22 px széles, 56 px magas (felfelé)
+  const ROOF_PEAK = { nyereg: 22, sator: 26, lapos: 0 };   // a tető csúcsa a fal fölött (a game.js drawHouse-ával egyező)
+  const proj = (x, y, z) => ({ x: (x - y) * ISO_X, y: (x + y) * ISO_Y - z });
+  function silhouette(o) {   // konvex burok a képernyőn (az alapterület z=0-n és z=height-en, plusz a tetőcsúcs)
+    const hw = o.w / 2, hh = o.h / 2, z = o.height, p = [];
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { p.push(proj(o.x + sx * hw, o.y + sy * hh, 0)); p.push(proj(o.x + sx * hw, o.y + sy * hh, z)); }
+    const pk = ROOF_PEAK[o.roofType] || 0;
+    if (o.roofType === 'nyereg') { p.push(proj(o.x - hw, o.y, z + pk)); p.push(proj(o.x + hw, o.y, z + pk)); }
+    else if (pk) p.push(proj(o.x, o.y, z + pk));
+    p.sort((a, b) => a.x - b.x || a.y - b.y);             // monoton lánc (Andrew)
+    const cr = (o2, a, b) => (a.x - o2.x) * (b.y - o2.y) - (a.y - o2.y) * (b.x - o2.x);
+    const lo = [], up = [];
+    for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  function coversDoor(o, h) {
+    if (o === h || !(o.x + o.y > h.x + h.y)) return false;   // csak a kamerához közelebbi ház takarhat
+    const d = proj(h.door.x, h.door.y, 0);
+    const R = [{ x: d.x - DOOR_RECT_W, y: d.y - DOOR_RECT_H }, { x: d.x + DOOR_RECT_W, y: d.y - DOOR_RECT_H }, { x: d.x + DOOR_RECT_W, y: d.y }, { x: d.x - DOOR_RECT_W, y: d.y }];
+    const S = silhouette(o);
+    // szétválasztó tengelyek (SAT): a téglalap két tengelye és a burok éleinek normálisai; érintés nem számít metszésnek
+    const axes = [{ x: 1, y: 0 }, { x: 0, y: 1 }];
+    for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length]; axes.push({ x: a.y - b.y, y: b.x - a.x }); }
+    for (const ax of axes) {
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const q of S) { const v = q.x * ax.x + q.y * ax.y; if (v < a0) a0 = v; if (v > a1) a1 = v; }
+      for (const q of R) { const v = q.x * ax.x + q.y * ax.y; if (v < b0) b0 = v; if (v > b1) b1 = v; }
+      if (a1 <= b0 + 1e-9 || b1 <= a0 + 1e-9) return false;
+    }
+    return true;
+  }
+
+  // --- a város házai: sorházak az E–W utcák északi oldalán ---
+  // Telkenként: a telek (+12 px) nem metszi egyetlen út folyosóját sem, a ház a városkorongon belül van, nem fed más házat
+  // (+10 px), és a coversDoor minden már elfogadott házzal mindkét irányban hamis; ha az első magasság sért, a legkisebb
+  // magassággal próbáljuk, ha az is, a telek üres. Utólagos szűrés nincs.
+  const segRectDist = (p, q, a, b, c, d) => {   // szakasz és tengelyirányú téglalap távolsága (0, ha metszik)
+    let t0 = 0, t1 = 1; const dx = q.x - p.x, dy = q.y - p.y; let hit = true;
+    for (const [pp, qq] of [[-dx, p.x - a], [dx, c - p.x], [-dy, p.y - b], [dy, d - p.y]]) {
+      if (pp === 0) { if (qq < 0) { hit = false; break; } continue; }
+      const t = qq / pp;
+      if (pp < 0) { if (t > t1) { hit = false; break; } if (t > t0) t0 = t; } else { if (t < t0) { hit = false; break; } if (t < t1) t1 = t; }
+    }
+    if (hit) return 0;
+    const pr = (x, y) => Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - y, 0, y - d));
+    const ps = (x, y) => { const l2 = dx * dx + dy * dy, t = l2 ? Math.max(0, Math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / l2)) : 0; return Math.hypot(x - p.x - dx * t, y - p.y - dy * t); };
+    return Math.min(pr(p.x, p.y), pr(q.x, q.y), ps(a, b), ps(c, b), ps(a, d), ps(c, d));
+  };
+  function rectHitsRoad(road, a, b, c, d, pad) {   // a téglalap (pad-del) belelóg-e az út folyosójába
+    const m = road.w / 2 + pad, bx = boxOf(road);
+    if (a - m > bx.c || c + m < bx.a || b - m > bx.d || d + m < bx.b) return false;
+    const pts = road.pts;
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      if (Math.min(p.x, q.x) - m > c || Math.max(p.x, q.x) + m < a || Math.min(p.y, q.y) - m > d || Math.max(p.y, q.y) + m < b) continue;
+      if (segRectDist(p, q, a, b, c, d) <= m) return true;
+    }
+    return false;
+  }
+  const LOT_ROAD_PAD = 12, HOUSE_GAP = 10, FRONT_GAP = 40, LOT_STEP = 8;
+
+  function buildTownHouses(rx, ry) {   // 1. kör: a város saját házai (a szomszéd városoktól függetlenül)
+    const t = townOf(rx, ry);
+    if (!t) return [];
+    const N = t.reg.node, r = t.reg.town.r;
+    const roads = roadsNear(N.x, N.y, r + 200);
+    const out = [];
+    const ok = (H) => {   // a már elfogadottakkal: nincs átfedés és nincs takarás (mindkét irány)
+      for (const o of out) {
+        if (Math.abs(o.x - H.x) < (o.w + H.w) / 2 + HOUSE_GAP && Math.abs(o.y - H.y) < (o.h + H.h) / 2 + HOUSE_GAP) return false;
+        if (coversDoor(o, H) || coversDoor(H, o)) return false;
+      }
+      return true;
+    };
+    const rows = [...t.ew].sort((p, q) => p.y - q.y);   // északról délre
+    rows.forEach((st, row) => {
+      let hw = C.TOWN_STREET_W / 2, gap = FRONT_GAP;
+      if (st.main) {   // a főutcán az országút-bevezetők is futnak (szélesebbek lehetnek): az előlap a legszélesebbtől mér
+        for (const rd of [roadOf('e', rx - 1, ry), roadOf('e', rx, ry)]) if (rd) hw = Math.max(hw, rd.w / 2);
+        gap = Math.min(FRONT_GAP, 104 - hw);             // az ajtó így is ≤ 90 px-re marad az utca középvonalától
+      }
+      const front = st.y - hw - gap;
+      const north = row > 0 ? rows[row - 1].y + C.TOWN_STREET_W / 2 + LOT_ROAD_PAD + 2 : -Infinity;
+      const avail = Math.floor(front - north);            // a sor mögötti utcáig ennyi mélység fér
+      if (avail < C.LOT_W_MIN) return;
+      let x = N.x - st.half + 10, j = 0;
+      const xEnd = N.x + st.half;
+      const ix = rx * 64 + row * 8, iy = ry * 4096;
+      while (x < xEnd && j < 4000) {
+        j++;
+        const rnd = (salt) => rand01(ix, iy + j, salt);
+        const f = Math.hypot(x + 60 - N.x, front - 60 - N.y) / r;    // a központ felé a speciális gyakoribb
+        const wantSpecial = rnd(1) < (f < 0.5 ? 0.65 : 0.12);
+        let seed = hash32(ix, iy + j);
+        for (let k = 1; k < 8 && (houseType(seed) !== 'lakohaz') !== wantSpecial; k++) seed = hash32(ix + k, iy + j);
+        const special = houseType(seed) !== 'lakohaz';
+        const wMin = special ? C.LOT_SPECIAL_W_MIN : C.LOT_W_MIN;
+        let w = special ? C.LOT_SPECIAL_W_MIN + Math.floor(rnd(2) * (C.LOT_W_MAX - C.LOT_SPECIAL_W_MIN)) : C.LOT_W_MIN + Math.floor(rnd(2) * 30);
+        const h = Math.min(avail, special ? 120 + Math.floor(rnd(3) * 50) : 80 + Math.floor(rnd(3) * 30));
+        const gapX = C.LOT_GAP_MIN + Math.floor(rnd(4) * (C.LOT_GAP_MAX - C.LOT_GAP_MIN));
+        const b = front - h, d = front;
+        // a telek érvényes-e: a korongon belül (mind a négy sarok) és egyetlen út folyosójába sem lóg (+12 px)
+        const inDisc = (ww) => [[x, b], [x + ww, b], [x, d], [x + ww, d]].every(([px, py]) => Math.hypot(px - N.x, py - N.y) <= r);
+        const free = (ww) => !roads.some((rd) => rectHitsRoad(rd, x, b, x + ww, d, LOT_ROAD_PAD));
+        if (!inDisc(w) && inDisc(wMin)) w = wMin;          // a korong szélén a keskenyebb még befér
+        if (!inDisc(w)) { if (x > N.x) break; x += LOT_STEP; continue; }   // a jobb szélen innen már semmi sem fér
+        if (!free(w)) { if (w > wMin && free(wMin)) w = wMin; else { x += LOT_STEP; continue; } }
+        if (rnd(5) < 0.1) { x += w + gapX; continue; }   // néhány (amúgy jó) telek üres
+        const cx = x + w / 2, cy = front - h / 2;
+        let H = makeHouse(cx, cy, w, h, seed, rx, ry);
+        if (!ok(H)) {
+          const minH = special ? SPECIAL_H_MIN : HOUSE_H_MIN;
+          H = H.height > minH ? Object.assign(H, { height: minH }) : null;
+          if (H && !ok(H)) H = null;
+        }
+        if (H) out.push(H);
+        x += w + gapX;                                   // elfogadva vagy üres telek
+      }
+    });
+    return out;
+  }
+  const townHouses1 = lru(160, buildTownHouses);
+
+  // 2. kör: a szomszéd (±1 régió) városok 1. körös házaival is egyeztet – a saját ház alacsonyabb lesz, vagy a telek üres,
+  // ha egy szomszéd ajtaját takarná. (A szomszéd a saját köréből ugyanezt teszi; a kisebb/hiányzó ház csak csökkenti a takarást.)
+  function buildFinalHouses(rx, ry) {
+    const own = townHouses1(rx, ry);
+    if (!own.length) return own;
+    const others = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) for (const h of townHouses1(rx + dx, ry + dy)) others.push(h);
+    if (!others.length) return own;
+    const near = (o, h) => Math.abs(o.x - h.x) < 900 && Math.abs(o.y - h.y) < 900;
+    const bad = (o) => others.some((h) => near(o, h) && coversDoor(o, h));
+    const out = [];
+    for (const o of own) {
+      if (!bad(o)) { out.push(o); continue; }
+      const minH = o.type === 'lakohaz' ? HOUSE_H_MIN : SPECIAL_H_MIN;
+      const low = Object.assign({}, o, { door: { x: o.door.x, y: o.door.y }, town: { rx, ry }, height: minH });
+      if (!bad(low)) out.push(low);
+    }
+    return out;
+  }
+  const townHouses = lru(160, buildFinalHouses);
+
+  // a (cx, cy) körüli r „sugarú” négyzetbe belógó összes ház (a megosztott, gyorsítótárazott objektumok – ne módosítsd őket)
+  function housesIn(cx, cy, r) {
+    const R = C.REGION, out = [];
+    const x0 = Math.floor((cx - r) / R) - 1, x1 = Math.floor((cx + r) / R) + 1;
+    const y0 = Math.floor((cy - r) / R) - 1, y1 = Math.floor((cy + r) / R) + 1;
+    for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) {
+      if (!regionAt(rx, ry).town) continue;
+      for (const h of townHouses(rx, ry)) if (Math.abs(h.x - cx) <= r + h.w / 2 && Math.abs(h.y - cy) <= r + h.h / 2) out.push(h);
+    }
+    return out;
+  }
+
+  const World = {
+    hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
+    housesIn, coversDoor, ISO_X, ISO_Y,
+    houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
+  };
   globalThis.World = World;
   if (typeof module !== 'undefined') module.exports = World;
 })();
