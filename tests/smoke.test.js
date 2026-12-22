@@ -140,11 +140,11 @@ check('offline a letett tárgyak az új kulccsal (cica.items2) mentődnek', (() 
   G.localDropped.length = 0;
   return typeof raw === 'string' && /maci/.test(raw);
 })());
-check('egy képkocka világ-lekérdezése (rajzlista + utak) mozgó kamerával is gyors (átlag < 40 ms, melegen < 10 ms)', (() => {
+check('egy képkocka világ-lekérdezése (rajzlista + talaj + utak) mozgó kamerával is gyors (átlag < 40 ms, melegen < 10 ms)', (() => {
   G.player.inHouse = null; G.player.riding = null;
-  let t0 = Date.now(); for (let i = 0; i < 10; i++) { G.player.x = SP.x + i * 150; G.buildDrawList(); G.drawStreets(); }
+  let t0 = Date.now(); for (let i = 0; i < 10; i++) { G.player.x = SP.x + i * 150; G.buildDrawList(); G.drawGround(); G.drawRoads(); }
   const moving = (Date.now() - t0) / 10;
-  t0 = Date.now(); for (let i = 0; i < 10; i++) { G.buildDrawList(); G.drawStreets(); }
+  t0 = Date.now(); for (let i = 0; i < 10; i++) { G.buildDrawList(); G.drawGround(); G.drawRoads(); }
   const warm = (Date.now() - t0) / 10;
   G.player.x = SP.x; G.player.y = SP.y;
   return moving < 40 && warm < 10;
@@ -991,14 +991,64 @@ check('vehicleQuad a szöggel forgat (a=π/2 esetén más, mint a=0)', (() => {
 })());
 
 // --- Ház- és utcarajz ---
-check('streetStyle determinisztikus és 0..2 közötti', (() => { const a = G.streetStyle(2, 3), b = G.streetStyle(2, 3); return a === b && a >= 0 && a <= 2; })());
-check('a drawHouse és drawStreets léteznek és nem dobnak', (() => {
-  try { const h = G.housesIn(SP.x, SP.y, 2400)[0]; G.drawHouse(h); G.drawStreets(); return true; } catch (e) { return false; }
+check('a drawHouse és a talaj/út/tó rajza léteznek és nem dobnak', (() => {
+  try { const h = G.housesIn(SP.x, SP.y, 2400)[0]; G.drawHouse(h); G.drawGround(); G.drawLakes(); G.drawRoads(); return true; } catch (e) { console.error(e); return false; }
 })());
+check('a régi ideiglenes rajz (drawStreets) és a használatlan streetStyle eltűnt', G.drawStreets === undefined && G.streetStyle === undefined);
 check('drawHomeDetails (kémény + kertkapu) létezik és a lakóházra nem dob hibát', (() => {
   if (typeof G.drawHomeDetails !== 'function') return false;
   const lak = G.housesIn(SP.x, SP.y, 4000).find(h => h.type === 'lakohaz');
   try { G.drawHouse(lak); return true; } catch (e) { return false; }
+})());
+
+// --- Rajz: talaj, görbe utak, tavak, hegyek, táblák, HUD (8. lépés) ---
+const sortedByKey = (list) => list.every((e, i) => i === 0 || list[i - 1].key <= e.key);
+check('drawGround/drawRoads/drawLakes/drawSign léteznek és nem dobnak a kezdőpont körül', (() => {
+  G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+  if (![G.drawGround, G.drawRoads, G.drawLakes, G.drawSign].every(f => typeof f === 'function')) return false;
+  try { G.drawGround(); G.drawLakes(); G.drawRoads(); for (const k of ['telepules', 'seb', 'vege']) G.drawSign(100, 100, k, k === 'telepules' ? 'Almafalva' : k === 'seb' ? '30' : 'Vége'); return true; } catch (e) { console.error(e); return false; }
+})());
+check('a talaj/tó/út rajza egy tó mellett sem dob (a terrainIn ott tavat ad)', (() => {
+  const c = LAKE[0]; G.player.x = c.x + c.r + 40; G.player.y = c.y;
+  const T = World.terrainIn(G.player.x, G.player.y, 500);
+  try { G.drawGround(); G.drawLakes(); G.drawRoads(); G.drawCity(); } catch (e) { console.error(e); return false; } finally { G.player.x = SP.x; G.player.y = SP.y; }
+  return T.lakes.length > 0;
+})());
+check('egy hegy mellett a rajzlistában van \'hegy\' elem (csúccsal, h magassággal), és a lista kulcs szerint rendezett', (() => {
+  const c = PEAKS[0]; G.player.x = c.x + c.r + 40; G.player.y = c.y;
+  const list = G.buildDrawList();
+  let ok = true; try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+  G.player.x = SP.x; G.player.y = SP.y;
+  const hegy = list.filter(e => e.type === 'hegy');
+  return ok && hegy.length > 0 && hegy.every(e => e.h > 0 && e.r > 0) && sortedByKey(list);
+})());
+check('a kezdőváros körül a rajzlistában van \'tabla\' elem (kind + text), és a lista kulcs szerint rendezett', (() => {
+  G.player.x = SP.x; G.player.y = SP.y;
+  const list = G.buildDrawList(), t = list.filter(e => e.type === 'tabla');
+  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege'].includes(e.kind) && typeof e.text === 'string' && e.text.length > 0) && sortedByKey(list);
+})());
+check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', (() => {
+  if (typeof G.drawHud !== 'function') return false;
+  const texts = []; ctxStub.fillText = (t) => texts.push(String(t));
+  const town = World.townAt(SP.x, SP.y);
+  G.player.x = SP.x; G.player.y = SP.y; G.drawHud();
+  const inTown = !!town && texts.includes(town.name);
+  texts.length = 0;
+  const c = LAKE[0]; G.player.x = c.x + c.r + 40; G.player.y = c.y;   // a tó tájrégióban van
+  const out = World.townAt(G.player.x, G.player.y); G.drawHud();
+  const outside = !out && !texts.some(t => town && t === town.name);
+  delete ctxStub.fillText; G.player.x = SP.x; G.player.y = SP.y;
+  return inTown && outside;
+})());
+check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
+  G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+  G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < 30; i++) { G.player.x = SP.x + i * 20; G.player.y = SP.y + i * 5; G.buildDrawList(); G.drawGround(); G.drawRoads(); }
+  const avg = Number(process.hrtime.bigint() - t0) / 1e6 / 30;
+  G.player.x = SP.x; G.player.y = SP.y;
+  console.log(`  (átlag ${avg.toFixed(2)} ms/képkocka, cache ${World.cacheSize()})`);
+  return avg <= 6 && avg <= 3.88 && World.cacheSize() <= World.C.REGION_CACHE;
 })());
 
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)

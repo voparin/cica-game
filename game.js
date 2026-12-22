@@ -929,8 +929,10 @@ function screenToWorldDir(dx, dy) {
 function depthKey(wx, wy) { return (wx + wy) * ISO_Y; }
 // a kamera körüli rajzolandók listája (ház/jármű/másik/saját), mélység szerint rendezve
 function buildDrawList() {
-  const R = (Math.hypot(W, H)) / (2 * ISO_Y) + VIEW_PAD;   // izo-látótér sugara világban
+  const R = viewRadius();                               // izo-látótér sugara világban (a lábrész VIEW_PAD)
   const list = [];
+  for (const c of viewQuery().terrain.peaks) list.push({ type: 'hegy', wx: c.x, wy: c.y, r: c.r, h: c.h, key: depthKey(c.x, c.y) });
+  for (const s of World.signsIn(player.x, player.y, R)) list.push({ type: 'tabla', wx: s.x, wy: s.y, kind: s.kind, text: s.text, key: depthKey(s.x, s.y) });
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, key: depthKey(t.x, t.y) });
   for (const g of animalsIn(player.x, player.y, R)) list.push({ type: 'allat', wx: g.x, wy: g.y, a: g.a, kind: g.an.kind, color: g.an.color, onTree: g.onTree, barking: g.barking, key: depthKey(g.x, g.y) });
@@ -960,9 +962,6 @@ function buildDrawList() {
   return list;
 }
 
-// burkolat-stílus (0..2), determinisztikusan két egész indexből (a 8. lépés rajza dönt a sorsáról)
-function streetStyle(gx, gy) { return hash32(gx, gy) % 3; }
-
 // izo sokszög kitöltése világ-pontok tömbjéből (z-vel)
 function fillIsoPoly(pts, fill) {
   ctx.fillStyle = fill; ctx.beginPath();
@@ -975,24 +974,169 @@ const shade = (hex, f) => {                           // f>0 sötétít, f<0 vil
   return `rgb(${d(r)},${d(g)},${d(b)})`;
 };
 
-// ÁTMENETI (a 8. lépés cseréli): az utak (World.roadsNear) szakaszonként kitöltött sávként, a tó- és
-// hegykörök egyszerű lapos foltként – hogy a láthatatlan akadály ne lepje meg a játékost
-function drawStreets() {
-  const R = Math.hypot(W, H) / (2 * ISO_Y) + VIEW_PAD;
-  for (const c of World.circlesIn(player.x, player.y, R)) {
-    const pts = []; for (let k = 0; k < 20; k++) { const t = k / 20 * Math.PI * 2; pts.push([c.x + Math.cos(t) * c.r, c.y + Math.sin(t) * c.r]); }
-    fillIsoPoly(pts, c.kind === 'to' ? '#3d6f9e' : '#6d6a64');
+// ===== Talaj, utak, tavak, hegyek, táblák (a World-ből; a színek hangolhatók) =====
+const GROUND_COLOR = '#6a9a4c';                       // zöld alap
+const WOOD_COLOR = '#4e7f3b';                         // erdő talaja (sötétebb zöld korong)
+const FIELD_COLORS = ['#c9b46a', '#a8834f', '#b7c46c'];   // mező: érett búza / szántás / zöldülő vetés
+const FIELD_FURROW = 22;                              // a barázdák távolsága (px, világ)
+const ROAD_COLOR = '#5d6066', STREET_COLOR = '#7b7f86';   // országút (sötétebb) / városi utca (világosabb)
+const ROAD_EDGE = '#45484d';                          // az út széle (vékony körvonal)
+const ROAD_LINE = '#ece6c8', ROAD_LINE_MIN_W = 120;   // a szaggatott középvonal színe; ennél szélesebb úton van
+const ROAD_DASH = [14, 12], NO_DASH = [];
+const SHORE_COLOR = '#d8c88e', SHORE_W = 16;          // a tó part-gyűrűje (homok) és szélessége
+const WATER_COLOR = '#3f7fb8', DEEP_COLOR = '#336ea3';
+const ROCK_LIGHT = '#958b80', ROCK_DARK = '#6f675e', SNOW_COLOR = '#f1f3f5', SNOW_MIN_H = 190;
+const ISO_RX = Math.SQRT1_2, ISO_RY = Math.sqrt(0.125);   // egy világ-kör izo-képe: ilyen féltengelyű (tengelyirányú) ellipszis
+
+function viewRadius() { return Math.hypot(W, H) / (2 * ISO_Y) + VIEW_PAD; }   // a rajztávolság (világban)
+// képkockánként egyszer kérdezzük le a tájat / utakat (a rajzlista és a talaj ugyanazt használja)
+const viewMemo = { x: NaN, y: NaN, r: 0, terrain: null, roads: null };
+function viewQuery() {
+  const r = viewRadius();
+  if (viewMemo.x !== player.x || viewMemo.y !== player.y || viewMemo.r !== r) {
+    viewMemo.x = player.x; viewMemo.y = player.y; viewMemo.r = r;
+    viewMemo.terrain = World.terrainIn(player.x, player.y, r);
+    viewMemo.roads = World.roadsNear(player.x, player.y, r);
   }
-  for (const road of World.roadsNear(player.x, player.y, R)) {
-    const hw = road.w / 2, col = road.kind === 'utca' ? '#39424d' : '#394a5a';
-    for (let i = 1; i < road.pts.length; i++) {
-      const p = road.pts[i - 1], q = road.pts[i], len = Math.hypot(q.x - p.x, q.y - p.y);
-      if (!len) continue;
-      const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len, nx = -uy * hw, ny = ux * hw;
-      const ex = ux * 4, ey = uy * 4;                  // kis átfedés, hogy a kanyarban ne legyen rés
-      fillIsoPoly([[p.x - ex + nx, p.y - ey + ny], [q.x + ex + nx, q.y + ey + ny], [q.x + ex - nx, q.y + ey - ny], [p.x - ex - nx, p.y - ey - ny]], col);
+  return viewMemo;
+}
+// a kamera eltolása (a worldToScreen tömb-foglalás nélküli változatához)
+const cam = { ox: 0, oy: 0 };
+function camUpdate() { const c = iso(player.x, player.y, 0); cam.ox = W / 2 - c.x; cam.oy = H / 2 - c.y; }
+const scrX = (wx, wy) => (wx - wy) * ISO_X + cam.ox, scrY = (wx, wy) => (wx + wy) * ISO_Y + cam.oy;
+// a világ-doboz (pad-del) teljesen a képernyőn kívül esik-e
+function boxOffScreen(x0, y0, x1, y1, pad) {
+  return (x1 - y0) * ISO_X + cam.ox < -pad || (x0 - y1) * ISO_X + cam.ox > W + pad ||
+    (x1 + y1) * ISO_Y + cam.oy < -pad || (x0 + y0) * ISO_Y + cam.oy > H + pad;
+}
+function isoEllipse(x, y, r) {                        // egy világ-kör izo-képének útvonala (ctx.beginPath után)
+  ctx.moveTo(scrX(x, y) + r * ISO_RX, scrY(x, y));
+  ctx.ellipse(scrX(x, y), scrY(x, y), r * ISO_RX, r * ISO_RY, 0, 0, Math.PI * 2);
+}
+const discOff = (c, extra) => boxOffScreen(c.x - c.r - extra, c.y - c.r - extra, c.x + c.r + extra, c.y + c.r + extra, 0);
+
+// talaj: zöld alap + erdő-korongok + barázdás mezők
+function drawGround() {
+  camUpdate();
+  ctx.fillStyle = GROUND_COLOR; ctx.fillRect(0, 0, W, H);
+  const T = viewQuery().terrain;
+  ctx.fillStyle = WOOD_COLOR; ctx.beginPath();
+  for (const w of T.woods) if (!discOff(w, 0)) isoEllipse(w.x, w.y, w.r);
+  ctx.fill();
+  for (const f of T.fields) drawField(f);
+}
+function drawField(f) {
+  const x0 = f.x - f.w / 2, y0 = f.y - f.h / 2, x1 = f.x + f.w / 2, y1 = f.y + f.h / 2;
+  if (boxOffScreen(x0, y0, x1, y1, 0)) return;
+  const col = FIELD_COLORS[hash32(Math.round(f.x), Math.round(f.y)) % FIELD_COLORS.length];
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(scrX(x0, y0), scrY(x0, y0)); ctx.lineTo(scrX(x1, y0), scrY(x1, y0));
+  ctx.lineTo(scrX(x1, y1), scrY(x1, y1)); ctx.lineTo(scrX(x0, y1), scrY(x0, y1)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = shade(col, 0.22); ctx.lineWidth = 1.5; ctx.beginPath();   // barázdák: a mező hosszabb oldalával párhuzamosan
+  if (f.w >= f.h) for (let y = y0 + FIELD_FURROW / 2; y < y1; y += FIELD_FURROW) { ctx.moveTo(scrX(x0, y), scrY(x0, y)); ctx.lineTo(scrX(x1, y), scrY(x1, y)); }
+  else for (let x = x0 + FIELD_FURROW / 2; x < x1; x += FIELD_FURROW) { ctx.moveTo(scrX(x, y0), scrY(x, y0)); ctx.lineTo(scrX(x, y1), scrY(x, y1)); }
+  ctx.stroke();
+}
+
+// tavak: előbb minden kör part-gyűrűje, aztán a víz (így az egymásba érő körök egy foltnak látszanak)
+function drawLakes() {
+  camUpdate();
+  const lakes = viewQuery().terrain.lakes;
+  if (!lakes.length) return;
+  const pass = (color, extra) => { ctx.fillStyle = color; ctx.beginPath(); for (const c of lakes) if (!discOff(c, extra) && c.r + extra > 0) isoEllipse(c.x, c.y, c.r + extra); ctx.fill(); };
+  pass(SHORE_COLOR, SHORE_W); pass(WATER_COLOR, 0); pass(DEEP_COLOR, -0.45 * Math.min(...lakes.map(c => c.r)));
+}
+
+// egy út sávja a középvonal (pts) mentén: a bal és jobb szél pontjai (világban), útonként egyszer kiszámolva.
+// A két vég fél szélességgel túlnyúlik, így a csomópontokban és a T-elágazásokban nincs rés.
+const roadOutlines = new WeakMap();
+function roadOutline(road) {
+  let o = roadOutlines.get(road);
+  if (o) return o;
+  const P = road.pts, n = P.length, hw = road.w / 2, e = new Float64Array(n * 4);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const dir = (i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + (i === 0 ? 1 : 0))]; const l = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / l, (b.y - a.y) / l]; };
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = dir(i), [bx, by] = i + 1 < n ? dir(i + 1) : [ax, ay];
+    let tx = ax + bx, ty = ay + by; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const m = hw / Math.max(0.5, tx * ax + ty * ay);   // a kanyarban a sáv szélessége ne fogyjon el (gérvágás)
+    let px = P[i].x, py = P[i].y;
+    if (i === 0) { px -= ax * hw; py -= ay * hw; } else if (i === n - 1) { px += ax * hw; py += ay * hw; }
+    e[i * 4] = px - ty * m; e[i * 4 + 1] = py + tx * m; e[i * 4 + 2] = px + ty * m; e[i * 4 + 3] = py - tx * m;
+    x0 = Math.min(x0, px - hw); y0 = Math.min(y0, py - hw); x1 = Math.max(x1, px + hw); y1 = Math.max(y1, py + hw);
+  }
+  o = { e, n, x0, y0, x1, y1 };
+  roadOutlines.set(road, o);
+  return o;
+}
+function roadPath(o) {                                // a sáv körvonala: bal szél előre, jobb szél vissza
+  const e = o.e; ctx.beginPath();
+  for (let i = 0; i < o.n; i++) { const x = e[i * 4], y = e[i * 4 + 1]; i ? ctx.lineTo(scrX(x, y), scrY(x, y)) : ctx.moveTo(scrX(x, y), scrY(x, y)); }
+  for (let i = o.n - 1; i >= 0; i--) { const x = e[i * 4 + 2], y = e[i * 4 + 3]; ctx.lineTo(scrX(x, y), scrY(x, y)); }
+  ctx.closePath();
+}
+// utak: a görbe sávok (előbb az országutak, fölöttük a világosabb városi utcák), a széles utakon szaggatott középvonal
+function drawRoads() {
+  camUpdate();
+  const roads = viewQuery().roads;
+  // menetek: országút széle (vastag körvonal, így csak az utak uniójának szélén látszik) → országút → városi utca
+  const each = (kind, fn) => { for (const road of roads) {
+    if (road.kind !== kind || road.pts.length < 2) continue;
+    const o = roadOutline(road);
+    if (!boxOffScreen(o.x0, o.y0, o.x1, o.y1, 4)) { roadPath(o); fn(); }
+  } };
+  ctx.strokeStyle = ROAD_EDGE; ctx.lineWidth = 3; each('ut', () => ctx.stroke());
+  ctx.fillStyle = ROAD_COLOR; each('ut', () => ctx.fill());
+  ctx.fillStyle = STREET_COLOR; each('utca', () => ctx.fill());
+  ctx.strokeStyle = ROAD_LINE; ctx.lineWidth = 2; ctx.setLineDash(ROAD_DASH); ctx.beginPath();
+  for (const road of roads) {
+    if (road.w < ROAD_LINE_MIN_W || road.pts.length < 2) continue;
+    const o = roadOutline(road);
+    if (boxOffScreen(o.x0, o.y0, o.x1, o.y1, 4)) continue;
+    road.pts.forEach((p, i) => i ? ctx.lineTo(scrX(p.x, p.y), scrY(p.x, p.y)) : ctx.moveTo(scrX(p.x, p.y), scrY(p.x, p.y)));
+  }
+  ctx.stroke(); ctx.setLineDash(NO_DASH);
+}
+
+// hegycsúcs: izo-kúp (alap = a kör izo-ellipszise, csúcs h magasan), a bal oldala világosabb, magasan havas
+function drawMountain(sx, sy, r, h) {
+  const a = r * ISO_RX, b = r * ISO_RY, top = sy - h;
+  const tR = Math.asin(Math.min(0.99, -b / h)), tL = Math.PI - tR;   // az érintési pontok szöge (a csúcsból látszó kontúr)
+  ctx.fillStyle = ROCK_DARK; ctx.beginPath(); ctx.moveTo(sx, top); ctx.ellipse(sx, sy, a, b, 0, tR, tL); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = ROCK_LIGHT; ctx.beginPath(); ctx.moveTo(sx, top); ctx.ellipse(sx, sy, a, b, 0, Math.PI / 2, tL); ctx.closePath(); ctx.fill();
+  if (h >= SNOW_MIN_H) {                               // hósapka a csúcs körül (a kúp felső ~28%-a, hullámos alsó széllel)
+    const f = 0.28, yb = top + (h - b * b / h) * f, xb = a * Math.sqrt(Math.max(0, 1 - (b / h) ** 2)) * f;
+    ctx.fillStyle = SNOW_COLOR; ctx.beginPath(); ctx.moveTo(sx, top); ctx.lineTo(sx + xb, yb);
+    ctx.lineTo(sx + xb * 0.45, yb - 5); ctx.lineTo(sx, yb + 4); ctx.lineTo(sx - xb * 0.45, yb - 5); ctx.lineTo(sx - xb, yb); ctx.closePath(); ctx.fill();
+  }
+}
+
+// tábla: oszlop + tábla. telepules = kék tábla fehér szegéllyel és a város nevével; seb = fehér kör piros szegéllyel, „30”;
+// vege = fehér kör, halvány „30”, fekete áthúzással (a korlátozás vége)
+function drawSign(sx, sy, kind, text) {
+  drawShadow(sx, sy - 4, 6, 3);
+  ctx.fillStyle = '#8d9399'; ctx.fillRect(sx - 1.5, sy - 34, 3, 34);   // oszlop
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (kind === 'telepules') {
+    ctx.font = 'bold 12px sans-serif';
+    const w = Math.max(40, ctx.measureText(text).width + 14), h = 20, x = sx - w / 2, y = sy - 34 - h;
+    ctx.fillStyle = '#1f4f9e'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(text, sx, y + h / 2 + 1);
+  } else {
+    const cy = sy - 34 - 11;
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, cy, 11, 0, Math.PI * 2); ctx.fill();
+    ctx.font = 'bold 11px sans-serif';
+    if (kind === 'seb') {
+      ctx.strokeStyle = '#d42020'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sx, cy, 9.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#111111'; ctx.fillText(text || '30', sx, cy + 1);
+    } else {
+      ctx.strokeStyle = '#333333'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, cy, 10.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#a0a0a0'; ctx.fillText('30', sx, cy + 1);
+      ctx.strokeStyle = '#111111'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx - 7, cy + 7); ctx.lineTo(sx + 7, cy - 7); ctx.stroke();
     }
   }
+  ctx.textBaseline = 'alphabetic';
 }
 
 // egy ház kirajzolása izometrikusan: látható oldalfalak + tető a típus szerint
@@ -1135,11 +1279,13 @@ function drawHouse(h) {
 }
 
 function drawCity() {
-  drawStreets();
+  drawGround(); drawLakes(); drawRoads();             // talaj → tavak → utak → rajzlista
   for (const e of buildDrawList()) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
-    if (e.type === 'fa') drawTree(sx, sy, e.big);
+    if (e.type === 'hegy') drawMountain(sx, sy, e.r, e.h);
+    else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
+    else if (e.type === 'fa') drawTree(sx, sy, e.big);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving });
     else if (e.type === 'car') drawCarSprite(sx, sy, e.a, e.color, e.name);
@@ -1353,13 +1499,21 @@ function drawPlayer(x, y, a, color, name) { const [sx, sy] = worldToScreen(x, y)
 
 function draw() {
   if (player.inHouse) { drawInterior(); return; }
-  ctx.fillStyle = '#17202a'; ctx.fillRect(0, 0, W, H);   // ég/háttér
-  drawCity();
+  drawCity();                                          // a talaj az egész képet kitölti
   drawNavMark();
-  // HUD
-  ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText(net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', 12, 22);
-  ctx.fillText(controlsHint(), 12, 40);
+  drawHud();
+}
+// HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
+function drawHud() {
+  ctx.textAlign = 'left'; ctx.font = '14px sans-serif';
+  const lines = [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', controlsHint()];
+  const town = World.townAt(player.x, player.y);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(6, 6, Math.max(...lines.map(t => ctx.measureText(t).width)) + 14, town ? 70 : 42);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(lines[0], 12, 22);
+  ctx.fillText(lines[1], 12, 40);
+  if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
 }
 
 // ===== Többjátékos mód (ADR-0002) =====
@@ -1494,10 +1648,10 @@ if (typeof global !== 'undefined') {
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
     roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
-    depthKey, buildDrawList,
+    depthKey, buildDrawList, viewRadius,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     drawTree, drawAnimal, drawDog, drawCat,
-    streetStyle, drawStreets, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
+    drawGround, drawRoads, drawLakes, drawSign, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
     drawCity,
     get W() { return W; }, get H() { return H; } };
 }
