@@ -793,6 +793,83 @@
     return out;
   }
 
+  // --- víz és csónakhelyek: a tó a foltja kör-uniója (a nagy kör + a kisebb társak) ---
+  // `inWater`: a pont legalább egy tó-körben van, a kör pereme alatt `margin` px-szel (negatív margó: a parton túlra is kiterjed).
+  function inWater(x, y, margin = 0) {
+    for (const c of circlesIn(x, y, Math.max(0, -margin))) if (c.kind === 'to' && Math.hypot(x - c.x, y - c.y) <= c.r - margin) return true;
+    return false;
+  }
+  // a pont távolsága a tó-unió határától (a tó-körök határpontjainak mintavételezésével; csak a víz belsejére értelmes)
+  const BOAT_SAMPLES = 180;
+  function unionDepth(lakes, x, y) {
+    let best = Infinity;
+    for (let i = 0; i < lakes.length; i++) {
+      const c = lakes[i];
+      for (let k = 0; k < BOAT_SAMPLES; k++) {
+        const a = k / BOAT_SAMPLES * Math.PI * 2, qx = c.x + Math.cos(a) * c.r, qy = c.y + Math.sin(a) * c.r;
+        let inside = false;
+        for (let j = 0; j < lakes.length; j++) if (j !== i && Math.hypot(qx - lakes[j].x, qy - lakes[j].y) < lakes[j].r - 0.5) { inside = true; break; }
+        if (!inside) { const d = Math.hypot(x - qx, y - qy); if (d < best) best = d; }
+      }
+    }
+    return best;
+  }
+  const BOAT_MIN_D = 60, BOAT_MAX_D = 110, BOAT_APART = 150;
+  function buildBoats(rx, ry) {
+    const T = terrainOf(rx, ry), lakes = T.lakes, out = [];
+    if (!lakes.length || regionAt(rx, ry).town) return out;
+    const want = lakes.reduce((s, c) => s + c.r, 0) >= 800 ? 2 : 1;   // nagyobb tóba kettő
+    const place = (x, y, i) => {
+      if (out.some((o) => Math.hypot(o.x - x, o.y - y) < BOAT_APART)) return false;
+      if (!inWater(x, y, BOAT_MIN_D - 20)) return false;                     // egyetlen körben is legalább 40 px mélyen
+      const d = unionDepth(lakes, x, y);
+      if (!(d >= BOAT_MIN_D && d <= BOAT_MAX_D)) return false;
+      out.push({ id: `b_${rx}_${ry}_${i}`, x, y, a: rand01(rx * 131 + i, ry, 92) * Math.PI * 2, kind: 'csonak', color: CAR_COLORS[Math.floor(rand01(rx * 131 + i, ry, 93) * CAR_COLORS.length)] });
+      return true;
+    };
+    for (let i = 0; i < want; i++) {
+      let ok = false;
+      for (let k = 0; k < 60 && !ok; k++) {
+        const s = rx * 131 + i * 17 + k, c = lakes[Math.floor(rand01(s, ry, 90) * lakes.length)];
+        const a = rand01(s, ry, 91) * Math.PI * 2, d = BOAT_MIN_D + rand01(s, ry, 94) * (BOAT_MAX_D - BOAT_MIN_D);
+        ok = place(c.x + Math.cos(a) * (c.r - d), c.y + Math.sin(a) * (c.r - d), i);
+      }
+      for (let ci = 0; ci < lakes.length && !ok && i === 0; ci++) {   // tartalék: szabályos bejárás (az első csónaknak mindig lennie kell)
+        for (const d of [BOAT_MIN_D + 10, 85, BOAT_MAX_D - 5]) for (let k = 0; k < 72 && !ok; k++) {
+          const a = k / 72 * Math.PI * 2, c = lakes[ci];
+          ok = place(c.x + Math.cos(a) * (c.r - d), c.y + Math.sin(a) * (c.r - d), i);
+        }
+      }
+    }
+    return out;
+  }
+  const boatsOf = lru(128, buildBoats);   // tavanként (a régió azonosítója szerint) gyorsítótárazott
+  function boatSlotsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben álló csónakok (megosztott objektumok – ne módosítsd)
+    const out = [];
+    eachPatchRegion(cx, cy, r, (rx, ry) => { for (const b of boatsOf(rx, ry)) if (Math.hypot(b.x - cx, b.y - cy) <= r) out.push(b); });
+    return out;
+  }
+  // a (x,y)-hoz legközelebbi szabad szárazföldi pont (nem tó, hegy, ház, fa), `maxDist`-en belül; null, ha nincs
+  const SHORE_PAD = 20;
+  function nearestShore(x, y, maxDist) {
+    const R = maxDist + 200;
+    const circles = circlesIn(x, y, R), houses = housesIn(x, y, R), trees = treesIn(x, y, R);
+    const free = (px, py) => {
+      for (const c of circles) if (Math.hypot(px - c.x, py - c.y) < c.r + (c.kind === 'to' ? SHORE_PAD : 14)) return false;
+      for (const h of houses) if (Math.abs(px - h.x) <= h.w / 2 + 14 && Math.abs(py - h.y) <= h.h / 2 + 14) return false;
+      for (const t of trees) if (Math.hypot(px - t.x, py - t.y) < t.r + 14) return false;
+      return true;
+    };
+    for (let d = 0; d <= maxDist; d += 8) {
+      const n = d ? Math.max(16, Math.ceil(2 * Math.PI * d / 16)) : 1;
+      for (let k = 0; k < n; k++) {
+        const a = k / n * Math.PI * 2, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
+        if (free(px, py)) return { x: px, y: py };
+      }
+    }
+    return null;
+  }
+
   // --- átkelési helyek: országút-élenként 0–2 hely, ahol időnként átkel egy állat (vad vagy tehén) ---
   // A hely az út egy szakaszának közepe (hash-ből, a járműhelyek mintájára). Érvényes, ha ≥ CROSS_MIN az út mindkét végpontjától,
   // az úton van (saját út), nincs házban / tó- vagy hegykörben (az állat útja is: fél útszélesség + CROSS_PAD), ≥ CROSS_APART
@@ -1068,7 +1145,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
+    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };

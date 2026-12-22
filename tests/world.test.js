@@ -799,5 +799,102 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 
+// --- csónakok a tavakban (boatSlotsIn, inWater, nearestShore) ---
+{
+  const LAKES = [];   // [{rx, ry, lakes}] – a minta nagy tavai (a nem-város régiók tó-foltjai), negatív koordinátákkal is
+  for (let rx = -14; rx <= 14; rx++) for (let ry = -14; ry <= 14; ry++) {
+    if (World.regionAt(rx, ry).town) continue;
+    const T = World.terrainAt(rx, ry);
+    if (T.lakes.length) LAKES.push({ rx, ry, lakes: T.lakes });
+  }
+  const boatsOfLake = (L) => { const c = L.lakes[0]; return World.boatSlotsIn(c.x, c.y, 900).filter((b) => /^b_/.test(b.id) && b.id.startsWith(`b_${L.rx}_${L.ry}_`)); };
+  const BOATS = LAKES.map(boatsOfLake);
+  const ALLB = [].concat(...BOATS);
+  check('boatSlotsIn: van elég tó a mintában (negatív koordinátán is)', LAKES.length >= 8 && LAKES.some((L) => L.rx < 0 && L.ry < 0));
+  check('boatSlotsIn: minden tóban 1–2 csónak', BOATS.every((b) => b.length >= 1 && b.length <= 2) && BOATS.some((b) => b.length === 2));
+  check('boatSlotsIn: alak (id, x, y, a, kind, color)', ALLB.every((b) => /^b_-?\d+_-?\d+_\d+$/.test(b.id) && Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.a) && b.kind === 'csonak' && /^#[0-9a-f]{6}$/i.test(b.color)));
+  check('boatSlotsIn: az azonosítók egyediek', new Set(ALLB.map((b) => b.id)).size === ALLB.length);
+  check('boatSlotsIn: mind inWater(x,y,40)', ALLB.every((b) => World.inWater(b.x, b.y, 40)));
+  // a víz szélétől (a tó-körök uniójának határától) mért mélység: 60–115 px
+  const depth = (L, p) => {
+    let best = Infinity;
+    for (let i = 0; i < L.lakes.length; i++) for (let k = 0; k < 720; k++) {
+      const a = k / 720 * Math.PI * 2, q = { x: L.lakes[i].x + Math.cos(a) * L.lakes[i].r, y: L.lakes[i].y + Math.sin(a) * L.lakes[i].r };
+      if (L.lakes.some((c, j) => j !== i && Math.hypot(q.x - c.x, q.y - c.y) < c.r - 0.5)) continue;
+      best = Math.min(best, Math.hypot(p.x - q.x, p.y - q.y));
+    }
+    return best;
+  };
+  check('boatSlotsIn: a víz szélétől ~60–115 px-re (a part közelében)', LAKES.every((L, i) => BOATS[i].every((b) => { const d = depth(L, b); return d >= 58 && d <= 118; })));
+  check('boatSlotsIn: két csónak ≥ 150 px-re egymástól', ALLB.every((b, i) => ALLB.every((o, j) => i === j || Math.hypot(b.x - o.x, b.y - o.y) >= 150)));
+  check('boatSlotsIn: determinisztikus, a cache kiesése után is', (() => {
+    const a = JSON.stringify(World.boatSlotsIn(LAKES[0].lakes[0].x, LAKES[0].lakes[0].y, 1200));
+    for (let i = 0; i < 400; i++) World.boatSlotsIn(1e6 + i * 1800, -1e6, 10);
+    return a === JSON.stringify(World.boatSlotsIn(LAKES[0].lakes[0].x, LAKES[0].lakes[0].y, 1200)) && a.length > 2;
+  })());
+  check('boatSlotsIn: a kör szerint szűr; távol nincs csónak', (() => {
+    const b = ALLB[0];
+    const near = World.boatSlotsIn(b.x, b.y, 5), far = World.boatSlotsIn(b.x + 1e7, b.y, 500);
+    return near.some((o) => o.id === b.id) && far.length === 0 && World.boatSlotsIn(b.x, b.y, 3000).every((o) => Math.hypot(o.x - b.x, o.y - b.y) <= 3000);
+  })());
+  check('boatSlotsIn: ismételt hívás ugyanazokat a (megosztott) objektumokat adja', (() => {
+    const b = ALLB[0], a1 = World.boatSlotsIn(b.x, b.y, 50), a2 = World.boatSlotsIn(b.x, b.y, 50);
+    return a1.length >= 1 && a1[0] === a2[0];
+  })());
+  check('boatSlotsIn: negatív koordinátákon is stabil és vízben van', ALLB.filter((b) => b.x < 0 && b.y < 0).length >= 2 && ALLB.filter((b) => b.x < 0 && b.y < 0).every((b) => World.inWater(b.x, b.y, 40)));
+  check('boatSlotsIn: nem esik házra, fára, hegyre', ALLB.every((b) => !World.treesIn(b.x, b.y, 60).length && !World.housesIn(b.x, b.y, 150).some((h) => Math.abs(b.x - h.x) <= h.w / 2 + 20 && Math.abs(b.y - h.y) <= h.h / 2 + 20) && !World.circlesIn(b.x, b.y, 200).some((c) => c.kind === 'hegy' && Math.hypot(b.x - c.x, b.y - c.y) < c.r)));
+
+  // inWater
+  const L0 = LAKES[0], c0 = L0.lakes[0];
+  check('inWater: a kör középpontja és belseje igaz, margóval is', World.inWater(c0.x, c0.y) && World.inWater(c0.x, c0.y, 40) && World.inWater(c0.x + c0.r * 0.5, c0.y, 40));
+  // a c0 kör peremének egy pontja, amely nincs más tó-körben (a „szabad" perem)
+  const edgeA = (() => { for (let k = 0; k < 72; k++) { const a = k / 72 * Math.PI * 2; if (!L0.lakes.some((c, j) => c !== c0 && Math.hypot(c0.x + Math.cos(a) * (c0.r + 6) - c.x, c0.y + Math.sin(a) * (c0.r + 6) - c.y) < c.r + 2) && !L0.lakes.some((c) => c !== c0 && Math.hypot(c0.x + Math.cos(a) * (c0.r - 6) - c.x, c0.y + Math.sin(a) * (c0.r - 6) - c.y) < c.r + 2)) return a; } return null; })();
+  const at = (d) => ({ x: c0.x + Math.cos(edgeA) * (c0.r + d), y: c0.y + Math.sin(edgeA) * (c0.r + d) });
+  check('inWater: a kör pereme körül: margó nélkül belül igaz, kívül hamis; a margó szűkít', edgeA !== null && World.inWater(at(-5).x, at(-5).y) && !World.inWater(at(-5).x, at(-5).y, 40)
+    && !World.inWater(at(5).x, at(5).y) && World.inWater(at(5).x, at(5).y, -10));
+  check('inWater: szárazföldön hamis (várostér, távoli pont)', World.inWater(World.regionAt(0, 0).node.x, World.regionAt(0, 0).node.y) === false && !World.inWater(1e7, 1e7) && !World.inWater(-1e7, -1e7, 0));
+  check('inWater: két átfedő kör „nyakában" (a közös tartomány, ahol az egyik körnek nem a belseje) is igaz', (() => {
+    // a két első kör metszéspontjai közti szakasz felezőpontja: mindkét körben benne van
+    for (const L of LAKES) for (let i = 0; i < L.lakes.length; i++) for (let j = i + 1; j < L.lakes.length; j++) {
+      const a = L.lakes[i], b = L.lakes[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d >= a.r + b.r - 20 || d <= Math.abs(a.r - b.r)) continue;
+      // az átfedő lencse egy pontja: a középpontokat összekötő szakasz az a-kör pereme és a b-kör pereme közt
+      const t = (d - b.r + a.r) / 2 / d, px = a.x + (b.x - a.x) * t, py = a.y + (b.y - a.y) * t;
+      return World.inWater(px, py) && World.inWater((a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+    return false;
+  })());
+  check('inWater: a tó-körön kívül, de a hegy-körben hamis', (() => {
+    for (let rx = -10; rx <= 10; rx++) for (let ry = -10; ry <= 10; ry++) {
+      if (World.regionAt(rx, ry).town) continue;
+      const c = World.circlesIn((rx + 0.5) * 1800, (ry + 0.5) * 1800, 800).find((q) => q.kind === 'hegy');
+      if (c && !World.circlesIn(c.x, c.y, 10).some((q) => q.kind === 'to')) return !World.inWater(c.x, c.y);
+    }
+    return false;
+  })());
+
+  // nearestShore
+  const okLand = (p) => !World.inWater(p.x, p.y, -10) && !World.circlesIn(p.x, p.y, 100).some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.r)
+    && !World.treesIn(p.x, p.y, World.C.TREE_R + 14).length
+    && !World.housesIn(p.x, p.y, 150).some((h) => Math.abs(p.x - h.x) <= h.w / 2 + 14 && Math.abs(p.y - h.y) <= h.h / 2 + 14);
+  check('nearestShore: a csónaktól egy szabad szárazföldi pont, a megadott távolságon belül', ALLB.every((b) => {
+    const s = World.nearestShore(b.x, b.y, 220);
+    return s && okLand(s) && Math.hypot(s.x - b.x, s.y - b.y) <= 220;
+  }));
+  check('nearestShore: a víz szélén túli (nem tóban) legközelebbi pont: a távolság ≥ a part-mélység, és kicsi', ALLB.every((b, i) => {
+    const s = World.nearestShore(b.x, b.y, 220), L = LAKES.find((l) => b.id.startsWith(`b_${l.rx}_${l.ry}_`));
+    return s && Math.hypot(s.x - b.x, s.y - b.y) >= depth(L, b) - 2 && Math.hypot(s.x - b.x, s.y - b.y) <= depth(L, b) + 60;
+  }));
+  check('nearestShore: null, ha a maxDist-en belül nincs part (tó közepe)', World.nearestShore(c0.x, c0.y, 50) === null);
+  check('nearestShore: szárazföldről is ad pontot (a közelben), determinisztikus', (() => {
+    const p = at(20), a = World.nearestShore(p.x, p.y, 120), b = World.nearestShore(p.x, p.y, 120);
+    return !!a && JSON.stringify(a) === JSON.stringify(b) && okLand(a) && Math.hypot(a.x - p.x, a.y - p.y) <= 120;
+  })());
+  check('nearestShore: negatív koordinátákon is', (() => {
+    const b = ALLB.find((q) => q.x < 0 && q.y < 0), s = b && World.nearestShore(b.x, b.y, 220);
+    return !!s && okLand(s);
+  })());
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
