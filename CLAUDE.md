@@ -70,7 +70,11 @@ követi.
   táblából (`HOUSE_FEATURES`) jönnek, a `drawRoofFeatures` rajzolja; a falrészleteket
   (ablakok, gyári kapu, napellenző, lámpás) a `drawWallDetails` + `windowSlots` adja.
   **Új felépítmény a `HOUSE_FEATURES`-be kerül** (a `silhouette`/`coversDoor` onnan olvassa,
-  így a takarás vele marad egy forrásból), a rajza a `drawRoofFeatures`-be.
+  így a takarás vele marad egy forrásból), a rajza a `drawRoofFeatures`-be. A bejegyzésnek
+  **meg kell adnia a rajz kiterjedését**: `up` (ennyi px-szel nyúlik a rajz a `z + top` fölé:
+  füstpöf, hátsó sarok) és `rw` (a teljes rajz fél-szélessége); az egész alapterületen futó
+  felépítményhez `foot: true`. A tábla befagyasztott; a smoke teszt a rajzolt pontokat méri
+  a `World.silhouette`-hez (≤ 1 px), így a rajz nem takarhatja szomszéd ajtaját.
 - Házrajz (ADR-0011): csak a kamera felőli falak (`visibleWalls`) + körvonal
   (nem átlátszó), nagy ajtó. Fák és állatok (ADR-0012): `treesIn`/`collideTrees`
   (ütközés), `animalFor`/`animalPose` (kóborló kutya/macska, a seedből + időből).

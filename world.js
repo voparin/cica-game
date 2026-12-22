@@ -304,27 +304,32 @@
     };
   }
 
-  // --- felépítmények a lapos tetőn / a ház körül (típusonként; konstans tábla, sosem módosítjuk) ---
+  // --- felépítmények a lapos tetőn / a ház körül (típusonként; konstans tábla, befagyasztva, sosem módosítjuk) ---
   // fx,fy ∈ [−1,1]: a ház alapterületén belül (x = h.x + fx*w/2, y = h.y + fy*h/2); fy ≤ 0: a hátsó fél, az ajtó/tábla elöl szabad.
-  // top: a felépítmény teteje a lapos tető fölött (z); r: képernyőn vett fél-szélesség (px). A takarási sziluett is ezt használja.
-  const HOUSE_FEATURES = {
-    lakohaz: [],
-    gyar: [
-      { kind: 'kemeny', fx: 0.55, fy: -0.55, top: 56, r: 7 },
-      { kind: 'kemeny', fx: 0.15, fy: -0.55, top: 46, r: 7 },
-      { kind: 'fureszfog', fx: 0, fy: -0.1, top: 14, r: 30 },
-    ],
-    iskola: [{ kind: 'torony', fx: 0, fy: -0.5, top: 52, r: 12 }],
-    iroda: [
-      { kind: 'antenna', fx: -0.3, fy: -0.4, top: 34, r: 3 },
-      { kind: 'tetodoboz', fx: 0.3, fy: -0.3, top: 12, r: 12 },
-    ],
-    bolt: [{ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22 }],
-    etterem: [
-      { kind: 'terasz', fx: 0, fy: -0.4, top: 22, r: 24 },
-      { kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6 },
-    ],
-  };
+  // top: a felépítmény testének teteje a lapos tető fölött (z); r: a test képernyőn vett fél-szélessége (px; a game.js ebből rajzol).
+  // A takarási sziluett nem a testet, hanem az összes RAJZOLT pontot fedi: up: ennyi px-szel nyúlik a rajz a z + top pont FÖLÉ
+  // (füstpöfök, hátsó sarkok; felfelé kerekítve); rw ≥ r: a teljes rajz képernyőn vett fél-szélessége (a füst szélesebb a kéménynél);
+  // foot: a felépítmény az egész alapterületen fut (tetőperem): a sziluett a 4 alapterület-sarkot is felveszi z + top magasságban.
+  // Új felépítménynél az up/rw-t a rajzoló kódból kell mérni (a smoke teszt a rajzolt pontokat a sziluetthez méri).
+  const feat = (o) => Object.freeze(o);
+  const HOUSE_FEATURES = Object.freeze({
+    lakohaz: Object.freeze([]),
+    gyar: Object.freeze([
+      feat({ kind: 'kemeny', fx: 0.55, fy: -0.55, top: 56, r: 7, up: 33, rw: 16 }),   // 3 füstpöff: 7 + 18 + 7,2 = 32,2 px a fej fölött
+      feat({ kind: 'kemeny', fx: 0.15, fy: -0.55, top: 46, r: 7, up: 33, rw: 16 }),
+      feat({ kind: 'fureszfog', fx: 0, fy: -0.1, top: 14, r: 30, up: 15, rw: 30 }),
+    ]),
+    iskola: Object.freeze([feat({ kind: 'torony', fx: 0, fy: -0.5, top: 52, r: 12, up: 1, rw: 12 })]),
+    iroda: Object.freeze([
+      feat({ kind: 'antenna', fx: -0.3, fy: -0.4, top: 34, r: 3, up: 1, rw: 3 }),
+      feat({ kind: 'tetodoboz', fx: 0.3, fy: -0.3, top: 12, r: 12, up: 6, rw: 12 }),
+    ]),
+    bolt: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),
+    etterem: Object.freeze([
+      feat({ kind: 'terasz', fx: 0, fy: -0.4, top: 22, r: 24, up: 6, rw: 24 }),
+      feat({ kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6, up: 22, rw: 12 }),   // 2 füstpöff: 7 + 9 + 5,6 = 21,6 px
+    ]),
+  });
   const NO_FEATURES = [];
   const houseFeatures = (type) => HOUSE_FEATURES[type] || NO_FEATURES;
 
@@ -339,9 +344,10 @@
     const pk = ROOF_PEAK[o.roofType] || 0;
     if (o.roofType === 'nyereg') { p.push(proj(o.x - hw, o.y, z + pk)); p.push(proj(o.x + hw, o.y, z + pk)); }
     else if (pk) p.push(proj(o.x, o.y, z + pk));
-    for (const f of houseFeatures(o.type)) {              // felépítmények: csúcspont + két oldalpont (±r px képernyő-x)
+    for (const f of houseFeatures(o.type)) {              // felépítmények: a rajzolt pontok fölső burka (z + top + up) és az oldalpontok (±rw)
       const q = proj(o.x + f.fx * hw, o.y + f.fy * hh, z + f.top);
-      p.push(q, { x: q.x - f.r, y: q.y }, { x: q.x + f.r, y: q.y });
+      p.push({ x: q.x, y: q.y - f.up }, { x: q.x - f.rw, y: q.y - f.up }, { x: q.x + f.rw, y: q.y - f.up }, { x: q.x - f.rw, y: q.y }, { x: q.x + f.rw, y: q.y });
+      if (f.foot) for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) p.push(proj(o.x + sx * hw, o.y + sy * hh, z + f.top));
     }
     p.sort((a, b) => a.x - b.x || a.y - b.y);             // monoton lánc (Andrew)
     const cr = (o2, a, b) => (a.x - o2.x) * (b.y - o2.y) - (a.y - o2.y) * (b.x - o2.x);
@@ -1007,7 +1013,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
+    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };

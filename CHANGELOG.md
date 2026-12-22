@@ -10,7 +10,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   az étteremnek tetőterasza, kéménye, ablakai és az ajtó melletti lámpása. A lakóházak ablakai
   is kaptak részleteket.
 - Az épületek alapterülete, ütközése, ajtaja és belseje nem változott; a felépítmények a
-  háztető hátsó felén állnak, és egy ház sem takarja másik ház ajtaját.
+  háztető hátsó felén állnak, és egy ház sem takarja másik ház ajtaját (a takarási sziluett a
+  ténylegesen kirajzolt pontokat is lefedi, a gyári és az éttermi kémény füstjét is).
+- A nagyobb takarási sziluett kissé megváltoztatja a világgenerálást: ugyanazon a területen
+  (±40 000 px) a korábbi (0.17.0) világhoz képest a házak kb. 2,2%-a (9356-ból 209) alacsonyabb
+  lett vagy kimaradt (45 alacsonyabb, 164 kimaradt), új ház nem jelent meg. A letett tárgyak és
+  járművek helye csak szabad hellyel bővül; a mentett adatokban és a szerveren semmi sem változik.
 - Mentett adatokat és a szervert nem érinti (nincs hálózati változás, a világverzió marad);
   szerver-kiadás nem kell.
 

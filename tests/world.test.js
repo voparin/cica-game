@@ -142,6 +142,18 @@ check('a felépítmények az alapterületen belül vannak, hátul', (() => {
   return World.HOUSE_TYPES.every((t) => World.houseFeatures(t).every((f) =>
     typeof f.kind === 'string' && Math.abs(f.fx) <= 1 && f.fy >= -1 && f.fy <= 0 && f.top >= 6 && f.r > 0));
 })());
+check('a felépítmény-tábla befagyasztott, és minden bejegyzés megadja a rajz kiterjedését (up ≥ 0, rw ≥ r)', (() => {
+  if (typeof World.houseFeatures !== 'function') return false;
+  return World.HOUSE_TYPES.every((t) => Object.isFrozen(World.houseFeatures(t)) && World.houseFeatures(t).every((f) =>
+    Object.isFrozen(f) && Number.isFinite(f.up) && f.up >= 0 && Number.isFinite(f.rw) && f.rw >= f.r));
+})());
+check('a sziluett a rajz fölé nyúló részt (up) is fedi: a gyári kémény füstje a z + top fölött is a burokban van', (() => {
+  const gyar = { x: 0, y: 0, w: 100, h: 80, height: 70, roofType: 'lapos', type: 'gyar' };
+  const kemeny = World.houseFeatures('gyar').filter((f) => f.kind === 'kemeny').sort((a, b) => b.top - a.top)[0];
+  const S = World.silhouette(gyar), IX = World.ISO_X, IY = World.ISO_Y;
+  const tipY = (gyar.x + kemeny.fx * 50 + gyar.y + kemeny.fy * 40) * IY - (gyar.height + kemeny.top);
+  return Math.min(...S.map((q) => q.y)) <= tipY - kemeny.up + 1e-9 && kemeny.up >= 32;
+})());
 check('a magas felépítmény a sziluettben benne van (coversDoor)', (() => {
   if (typeof World.houseFeatures !== 'function') return false;
   const IX = World.ISO_X, IY = World.ISO_Y, pr = (x, y, z) => ({ x: (x - y) * IX, y: (x + y) * IY - z });

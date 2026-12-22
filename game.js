@@ -1342,8 +1342,8 @@ function drawHomeDetails(h) {
   for (const px of [h.door.x - gate, h.door.x + gate]) { const [bx, by] = worldToScreen(px, fy, 0), [tx, ty] = worldToScreen(px, fy, PICK + 4); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke(); }
 }
 // --- tető-felépítmények (ADR-0019): a World.houseFeatures táblából rajzol (egy forrás: a hely és a magasság a táblából) ---
-// A felépítmény a lapos tetőn áll (z = h.height), a teteje legfeljebb z + f.top, a képernyős fél-szélessége legfeljebb f.r
-// (így a world.js takarási sziluettje lefedi). Csak a ház seedjéből és a színeiből dolgozik: nincs véletlen, nincs idő.
+// A felépítmény a lapos tetőn áll (z = h.height), a teste legfeljebb z + f.top magas és f.r széles; a rajz (füst, hátsó sarkok)
+// legfeljebb f.up px-szel nyúlik a z + f.top fölé és f.rw széles (a world.js takarási sziluettje ezt fedi; a smoke teszt méri). Csak a ház seedjéből és a színeiből dolgozik: nincs véletlen, nincs idő.
 const BRICK = '#a0523d', BRICK_CAP = '#7d3f30', CHIMNEY_HOLE = '#2c211d', GLASS = '#a9d3e6', OUTLINE = '#1b1410';
 const UMBRELLA_COLORS = ['#c7563f', '#e0b43a', '#3f9e5e', '#5b7fa6'];
 // világ-pontokból sokszög (z-vel) kitöltve + körvonallal

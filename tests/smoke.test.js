@@ -307,6 +307,39 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
     const b = rec(() => G.drawRoofFeatures(h2));
     return [...a.fills].join() !== [...b.fills].join();
   })());
+  // --- a rajzolt felépítmény-pontok a takarási sziluetten belül vannak (≤ 1 px tűréssel): különben egy előbbi ház ráfesthetne a szomszéd ajtajára ---
+  // (a sziluett a World.silhouette, a képernyő-pont a G.worldToScreen-ből a kamera-eltolás levonásával a vetített síkra képezve)
+  function drawnPoints(h) {
+    const pts = []; let cur = null;
+    const off = G.worldToScreen(0, 0, 0), add = (x, y) => pts.push({ x: x - off[0], y: y - off[1] });
+    const R = {
+      moveTo: (x, y) => { add(x, y); cur = [x, y]; }, lineTo: (x, y) => { add(x, y); cur = [x, y]; },
+      arc: (x, y, r) => { for (let k = 0; k < 16; k++) add(x + r * Math.cos(k * Math.PI / 8), y + r * Math.sin(k * Math.PI / 8)); },
+      rect: (x, y, w, hh) => { add(x, y); add(x + w, y); add(x + w, y + hh); add(x, y + hh); },
+      quadraticCurveTo: (cx, cy, x, y) => { if (cur) for (let k = 1; k <= 8; k++) { const t = k / 8, u = 1 - t; add(u * u * cur[0] + 2 * u * t * cx + t * t * x, u * u * cur[1] + 2 * u * t * cy + t * t * y); } cur = [x, y]; },
+    };
+    for (const m of Object.keys(R)) ctxStub[m] = R[m];
+    try { G.drawRoofFeatures(h); } finally { for (const m of Object.keys(R)) delete ctxStub[m]; }
+    return pts;
+  }
+  function outsideHull(S, p) {   // a p pont távolsága a konvex burkon kívül (0, ha benne van)
+    let area = 0; for (let i = 0; i < S.length; i++) { const a = S[i], b = S[(i + 1) % S.length]; area += a.x * b.y - b.x * a.y; }
+    const sgn = area >= 0 ? 1 : -1; let worst = 0;
+    for (let i = 0; i < S.length; i++) {
+      const a = S[i], b = S[(i + 1) % S.length], len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const d = sgn * ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len;   // + = a burok belseje felé
+      if (-d > worst) worst = -d;
+    }
+    return worst;
+  }
+  let maxOut = 0, worstCase = '';
+  for (const t of SPECIAL) for (const rt of ['lapos', 'nyereg', 'sator']) for (const w of [100, 140, 190]) for (const d of [80, 120, 169]) for (const ht of [70, 86, 102]) for (const seed of [3, 99, 4242, 31337]) {
+    const h = Object.assign(mk(t, rt, seed), { w, h: d, height: ht });
+    const S = World.silhouette(h);
+    for (const p of drawnPoints(h)) { const o = outsideHull(S, p); if (o > maxOut) { maxOut = o; worstCase = `${t} ${rt} ${w}x${d}x${ht} s${seed}`; } }
+  }
+  console.log(`  (a rajz legfeljebb ${maxOut.toFixed(2)} px-re lóg ki a sziluettből: ${worstCase})`);
+  check('a rajzolt tető-felépítmények (füstpöffek, doboz-sarkok) a World.silhouette-en belül vannak (≤ 1 px)', typeof World.silhouette === 'function' && maxOut <= 1);
   // --- Falrészletek (windowSlots / drawWallDetails): a két látható falon (px, py) ---
   const DOORHALF = G.DOOR_W / 2;
   const mkW = (type, w, d, H, seed) => Object.assign(mk(type, 'lapos', seed || 11), { w, h: d, height: H });
@@ -1368,6 +1401,26 @@ check('teljesítmény: nagyon nagy nézetben (3840×2160) is átlag ≤ 10 ms a 
   window.innerWidth = 1280; window.innerHeight = 720; G.resize();
   console.log(`  (3840×2160: átlag ${avg.toFixed(2)} ms/képkocka)`);
   return avg <= 10 && capped;
+})());
+
+check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falrészletek) 3840×2160-ban a legsűrűbb városközpontban átlag ≤ 12 ms (kamu ctx)', (() => {
+  window.innerWidth = 3840; window.innerHeight = 2160; G.resize();
+  G.player.inHouse = null; G.player.riding = null;
+  // a legsűrűbb hely: a kezdőpont körüli mintapontok közül az, ahol a rajzlistában a legtöbb ház van
+  let best = { x: SP.x, y: SP.y, n: -1 };
+  for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+    G.player.x = SP.x + i * 150; G.player.y = SP.y + j * 150;
+    const n = G.buildDrawList().filter(e => e.type === 'house').length;
+    if (n > best.n) best = { x: G.player.x, y: G.player.y, n };
+  }
+  G.player.x = best.x; G.player.y = best.y; G.drawCity();                  // bemelegítés
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < 20; i++) { G.player.x = best.x + i * 6; G.player.y = best.y + i * 3; G.drawCity(); }
+  const avg = Number(process.hrtime.bigint() - t0) / 1e6 / 20;
+  G.player.x = SP.x; G.player.y = SP.y;
+  window.innerWidth = 1280; window.innerHeight = 720; G.resize();
+  console.log(`  (drawCity 3840×2160: ${best.n} ház a nézetben, átlag ${avg.toFixed(2)} ms/képkocka)`);
+  return best.n >= 10 && avg <= 12;
 })());
 
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)

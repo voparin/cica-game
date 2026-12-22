@@ -14,15 +14,27 @@ továbbra is csak a seedből számolódjon. A tervet lásd:
 ## Döntés
 Az **alapterület (w×h) marad**; a funkciót tető-felépítmények és falrészletek adják.
 - **Egy forrás – `World.houseFeatures(type)`:** a `world.js` konstans `HOUSE_FEATURES`
-  táblája adja típusonként a felépítményeket: `{ kind, fx, fy, top, r }`. Az `fx,fy ∈ [−1,1]`
-  a hely az alapterületen belül (`x = h.x + fx·w/2`, `y = h.y + fy·h/2`; `fy ≤ 0`: a hátsó fél,
-  az ajtó és a tábla eleje szabad marad), a `top` a felépítmény teteje a lapos tető fölött (z),
-  az `r` a képernyőn vett fél-szélesség (px). Fajták: `kemeny`, `fureszfog` (gyár), `torony`
+  táblája adja típusonként a felépítményeket: `{ kind, fx, fy, top, r, up, rw[, foot] }`. Az
+  `fx,fy ∈ [−1,1]` a hely az alapterületen belül (`x = h.x + fx·w/2`, `y = h.y + fy·h/2`; `fy ≤ 0`:
+  a hátsó fél, az ajtó és a tábla eleje szabad marad), a `top` a felépítmény teste a lapos tető
+  fölött (z), az `r` a test képernyőn vett fél-szélessége (px). A rajz kiterjedését az `up` (ennyi
+  px-szel nyúlik a rajz a `z + top` fölé: füstpöfök, hátsó sarkok) és az `rw` (a teljes rajz
+  fél-szélessége, `rw ≥ r`) adja; a `foot: true` az egész alapterületen futó felépítményt (tetőperem)
+  jelöli. Az `up`/`rw` a rajzoló kódból mért, felfelé kerekített érték (pl. gyári kémény: 3 füstpöf,
+  7 + 18 + 7,2 ≈ 33 px). Fajták: `kemeny`, `fureszfog` (gyár), `torony`
   (iskola), `antenna`, `tetodoboz` (iroda), `tetoperem` (bolt), `terasz` (étterem). A tábla
-  sosem módosul, a lekérdezés megosztott objektumot ad.
-- **Takarás:** a `silhouette(o)` ugyanebből a táblából bővíti a ház vetített konvex burkát
-  (csúcspont + két oldalpont, ±`r` px), így a `coversDoor` (és a világ-generálás szabálya, hogy
-  egy ház sem takarhatja másik ajtaját) a felépítményeket is figyelembe veszi.
+  sosem módosul (`Object.freeze`), a lekérdezés megosztott objektumot ad.
+- **Takarás:** a `silhouette(o)` ugyanebből a táblából bővíti a ház vetített konvex burkát:
+  minden felépítményhez a `z + top + up` magasságú csúcspontot és a `±rw` oldalpontokat (a
+  `z + top` szinten is), a `foot` felépítményhez a 4 alapterület-sarkot `z + top`-on. Így a
+  `coversDoor` (és a világ-generálás szabálya, hogy egy ház sem takarhatja másik ajtaját) a
+  kirajzolt pontokat is figyelembe veszi, nem csak a test tetejét. Ez a világgenerálást kissé
+  változtatja (a nagyobb burok miatt a házak ~2,2%-a alacsonyabb lett vagy kimaradt a 0.17.0-hoz
+  képest, ±40 000 px-en mérve); mentett adatot és szervert nem érint.
+- **Teszt:** a smoke teszt kamu ctx-szel összegyűjti a `drawRoofFeatures` minden kirajzolt pontját
+  (útvonal-, kör-, görbe- és téglalap-hívások) típus × tetőtípus × méret × seed rácson, és
+  ellenőrzi, hogy a `World.silhouette` burkán belül (≤ 1 px) vannak. Ez fogta meg a kezdeti
+  hibát (a gyári füstpöfök akár 32 px-szel kilógtak, a szomszéd ajtajára is ráfestett volna).
 - **Tetők rajza:** `drawRoofFeatures(h)` a `drawHouse`-ból, a tető után; hátulról előre
   (`fx+fy` szerint, típusonként egyszer rendezve) rajzol, a `draw*` segédfüggvényekkel.
 - **Falrészletek:** `drawWallDetails(h)` a két látható falon (`visibleWalls`): ablakok
@@ -46,11 +58,12 @@ Az **alapterület (w×h) marad**; a funkciót tető-felépítmények és falrés
   ajtó és belső változatlan, nincs mentési/szerver hatás.
 - (+) A rajz és a takarás egy forrásból (`HOUSE_FEATURES`) dolgozik; a `windowSlots` tiszta,
   Node-ban tesztelhető.
-- (−) Ismert korlát: a doboz alakú felépítmények (pl. `tetodoboz`, `terasz`, `fureszfog`)
-  hátsó felső sarka a táblázat `top` értékénél 5–15 px-szel magasabban van a képernyőn, a
-  sziluett viszont a felépítmény középpontjára számol – a takarás emiatt kissé alulbecsül.
-  A gyakorlatban az ajtó-takarási invariáns így is teljesül, de új, nagy felépítménynél a
-  `top`-ot ehhez mérten kell megadni.
-- (−) A rajzmennyiség házanként nő (a falrészletek ≤ ~60 rajzművelet/ház); a smoke teszt
-  képkocka-határa (≤ 6 ms) őrzi.
-- (−) A `houseFeatures` megosztott, konstans tábla: nem módosítható.
+- (−) Az `up`/`rw` kézzel megadott, a rajzoló kódból mért érték: ha valaki a rajzot nagyobbra
+  változtatja, a táblát is frissíteni kell – a smoke teszt ezt kikényszeríti (elbukik, ha a rajz
+  több mint 1 px-szel kilóg a sziluettből). A konzervatív burok (a `±rw` a `z + top + up`
+  szinten) kissé nagyobb, mint a tényleges rajz, ezért néhány ház alacsonyabb lesz.
+- (−) A rajzmennyiség házanként nő (a falrészletek ≤ ~60 rajzművelet/ház). Ezt a smoke teszt
+  `drawCity` időmérése őrzi: 3840×2160-ban, a legtöbb házat mutató városközpontban a teljes
+  `drawCity` (házak + felépítmények + falrészletek, kamu ctx-szel) átlag ≤ 12 ms/képkocka;
+  a korábbi 6 ms-os határ csak a talajt és az utakat mérte.
+- (−) A `houseFeatures` megosztott, befagyasztott tábla: nem módosítható.
