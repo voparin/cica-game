@@ -307,6 +307,85 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
     const b = rec(() => G.drawRoofFeatures(h2));
     return [...a.fills].join() !== [...b.fills].join();
   })());
+  // --- Falrészletek (windowSlots / drawWallDetails): a két látható falon (px, py) ---
+  const DOORHALF = G.DOOR_W / 2;
+  const mkW = (type, w, d, H, seed) => Object.assign(mk(type, 'lapos', seed || 11), { w, h: d, height: H });
+  const sizes = t => t === 'lakohaz' ? { ws: [80, 95, 110], ds: [80, 95, 110], Hs: [34, 46, 58] } : { ws: [120, 145, 170], ds: [120, 145, 170], Hs: [70, 86, 102] };
+  const ALL = ['lakohaz'].concat(SPECIAL);
+  const overlap = (a, b) => a.u0 < b.u1 && b.u0 < a.u1 && a.z0 < b.z1 && b.z0 < a.z1;
+  const doorRect = h => ({ u0: h.x - DOORHALF, u1: h.x + DOORHALF, z0: 0, z1: Math.min(G.DOOR_H, h.height - 4) });
+  const wallRange = (h, side) => side === 'py' ? [h.x - h.w / 2, h.x + h.w / 2] : [h.y - h.h / 2, h.y + h.h / 2];
+  function eachHouse(fn) {
+    for (const t of ALL) { const s = sizes(t); for (const w of s.ws) for (const d of s.ds) for (const H of s.Hs) if (!fn(mkW(t, w, d, H, w * 7 + d + H), t)) return false; }
+    return true;
+  }
+  check('windowSlots és drawWallDetails létezik (G-n át elérhető)', typeof G.windowSlots === 'function' && typeof G.drawWallDetails === 'function' && typeof G.gateSlot === 'function');
+  check('windowSlots: minden hely a falon belül van (nem lóg ki), véges, nem üres téglalap', typeof G.windowSlots === 'function' && eachHouse(h => ['px', 'py'].every(side => {
+    const [lo, hi] = wallRange(h, side);
+    return G.windowSlots(h, side).every(s => [s.u0, s.u1, s.z0, s.z1].every(Number.isFinite) && s.u0 < s.u1 && s.z0 < s.z1 && s.u0 >= lo && s.u1 <= hi && s.z0 >= 0 && s.z1 <= h.height);
+  })));
+  check('windowSlots: a py falon egyetlen hely sem metszi az ajtó téglalapját (minden méretre és magasságra)', typeof G.windowSlots === 'function' && eachHouse(h => {
+    const dr = doorRect(h); return G.windowSlots(h, 'py').every(s => !overlap(s, dr));
+  }));
+  check('windowSlots: az ablakok nem fedik egymást', typeof G.windowSlots === 'function' && eachHouse(h => ['px', 'py'].every(side => {
+    const a = G.windowSlots(h, side); for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) if (overlap(a[i], a[j])) return false; return true;
+  })));
+  check('windowSlots: ismeretlen típusra / hátsó falra üres, determinisztikus (azonos bemenet → azonos hely)', typeof G.windowSlots === 'function' && (() => {
+    const h = mkW('iroda', 140, 100, 86);
+    return G.windowSlots(Object.assign(h, { type: 'ures' }), 'py').length === 0 && G.windowSlots(mkW('iroda', 140, 100, 86), 'ny').length === 0
+      && JSON.stringify(G.windowSlots(mkW('iroda', 140, 100, 86), 'py')) === JSON.stringify(G.windowSlots(mkW('iroda', 140, 100, 86), 'py'));
+  })());
+  check('windowSlots: a lakóháznak (még a 34 px-es falon is) van ablaka a py falon, az ajtó két oldalán, és a px falon is', typeof G.windowSlots === 'function' && (() => {
+    const h = mkW('lakohaz', 100, 90, 34), py = G.windowSlots(h, 'py');
+    return py.some(s => s.u1 <= h.x - DOORHALF) && py.some(s => s.u0 >= h.x + DOORHALF) && G.windowSlots(h, 'px').length >= 1 && G.windowSlots(h, 'px').length <= 2;
+  })());
+  check('windowSlots: túl alacsony falon kevesebb / nulla sor (nincs hiba, nincs kilógás)', typeof G.windowSlots === 'function' && [0, 5, 12, 20].every(H => {
+    const h = mkW('lakohaz', 100, 90, H); return ['px', 'py'].every(side => G.windowSlots(h, side).every(s => s.z1 <= H && s.z0 >= 0));
+  }) && G.windowSlots(mkW('lakohaz', 100, 90, 10), 'py').length === 0);
+  check('windowSlots: az iskolán két sor, az irodán sűrű rács (a lakóháznál sokkal több hely), a gyáron keskeny magas ablakok', typeof G.windowSlots === 'function' && (() => {
+    const rows = h => new Set(G.windowSlots(h, 'px').map(s => s.z0)).size;
+    const isk = mkW('iskola', 140, 140, 86), iro = mkW('iroda', 140, 140, 86), gy = mkW('gyar', 140, 140, 86), lak = mkW('lakohaz', 100, 100, 46);
+    const sl = G.windowSlots(gy, 'px');
+    return rows(isk) === 2 && rows(iro) >= 4 && G.windowSlots(iro, 'px').length >= 3 * G.windowSlots(lak, 'px').length
+      && sl.length >= 2 && sl.every(s => (s.z1 - s.z0) >= 2.5 * (s.u1 - s.u0));
+  })());
+  check('windowSlots: a bolt kirakata az ajtó két oldalán, nagy üveg', typeof G.windowSlots === 'function' && (() => {
+    const h = mkW('bolt', 140, 120, 86), py = G.windowSlots(h, 'py');
+    const L = py.filter(s => s.u1 <= h.x - DOORHALF), R = py.filter(s => s.u0 >= h.x + DOORHALF);
+    return L.length === 1 && R.length === 1 && L[0].u1 - L[0].u0 >= 25 && R[0].u1 - R[0].u0 >= 25 && (L[0].z1 - L[0].z0) >= 20;
+  })());
+  check('gateSlot: csak a gyárnak van kapuja; az ajtót és az ablakokat nem fedi, a falon belül van', typeof G.gateSlot === 'function' && (() => {
+    if (['lakohaz', 'iskola', 'iroda', 'bolt', 'etterem'].some(t => G.gateSlot(mkW(t, 140, 120, 86)) !== null)) return false;
+    return [120, 145, 170].every(w => [70, 86, 102].every(H => {
+      const h = mkW('gyar', w, 130, H), g = G.gateSlot(h);
+      return !!g && !overlap(g, doorRect(h)) && g.u0 >= h.x - w / 2 && g.u1 <= h.x + w / 2 && g.z0 >= 0 && g.z1 <= H && g.u1 - g.u0 >= 20
+        && G.windowSlots(h, 'py').every(s => !overlap(s, g));
+    }));
+  })());
+  check('drawWallDetails: minden típus rajzol (nem dob, nincs NaN); ismeretlen típus semmit', typeof G.drawWallDetails === 'function' && (() => {
+    try {
+      return ALL.every(t => { const r = rec(() => G.drawWallDetails(mkW(t, t === 'lakohaz' ? 100 : 140, 100, t === 'lakohaz' ? 34 : 86, 5))); return r.draws > 0 && r.bad === 0; })
+        && rec(() => G.drawWallDetails(mkW('ures', 140, 100, 86, 5))).draws === 0;
+    } catch (e) { console.error(e); return false; }
+  })());
+  check('drawWallDetails: házanként korlátos rajzmennyiség (≤ 120 művelet, a legnagyobb méretekre is)', typeof G.drawWallDetails === 'function' && eachHouse(h => rec(() => G.drawWallDetails(h)).draws <= 120));
+  check('drawWallDetails: kis magasságon (0..30 px) sem dob és nincs NaN', typeof G.drawWallDetails === 'function' && (() => {
+    try { return ALL.every(t => [0, 4, 10, 20, 30].every(H => rec(() => G.drawWallDetails(mkW(t, 100, 90, H, 9))).bad === 0)); } catch (e) { console.error(e); return false; }
+  })());
+  check('drawWallDetails: determinisztikus (azonos seed → azonos rajz)', typeof G.drawWallDetails === 'function' && ALL.every(t => {
+    const a = rec(() => G.drawWallDetails(mkW(t, 140, 100, 86, 31337))), b = rec(() => G.drawWallDetails(mkW(t, 140, 100, 86, 31337)));
+    return a.draws === b.draws && [...a.fills].join() === [...b.fills].join();
+  }));
+  check('drawHouse: a falrészletek többletet adnak mind a hat háztípuson (az ismeretlen típushoz képest)', typeof G.drawWallDetails === 'function' && (() => {
+    try {
+      return ALL.every(t => {
+        const full = rec(() => G.drawHouse(mkW(t, t === 'lakohaz' ? 100 : 140, 100, t === 'lakohaz' ? 46 : 86, 777)));
+        const part = rec(() => G.drawWallDetails(mkW(t, t === 'lakohaz' ? 100 : 140, 100, t === 'lakohaz' ? 46 : 86, 777)));
+        const base = rec(() => G.drawHouse(mkW('ures', 140, 100, 86, 777)));
+        return full.bad === 0 && part.draws > 0 && full.draws >= part.draws && (t === 'lakohaz' || full.draws > base.draws);
+      });
+    } catch (e) { console.error(e); return false; }
+  })());
 })();
 
 // --- Házrajz (tömör, nem átlátszó) ---

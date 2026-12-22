@@ -1459,6 +1459,144 @@ function drawRoofFeatures(h) {
     else if (f.kind === 'terasz') drawTerrace(h, f, cx, cy, z);
   }
 }
+// --- falrészletek (ablakok, kirakat, kapu, napellenző, lámpás) a két látható falon (px, py) ---
+// A fal koordinátái: u a fal mentén (a py falon a világ-x, a px falon a világ-y), z a magasság (0 = talaj).
+// A windowSlots tiszta: a hely a falon belül van, az ajtó (± rés) és a fal széle kimarad; a sorok száma a magasságból adódik.
+// A típusonkénti stílus: w ablakszél., wh magasság, pitch osztás, zb alsó él, rows max. sor, rowGap sorköz, edge fal-szél margó,
+// dg az ajtó melletti rés (az ajtó fél-szélességén túl, csak a py falon), top felső margó, minWh legkisebb magasság, max ablak/zóna, fill = a zónát tölti.
+const WALL_STYLE = {
+  lakohaz: { py: { w: 12, wh: 14, pitch: 30, zb: 14, rows: 1, rowGap: 0, edge: 7, dg: 5, top: 4, minWh: 8, max: 1 },
+             px: { w: 12, wh: 14, pitch: 36, zb: 14, rows: 1, rowGap: 0, edge: 7, dg: 0, top: 4, minWh: 8, max: 2 } },
+  iskola:  { py: { w: 13, wh: 24, pitch: 26, zb: 12, rows: 2, rowGap: 8, edge: 10, dg: 8, top: 6, minWh: 14, max: 99 },
+             px: { w: 13, wh: 24, pitch: 26, zb: 12, rows: 2, rowGap: 8, edge: 10, dg: 0, top: 6, minWh: 14, max: 99 } },
+  iroda:   { py: { w: 11, wh: 12, pitch: 17, zb: 8, rows: 5, rowGap: 5, edge: 8, dg: 6, top: 6, minWh: 8, max: 99 },
+             px: { w: 11, wh: 12, pitch: 17, zb: 8, rows: 5, rowGap: 5, edge: 8, dg: 0, top: 6, minWh: 8, max: 99 } },
+  gyar:    { py: { w: 9, wh: 30, pitch: 22, zb: 40, rows: 1, rowGap: 0, edge: 10, dg: 6, top: 6, minWh: 14, max: 99 },     // a kapu fölött (z ≥ 40)
+             px: { w: 9, wh: 40, pitch: 22, zb: 20, rows: 1, rowGap: 0, edge: 10, dg: 0, top: 6, minWh: 14, max: 99 } },
+  bolt:    { py: { w: 46, wh: 28, pitch: 60, zb: 6, rows: 1, rowGap: 0, edge: 6, dg: 6, top: 30, minWh: 14, max: 1, fill: true },   // kirakat az ajtó két oldalán
+             px: { w: 30, wh: 26, pitch: 46, zb: 10, rows: 1, rowGap: 0, edge: 12, dg: 0, top: 30, minWh: 14, max: 2 } },
+  etterem: { py: { w: 16, wh: 20, pitch: 34, zb: 16, rows: 1, rowGap: 0, edge: 10, dg: 20, top: 14, minWh: 12, max: 99 },     // a rés a lámpásnak
+             px: { w: 16, wh: 20, pitch: 34, zb: 16, rows: 1, rowGap: 0, edge: 10, dg: 0, top: 14, minWh: 12, max: 99 } },
+};
+const WALL_GLASS = { lakohaz: GLASS, iskola: GLASS, iroda: '#5f8fbd', gyar: '#8fb0c0', bolt: '#cfe8f2', etterem: '#f2d38a' };
+const NO_SLOTS = [];
+function computeSlots(h, side) {
+  const st = WALL_STYLE[h.type];
+  if (!st || !st[side]) return NO_SLOTS;
+  const s = st[side], H = h.height, d = DOOR_W / 2;
+  // sorok: a magasságból; ha nem fér, kisebb ablak, majd kevesebb sor
+  let rows = s.rows, wh = 0;
+  while (rows > 0) {
+    wh = Math.min(s.wh, Math.floor((H - s.top - s.zb - (rows - 1) * s.rowGap) / rows));
+    if (wh >= s.minWh) break;
+    rows--;
+  }
+  if (rows <= 0) return NO_SLOTS;
+  const lo = (side === 'py' ? h.x - h.w / 2 : h.y - h.h / 2) + s.edge, hi = (side === 'py' ? h.x + h.w / 2 : h.y + h.h / 2) - s.edge;
+  const zones = side === 'py' ? [[lo, Math.min(hi, h.x - d - s.dg)], [Math.max(lo, h.x + d + s.dg), hi]] : [[lo, hi]];
+  const out = [];
+  for (const [a, b] of zones) {
+    const L = b - a;
+    if (L < Math.min(s.w, 10)) continue;
+    const w = s.fill ? Math.min(L, s.w) : s.w;
+    if (L < w) continue;
+    const n = Math.min(s.max, Math.floor((L - w) / s.pitch) + 1), span = (n - 1) * s.pitch + w, start = a + (L - span) / 2;
+    for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) {
+      const u0 = start + i * s.pitch, z0 = s.zb + r * (wh + s.rowGap);
+      out.push({ u0, u1: u0 + w, z0, z1: z0 + wh });
+    }
+  }
+  return out;
+}
+const SLOT_CACHE = new WeakMap();                        // házanként (a h-t nem módosítjuk); a visszaadott tömb közös, ne módosítsd
+function windowSlots(h, side) {
+  if (side !== 'px' && side !== 'py') return NO_SLOTS;
+  let c = SLOT_CACHE.get(h);
+  if (!c || c.type !== h.type || c.x !== h.x || c.y !== h.y || c.w !== h.w || c.d !== h.h || c.z !== h.height) {
+    c = { type: h.type, x: h.x, y: h.y, w: h.w, d: h.h, z: h.height, px: null, py: null };
+    SLOT_CACHE.set(h, c);
+  }
+  return c[side] || (c[side] = computeSlots(h, side));
+}
+// a gyár nagy rolós kapuja a py falon, az ajtó mellett (a seedtől függően jobb vagy bal oldalon); null, ha nem fér
+function gateSlot(h) {
+  if (h.type !== 'gyar') return null;
+  const d = DOOR_W / 2, hw = h.w / 2, z1 = Math.min(36, h.height - 12);
+  const gw = Math.min(40, hw - 8 - (d + 8));
+  if (gw < 20 || z1 < 20) return null;
+  return (h.seed & 1) ? { u0: h.x - d - 8 - gw, u1: h.x - d - 8, z0: 0, z1 } : { u0: h.x + d + 8, u1: h.x + d + 8 + gw, z0: 0, z1 };
+}
+function wallPt(h, side, u, z) { return side === 'py' ? worldToScreen(u, h.y + h.h / 2, z) : worldToScreen(h.x + h.w / 2, u, z); }
+function wallRect(h, side, u0, u1, z0, z1, fill) {       // a fal síkjában fekvő téglalap kitöltése
+  const a = wallPt(h, side, u0, z0), b = wallPt(h, side, u1, z0), c = wallPt(h, side, u1, z1), e = wallPt(h, side, u0, z1);
+  ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); ctx.fill();
+}
+function wallLine(h, side, u0, z0, u1, z1) {             // vonal a jelenlegi pathhoz (stroke-ot a hívó végez)
+  const a = wallPt(h, side, u0, z0), b = wallPt(h, side, u1, z1); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+}
+function drawWindows(h, side, slots) {
+  const px = side === 'px', glass = px ? shade(WALL_GLASS[h.type], 0.2) : WALL_GLASS[h.type];
+  const shutter = ['#3f6e57', '#6b4a8a', '#a8403a', '#31566e'][(h.seed >>> 5) & 3];
+  for (const s of slots) {
+    if (h.type === 'lakohaz') {                          // spaletta (két oldalt) + párkány az ablak alatt
+      const sh = px ? shade(shutter, 0.2) : shutter;
+      wallRect(h, side, s.u0 - 4, s.u0 - 1, s.z0, s.z1, sh); wallRect(h, side, s.u1 + 1, s.u1 + 4, s.z0, s.z1, sh);
+      wallRect(h, side, s.u0 - 1.5, s.u1 + 1.5, s.z0 - 2, s.z0, px ? '#cbbf9f' : '#efe6d2');
+    }
+    wallRect(h, side, s.u0, s.u1, s.z0, s.z1, glass);
+  }
+  ctx.strokeStyle = h.type === 'gyar' ? '#2e3338' : OUTLINE; ctx.lineWidth = 1; ctx.beginPath();   // egy vonallal: keretek + osztók
+  for (const s of slots) {
+    const a = wallPt(h, side, s.u0, s.z0), b = wallPt(h, side, s.u1, s.z0), c = wallPt(h, side, s.u1, s.z1), e = wallPt(h, side, s.u0, s.z1);
+    ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(e[0], e[1]); ctx.closePath();
+    const um = (s.u0 + s.u1) / 2, zm = (s.z0 + s.z1) / 2;
+    if (h.type === 'iskola' || h.type === 'lakohaz' || h.type === 'etterem') wallLine(h, side, um, s.z0, um, s.z1);              // függőleges osztó
+    if (h.type === 'iroda') { wallLine(h, side, um, s.z0, um, s.z1); wallLine(h, side, s.u0, zm, s.u1, zm); }                      // rács
+  }
+  ctx.stroke();
+}
+function drawGate(h, g) {                                // rolós kapu: keret, lemez, vízszintes bordák
+  const side = 'py';
+  wallRect(h, side, g.u0 - 2, g.u1 + 2, 0, g.z1 + 2, '#3a3f45');
+  wallRect(h, side, g.u0, g.u1, 0, g.z1, '#aab2b9');
+  ctx.strokeStyle = '#6c747c'; ctx.lineWidth = 1; ctx.beginPath();
+  const n = Math.max(2, Math.floor(g.z1 / 5));
+  for (let k = 1; k < n; k++) wallLine(h, side, g.u0, g.z1 * k / n, g.u1, g.z1 * k / n);
+  ctx.stroke();
+}
+function drawAwning(h) {                                 // csíkos napellenző a kirakat és az ajtó fölött (kifelé lejt)
+  const hw = h.w / 2, y = h.y + h.h / 2, zTop = h.height - 10, zBot = zTop - 10, out = 14;
+  if (zBot < Math.min(DOOR_H, h.height - 4) + 3) return;   // az ajtó fölé kell férnie
+  const u0 = h.x - hw + 4, n = Math.max(2, Math.floor((2 * hw - 8) / 12)), sw = (2 * hw - 8) / n;
+  const c0 = UMBRELLA_COLORS[h.seed & 3], c1 = '#f4efe0';
+  for (let i = 0; i < n; i++) {
+    const a = u0 + i * sw, b = a + sw;
+    fillIsoPoly([[a, y, zTop], [b, y, zTop], [b, y + out, zBot], [a, y + out, zBot]], i & 1 ? c1 : c0);
+  }
+  ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1; ctx.beginPath();
+  const p = worldToScreen(u0, y + out, zBot), q = worldToScreen(u0 + n * sw, y + out, zBot), r = worldToScreen(u0 + n * sw, y, zTop), s = worldToScreen(u0, y, zTop);
+  ctx.moveTo(s[0], s[1]); ctx.lineTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(r[0], r[1]); ctx.stroke();
+}
+function drawLantern(h) {                                // lámpás az ajtó mellett (oldala a seedből), konzolon
+  const d = DOOR_W / 2, u = h.x + ((h.seed >>> 3) & 1 ? -1 : 1) * (d + 9), zc = Math.min(DOOR_H, h.height - 4) - 12;
+  if (zc < 8) return;
+  const [bx, by] = wallPt(h, 'py', u, zc + 6), [lx, ly] = wallPt(h, 'py', u, zc);
+  ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx, by - 3); ctx.lineTo(bx, by); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,214,120,0.28)'; ctx.beginPath(); ctx.arc(lx, ly, 8, 0, Math.PI * 2); ctx.fill();          // fénykör
+  ctx.fillStyle = '#3a2f25'; ctx.fillRect(lx - 3, ly - 4, 6, 8);                                                       // lámpatest
+  ctx.fillStyle = '#ffd36a'; ctx.fillRect(lx - 1.5, ly - 2.5, 3, 5);                                                   // láng
+}
+// a ház falain a funkcióhoz illő részletek; a drawHouse hívja a falak és a tető után, az ajtó előtt (az ajtó felül marad)
+function drawWallDetails(h) {
+  if (!WALL_STYLE[h.type]) return;
+  for (const side of visibleWalls()) {
+    const slots = windowSlots(h, side);
+    if (slots.length) drawWindows(h, side, slots);
+  }
+  if (h.type === 'gyar') { const g = gateSlot(h); if (g) drawGate(h, g); }
+  else if (h.type === 'bolt') drawAwning(h);
+  else if (h.type === 'etterem') drawLantern(h);
+}
 function drawHouse(h) {
   const hw = h.w / 2, hh = h.h / 2, z = h.height;
   const poly = (pts, fill, line) => { fillIsoPoly(pts, fill); if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.stroke(); } };
@@ -1492,6 +1630,7 @@ function drawHouse(h) {
   }
   if (h.type === 'lakohaz') drawHomeDetails(h);          // otthonos jegyek: kémény + kertkapu
   drawRoofFeatures(h);                                   // a speciális épületek tető-felépítményei (World.houseFeatures)
+  drawWallDetails(h);                                    // falrészletek: ablakok, kirakat, kapu, napellenző (az ajtó előtt: az ajtó felül marad)
   // NAGY ajtó az elülső (py) falon – mindig látszik, a fal síkjában fekvő
   {
     const q = doorQuad(h, 'py');
@@ -1969,6 +2108,7 @@ if (typeof global !== 'undefined') {
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
+    DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails,
     drawCity,
     get W() { return W; }, get H() { return H; } };
 }
