@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.17.0 – 2026-12-22
+
+- Az országutakon időnként átugrik egy nyúl, őz vagy róka, a mezők mellett átballag egy
+  tehén. Az átkelés előtt figyelmeztető tábla áll (vadveszély / állatok az úton, piros
+  szegélyű háromszög), mindkét irányból.
+- Enyhe ütközés: ha egy járművel nekimész az átkelő állatnak, a jármű lelassul, a kamera
+  röviden megrándul, az állat megijed és elszalad (nem sérül). Gyalogosan nincs ütközés.
+- A városokban közlekedési lámpák állnak az egyes kereszteződésekben (zöld – sárga – piros
+  ciklus); egyelőre csak látvány, nem akadály és nem hat a forgalomra.
+- Mentett adatokat és a szervert nem érinti (nincs hálózati változás, a világverzió marad,
+  a letett tárgyak és járművek érvényesek maradnak); szerver-kiadás nem kell.
+
 ## 0.16.0 – 2026-12-22
 
 - Új, régió-alapú világ: nevesített városok (településtábla a bejáratnál, 30-as sebességkorlát

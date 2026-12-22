@@ -12,7 +12,7 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `hash32`/`rand01`, állandók (`World.C`) |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
@@ -73,6 +73,14 @@ követi.
   tárgy a kézben), kijárat (E). A `hold`/`bed` a hálózaton is megy (a szerver
   `cleanState`-je átengedi), így a többiek is látják.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
+- Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei
+  – `World.crossingsIn` / `crossingAnimal(c, t)` (országúti átkelők, nyúl/őz/róka/tehén),
+  `World.lightsIn` / `lightState(l, t)` (városi lámpák, 24 s ciklus), és a `signsIn` új
+  fajtái: `'vad'`, `'tehen'` (figyelmeztető táblák). A `game.js`: `crossingAnimalsIn`,
+  `checkAnimalHits` (enyhe ütközés: jármű ×0,4 sebesség + `camShake`), `drawWarnSign`,
+  `drawLight`; a rajzlistában `'allat'` és `'lampa'` típus. Az időt a `worldClock()` adja
+  (`Date.now()/1000`), a tesztben a `setWorldClock` írja felül. A lámpa **nem akadály**
+  (nem kerül a `collectObstacles`-ba); egyelőre csak látvány.
 
 ## Tesztek
 

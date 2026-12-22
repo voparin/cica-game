@@ -22,3 +22,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0015](0015-iskolai-szo-es-matek.md) | Iskolai szó és matek – futásidejű, váltakozó tartalom | Elfogadva | 2026-11-18 |
 | [0016](0016-erintos-bemenet-es-utkereses.md) | Érintős bemenet és útkeresés (telefonon játszható) | Elfogadva | 2026-12-18 |
 | [0017](0017-regio-alapu-vilag.md) | Régió-alapú világ: városok, kanyargós utak, táj, táblák (az ADR-0003 rács-modelljét váltja) | Elfogadva | 2026-12-22 |
+| [0018](0018-atkelo-allatok-es-lampak.md) | Átkelő állatok, vadveszély-táblák és közlekedési lámpák (determinisztikus, a `world.js`-ből) | Elfogadva | 2026-12-22 |
