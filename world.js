@@ -2,7 +2,8 @@
 // Világgenerátor (régió-alapú, determinisztikus) – tiszta függvények, nincs rajzolás és nincs hálózat.
 // Böngészőben globális `World`, Node-ban `module.exports` (a tesztek és a szerver is ezt használja).
 // Jelenleg: hash-függvények, hangolható állandók, a régiók (típus, csomópont, gyorsítótár), az országutak, a városok (utcák,
-// sorházak, takarás-szabály: coversDoor), a ház-paletták, a táj (tó, hegy, erdő, mező), a fák és az akadály-körök.
+// sorházak, takarás-szabály: coversDoor), a ház-paletták, a táj (tó, hegy, erdő, mező), a fák és az akadály-körök,
+// a városnevek, a táblák (település, sebesség, vége), a parkoló járművek helyei és a kezdőpont.
 (function () {
   // pozíció-alapú egész hash → 0..2^32-1, determinisztikus (ugyanaz a bemenet → ugyanaz a kimenet)
   function hash32(ix, iy) {
@@ -53,6 +54,16 @@
 
   // régió-gyorsítótár (LRU): a Map beszúrási sorrendje adja a „legrégebben használtat”
   const regionCache = new Map();
+  // városnevek: 16 előtag × 12 utótag; az előtag-index = (5·rx + 3·ry) mod 16 – a Chebyshev-szomszédoknál sosem egyezik
+  // (5dx+3dy ∈ [−8,8]∖{0}, így sosem ≡ 0 mod 16), az utótagot a hash adja
+  const TOWN_PREFIXES = ['Alma', 'Cica', 'Hegy', 'Tó', 'Mező', 'Erdő', 'Kis', 'Nagy', 'Rét', 'Szél', 'Nap', 'Hold', 'Fenyő', 'Szilva', 'Tölgy', 'Bodza'];
+  const TOWN_SUFFIXES = ['falva', 'város', 'hely', 'kert', 'völgy', 'telek', 'mező', 'liget', 'domb', 'part', 'vár', 'major'];
+  function townName(rx, ry) {
+    const pi = (((5 * rx + 3 * ry) % 16) + 16) % 16, pre = TOWN_PREFIXES[pi];
+    let si = Math.floor(rand01(rx, ry, 6) * TOWN_SUFFIXES.length);
+    if (pre.toLowerCase() === TOWN_SUFFIXES[si]) si = (si + 1) % TOWN_SUFFIXES.length;   // ne legyen „Mezőmező”
+    return pre + TOWN_SUFFIXES[si];
+  }
   function regionAt(rx, ry) {
     const key = rx + ',' + ry;
     let reg = regionCache.get(key);
@@ -62,8 +73,8 @@
     const even = (((rx + ry) % 2) + 2) % 2 === 0;   // negatívra is helyes paritás
     const isTown = rand01(rx, ry, 3) < (even ? C.TOWN_PAIR_PROB : C.TOWN_ODD_PROB);
     const type = isTown ? 'varos' : TAJ_TIPUSOK[Math.floor(rand01(rx, ry, 4) * TAJ_TIPUSOK.length)];
-    const town = isTown ? { r: Math.round(C.TOWN_R_MIN + rand01(rx, ry, 5) * (C.TOWN_R_MAX - C.TOWN_R_MIN)), name: '' } : null;
-    reg = { rx, ry, type, node: { x: (rx + u) * C.REGION, y: (ry + v) * C.REGION }, town };
+    const town = isTown ? { r: Math.round(C.TOWN_R_MIN + rand01(rx, ry, 5) * (C.TOWN_R_MAX - C.TOWN_R_MIN)), name: townName(rx, ry) } : null;   // a név a generálásban dől el: a gyorsítótárból kiesve is ugyanaz
+    reg = { rx, ry, type /* a szándékolt típus; a tényleges: World.terrainAt(rx,ry).type */, node: { x: (rx + u) * C.REGION, y: (ry + v) * C.REGION }, town };
     regionCache.set(key, reg);
     if (regionCache.size > C.REGION_CACHE) regionCache.delete(regionCache.keys().next().value);   // a legrégebbi kiesik
     return reg;
@@ -645,9 +656,140 @@
     return out;
   }
 
+  // --- járműhelyek: országút-élenként 0–2 parkoló jármű az útpadkán, az út érintője irányába ---
+  // Az `i`-edik jármű helye az út egy szakaszának közepe (hash-ből), az út szélességének ~55%-ára a középvonaltól oldalra.
+  // Érvényes, ha az saját útja a legközelebbi, és nem esik házba, tóba/hegybe vagy fa mellé; ha nem, a hely kimarad (az id marad).
+  const VEH_OFF = 0.55, VEH_PAD = 40, VEH_APART = 120;
+  function buildVehicles(road) {
+    const [kind, rx, ry] = road.id.split('_'), kx = Number(rx), ky = Number(ry), out = [];
+    const salt = kind === 'e' ? 51 : 61, nSeg = road.pts.length - 1;
+    const want = Math.floor(rand01(kx, ky, salt) * 3);                 // 0, 1 vagy 2
+    for (let i = 0; i < want; i++) {
+      for (let k = 0; k < 8; k++) {
+        const j = 1 + Math.floor(rand01(kx * 131 + i * 17 + k, ky, salt + 1) * nSeg);
+        const p = road.pts[j - 1], q = road.pts[j], len = Math.hypot(q.x - p.x, q.y - p.y);
+        if (!len) continue;
+        const side = rand01(kx * 131 + i * 17 + k, ky, salt + 2) < 0.5 ? 1 : -1, off = side * VEH_OFF * road.w / 2;
+        const x = (p.x + q.x) / 2 - (q.y - p.y) / len * off, y = (p.y + q.y) / 2 + (q.x - p.x) / len * off;
+        if (out.some((o) => Math.hypot(o.x - x, o.y - y) < VEH_APART)) continue;
+        const rd = roadDist(x, y);
+        if (!rd.road || rd.road.id !== road.id || rd.d > road.w / 2) continue;
+        if (housesIn(x, y, 80).some((h) => Math.abs(x - h.x) <= h.w / 2 + VEH_PAD && Math.abs(y - h.y) <= h.h / 2 + VEH_PAD)) continue;
+        if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + VEH_PAD)) continue;
+        if (treesIn(x, y, VEH_PAD + C.TREE_R).length) continue;
+        const k2 = rand01(kx * 131 + i, ky, salt + 3) < 0.5 ? 'auto' : 'lo';
+        out.push({ id: `v_${road.id}_${i}`, x, y, a: Math.atan2(q.y - p.y, q.x - p.x), kind: k2, color: k2 === 'auto' ? '#d42020' : '#8a5a2b' });
+        break;
+      }
+    }
+    return out;
+  }
+  const vehCache = new Map();
+  const vehiclesOf = (road) => {   // gyorsítótárazott (LRU), útazonosítónként
+    if (vehCache.has(road.id)) { const v = vehCache.get(road.id); vehCache.delete(road.id); vehCache.set(road.id, v); return v; }
+    const v = buildVehicles(road);
+    vehCache.set(road.id, v);
+    if (vehCache.size > ROAD_CACHE) vehCache.delete(vehCache.keys().next().value);
+    return v;
+  };
+  function vehicleSlotsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben parkoló járművek (megosztott objektumok – ne módosítsd)
+    const out = [];
+    for (const road of roadsNear(cx, cy, r + 60)) {
+      if (road.kind !== 'ut') continue;
+      for (const v of vehiclesOf(road)) if (Math.hypot(v.x - cx, v.y - cy) <= r) out.push(v);
+    }
+    return out;
+  }
+
+  // --- táblák: minden városbejáratnál (a város korongját metsző út) telepules + seb + vege ---
+  // A metszéspont az út és a város-sugarú kör találkozása (a bevezető vége). A táblák a városon KÍVÜL állnak (a város házai
+  // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
+  const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
+  const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [6, 14, 0, 22, 30], vege: [6, 14, 22, 0, 30, 40] };   // a metszésponttól kifelé, az út mentén
+  function buildSigns(rx, ry) {
+    const reg = regionAt(rx, ry);
+    if (!reg.town) return [];
+    const N = reg.node, R = reg.town.r, out = [];
+    const free = (x, y) => {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa
+      const rd = roadDist(x, y);
+      if (!rd.road || rd.d - rd.road.w / 2 < 8 || rd.d - rd.road.w / 2 > 30) return false;
+      if (housesIn(x, y, 60).some((h) => Math.abs(x - h.x) <= h.w / 2 + 4 && Math.abs(y - h.y) <= h.h / 2 + 4)) return false;
+      if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + 4)) return false;
+      return !treesIn(x, y, C.TREE_R + 6).length;
+    };
+    for (const road of roadsNear(N.x, N.y, R + 100)) {
+      if (road.kind !== 'ut') continue;
+      for (let i = 1; i < road.pts.length; i++) {
+        const p = road.pts[i - 1], q = road.pts[i], dx = q.x - p.x, dy = q.y - p.y, a = dx * dx + dy * dy;
+        const f0 = Math.hypot(p.x - N.x, p.y - N.y) - R, f1 = Math.hypot(q.x - N.x, q.y - N.y) - R;
+        if (!((f0 < 0 && f1 >= 0) || (f0 >= 0 && f1 < 0))) continue;   // nem metszi a kört
+        const ex = p.x - N.x, ey = p.y - N.y, b = 2 * (ex * dx + ey * dy), c = ex * ex + ey * ey - R * R, disc = Math.sqrt(Math.max(0, b * b - 4 * a * c));
+        const ts = [(-b - disc) / (2 * a), (-b + disc) / (2 * a)].filter((t) => t >= -1e-9 && t <= 1 + 1e-9);
+        const t = ts.length ? ts[0] : Math.max(0, Math.min(1, f0 / (f0 - f1)));
+        // a kifelé vezető útpont-lánc a metszésponttól (a városból kifelé nő a távolság)
+        const outward = f0 < 0, chain = [{ x: p.x + dx * t, y: p.y + dy * t }];
+        if (outward) for (let j = i; j < road.pts.length; j++) chain.push(road.pts[j]); else for (let j = i - 1; j >= 0; j--) chain.push(road.pts[j]);
+        const walk = (s) => {   // az út mentén s hosszra a metszésponttól: pont + kifelé mutató egység-érintő
+          let rem = s;
+          for (let j = 1; j < chain.length; j++) {
+            const l = Math.hypot(chain[j].x - chain[j - 1].x, chain[j].y - chain[j - 1].y);
+            if (l >= rem || j === chain.length - 1) {
+              const u = l ? rem / l : 0, ux = l ? (chain[j].x - chain[j - 1].x) / l : 1, uy = l ? (chain[j].y - chain[j - 1].y) / l : 0;
+              return { x: chain[j - 1].x + (chain[j].x - chain[j - 1].x) * u, y: chain[j - 1].y + (chain[j].y - chain[j - 1].y) * u, ux, uy };
+            }
+            rem -= l;
+          }
+          return null;
+        };
+        const place = (kind, text, side) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
+          for (const along of SIGN_ALONG[kind]) {
+            const w = walk(along);
+            for (const gap of SIGN_GAPS) {
+              const x = w.x + w.uy * side * (road.w / 2 + gap), y = w.y - w.ux * side * (road.w / 2 + gap);
+              if (free(x, y)) return { id: `t_${road.id}_${rx}_${ry}_${kind}`, kind, x, y, text, a: Math.atan2(w.uy, w.ux) };
+            }
+          }
+          return null;
+        };
+        let side = 1, tp = place('telepules', reg.town.name, 1);
+        if (!tp) { side = -1; tp = place('telepules', reg.town.name, -1); }   // a jobb oldal nem jó: a bal oldalra
+        if (tp) out.push(tp);
+        const sb = place('seb', '30', side), vg = place('vege', 'Vége', -side) || place('vege', 'Vége', side);   // a másik oldal nem jó: ugyanarra
+        if (sb) out.push(sb);
+        if (vg) out.push(vg);
+      }
+    }
+    return out;
+  }
+  const signsOf = lru(160, buildSigns);
+  function signsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben álló táblák [{id,kind,x,y,text,a}] (megosztott objektumok)
+    const out = [], R = C.REGION;
+    const x0 = Math.floor((cx - r) / R) - 1, x1 = Math.floor((cx + r) / R) + 1, y0 = Math.floor((cy - r) / R) - 1, y1 = Math.floor((cy + r) / R) + 1;
+    for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) for (const s of signsOf(rx, ry)) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);
+    return out;
+  }
+
+  // --- kezdőpont: a (0,0) város főutcáján, a csomóponttól keletre/nyugatra, szabad helyen ---
+  let spawnCache = null;
+  function spawnPoint() {
+    if (spawnCache) return { x: spawnCache.x, y: spawnCache.y };
+    const N = regionAt(0, 0).node;
+    const free = (x, y) => onRoad(x, y)
+      && !housesIn(x, y, 80).some((h) => Math.abs(x - h.x) <= h.w / 2 + 30 && Math.abs(y - h.y) <= h.h / 2 + 30)
+      && !circlesIn(x, y, 300).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + 30)
+      && !treesIn(x, y, 40).length && !vehicleSlotsIn(x, y, 80).length;
+    let best = { x: N.x, y: N.y };
+    for (let k = 0; k < 40; k++) {   // 80, −80, 120, −120, …
+      const x = N.x + (k % 2 ? -1 : 1) * (80 + 40 * (k >> 1));
+      if (free(x, N.y)) { best = { x, y: N.y }; break; }
+    }
+    spawnCache = best;
+    return { x: best.x, y: best.y };
+  }
+
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, ISO_X, ISO_Y,
+    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
