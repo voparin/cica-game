@@ -1497,6 +1497,96 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
     G.player.x = SP.x; G.player.y = SP.y;
     return out && G.camShake === 0;
   })());
+  // a test behatolási mélysége (SAT; 0, ha nem metszik egymást)
+  function depth(a, b) {
+    const A = BODY[a.kind] || BODY.auto, B = BODY[b.kind] || BODY.auto, aa = a.a != null ? a.a : a.angle, ba = b.a != null ? b.a : b.angle;
+    const ax = [[Math.cos(aa), Math.sin(aa)], [-Math.sin(aa), Math.cos(aa)]], bx = [[Math.cos(ba), Math.sin(ba)], [-Math.sin(ba), Math.cos(ba)]];
+    const dx = b.x - a.x, dy = b.y - a.y; let m = Infinity;
+    for (const n of [...ax, ...bx]) {
+      const ra = A.hl * Math.abs(ax[0][0] * n[0] + ax[0][1] * n[1]) + A.hw * Math.abs(ax[1][0] * n[0] + ax[1][1] * n[1]);
+      const rb = B.hl * Math.abs(bx[0][0] * n[0] + bx[0][1] * n[1]) + B.hw * Math.abs(bx[1][0] * n[0] + bx[1][1] * n[1]);
+      const o = ra + rb - Math.abs(dx * n[0] + dy * n[1]); if (o <= 0) return 0; m = Math.min(m, o);
+    }
+    return m;
+  }
+  const frame = (dt) => { const v = G.player.riding; if (v) { G.updateVehiclePhysics(v, { fwd: 0, turn: 0 }, dt); G.player.x = v.x; G.player.y = v.y; } tick(dt); G.checkTrafficHits(dt); };
+  const inHouse = (p) => World.housesIn(p.x, p.y, 300).some(h => Math.abs(p.x - h.x) < h.w / 2 && Math.abs(p.y - h.y) < h.h / 2);
+  const street = World.roadsNear(SP.x, SP.y, 800).filter(r => r.kind === 'utca').map(r => {
+    let L = 0; for (let i = 1; i < r.pts.length; i++) L += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].y - r.pts[i - 1].y); return { r, L };
+  }).sort((a, b) => b.L - a.L)[0];
+  for (const lat of [55, 70, 85]) {
+    check(`forgalom: a játékos sávra keresztben álló autóját (sávtól ${lat} px) a forgalmi autó nem tolja el és nem megy át rajta (20 s)`, (() => {
+      if (!hasT || !street) return false;
+      G.resetTraffic(); G.setWorldClock(() => tc); G.checkAnimalHits(1);
+      G.player.inHouse = null; G.player.riding = null;
+      const c = G.traffic.spawn(street.r, street.L / 2 - 400, 1, { speed: 150 }); if (!c) return false;
+      const fx = Math.cos(c.a), fy = Math.sin(c.a), px = c.x + fx * 400 - fy * lat, py = c.y + fy * 400 + fx * lat;
+      const v = { id: 'teszt_kereszt', kind: 'auto', x: px, y: py, a: c.a + Math.PI / 2, angle: c.a + Math.PI / 2, speed: 0, color: '#f4a6c8', model: 'kupe' };
+      G.player.riding = v; G.player.x = px; G.player.y = py;
+      let maxD = 0;
+      for (let i = 0; i < 1200; i++) { frame(1 / 60); const q = G.traffic.cars.find(q => q.id === c.id); if (q) maxD = Math.max(maxD, depth(v, q)); }
+      const moved = Math.hypot(v.x - px, v.y - py), q = G.traffic.cars.find(q => q.id === c.id);
+      console.log(`  (keresztben ${lat}: a játékos autója ${moved.toFixed(1)} px-t mozdult, legnagyobb mélység ${maxD.toFixed(1)}; a forgalmi autó ${q ? 'x ' + Math.round(q.x) + ' ' + q.road : 'eltűnt'}, út ${street.r.id})`);
+      G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+      return moved < 40 && maxD <= 3 && !inHouse(v);
+    })());
+  }
+  check('forgalom: lassú érintkezésnél a forgalmi autó enged (megáll, ő tolódik), a játékos autója legfeljebb néhány px-t mozdul', (() => {
+    if (!hasT || !road) return false;
+    G.resetTraffic(); G.player.inHouse = null; G.player.riding = null; G.checkAnimalHits(1);
+    const c = G.traffic.spawn(road.r, road.L / 2, 1, { speed: 100 }); if (!c) return false;
+    const v = { id: 'teszt_lassu', kind: 'auto', x: c.x + Math.cos(c.a) * 110, y: c.y + Math.sin(c.a) * 110, a: c.a, angle: c.a, speed: 0, color: '#f4a6c8', model: 'kupe' };
+    G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+    const x0 = v.x, y0 = v.y, cx0 = c.x, cy0 = c.y;
+    G.checkTrafficHits(0.016);
+    const moved = Math.hypot(v.x - x0, v.y - y0), pushed = Math.hypot(c.x - cx0, c.y - cy0);
+    G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+    return moved <= 3 && c.stopped === true && pushed > 0 && G.camShake === 0;
+  })());
+  // valódi járműhely egy országúton (a kezdőpont környékén)
+  let slot = null, sroad = null;
+  for (let k = 0; k < 40 && !slot; k++) for (const v of World.vehicleSlotsIn(SP.x + k * 3000, SP.y + 1500, 1500)) {
+    if (v.kind !== 'auto') continue; const rd = World.roadDist(v.x, v.y); if (rd.road && rd.road.kind === 'ut') { slot = v; sroad = rd.road; break; }
+  }
+  // az út menti ívhossz és az irány, amelyben a pont a jobb oldalon van
+  const along = (r, x, y) => {
+    let cum = 0, best = Infinity, bs = 0, side = 1;
+    for (let i = 1; i < r.pts.length; i++) {
+      const p = r.pts[i - 1], q = r.pts[i], vx = q.x - p.x, vy = q.y - p.y, l = Math.hypot(vx, vy);
+      const u = Math.max(0, Math.min(1, ((x - p.x) * vx + (y - p.y) * vy) / (l * l))), d = Math.hypot(x - p.x - vx * u, y - p.y - vy * u);
+      if (d < best) { best = d; bs = cum + l * u; side = ((x - p.x) * -vy + (y - p.y) * vx) > 0 ? 1 : -1; }
+      cum += l;
+    }
+    return { s: bs, side };
+  };
+  check('forgalom: a parkoló (járműhelyen álló) autó akadály – a forgalmi autó kikerüli vagy megáll mögötte, nem fut bele', (() => {
+    if (!hasT || !slot) return false;
+    const slots = World.vehicleSlotsIn(slot.x, slot.y, 1500), { s: bs, side } = along(sroad, slot.x, slot.y);
+    let worst = 0, okStart = false;
+    for (const back of [500, 420, 600, 350, 700]) {
+      G.resetTraffic(); G.player.inHouse = null; G.player.riding = null; G.player.x = slot.x; G.player.y = slot.y + 900;
+      const c = G.traffic.spawn(sroad, side > 0 ? bs - back : bs + back, side, { speed: 0 }); if (!c) return false;
+      if (!slots.every(o => Math.hypot(o.x - c.x, o.y - c.y) > 200)) continue;
+      okStart = true;
+      for (let i = 0; i < 900; i++) { frame(1 / 60); const q = G.traffic.cars.find(q => q.id === c.id); if (q) for (const o of slots) worst = Math.max(worst, depth(q, o)); }
+      break;
+    }
+    console.log(`  (parkoló autó: legnagyobb mélység ${worst.toFixed(1)})`);
+    G.player.x = SP.x; G.player.y = SP.y;
+    return okStart && worst <= 3;
+  })());
+  check('forgalom: a mozgatott (letett) jármű is akadály – keresztben az úton: a forgalmi autó megáll előtte', (() => {
+    if (!hasT || !street) return false;
+    G.resetTraffic(); G.player.inHouse = null; G.player.riding = null;
+    const c = G.traffic.spawn(street.r, street.L / 2 - 400, 1, { speed: 150 }); if (!c) return false;
+    const fx = Math.cos(c.a), fy = Math.sin(c.a), m = { x: c.x + fx * 350 - fy * 20, y: c.y + fy * 350 + fx * 20, angle: c.a + Math.PI / 2, kind: 'auto', color: '#f4a6c8', model: 'bogar' };
+    G.setVehicleMoved('teszt_mozgatott', m);
+    G.player.x = m.x - fy * 600; G.player.y = m.y + fx * 600;   // a játékos (gyalog) oldalt, az úton kívül
+    let worst = 0;
+    for (let i = 0; i < 300; i++) { frame(1 / 60); const q = G.traffic.cars.find(q => q.id === c.id); if (q) worst = Math.max(worst, depth(q, { x: m.x, y: m.y, a: m.angle, kind: 'auto' })); }
+    G.movedVehicles.delete('teszt_mozgatott'); G.player.x = SP.x; G.player.y = SP.y;
+    return worst <= 3;
+  })());
   check('házban nincs forgalom-lépés (az autók helye és száma nem változik)', (() => {
     if (!hasT || !road) return false;
     G.resetTraffic();

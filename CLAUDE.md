@@ -94,8 +94,13 @@ követi.
   (szív, masni/virág, csillogó kerékagy). Az ütközési test (`VEH_BODY.auto`) minden modellnél ugyanaz.
 - Forgalom (ADR-0020): a `traffic.js` szimulációja a játékos körül (`trafficViewR()` sugarú látótér), a
   forgalmi autók tömörek (`checkTrafficHits`: a játékos járműve kitolódik, sebesség ≥ `HIT_SPEED`-nél ×0,4
-  + `camShake`, a forgalmi autó `sim.bump`-pal 1–2 mp-re megáll; gyalogosan kitolás, sebzés nincs), nem
-  akadályok az útkeresőben, nem menthetők és nem mennek a hálózaton. **Új közlekedési szabály a
+  + `camShake`, a forgalmi autó `sim.bump`-pal 1–2 mp-re megáll; lassan/állva a forgalmi autó enged, a
+  játékos legfeljebb `TRAFFIC_NUDGE` px-t tolódik; gyalogosan kitolás, sebzés nincs), nem
+  akadályok az útkeresőben, nem menthetők és nem mennek a hálózaton. Az álló járművek (parkoló +
+  mozgatott, `trafficObstacles` → `view.obstacles`; a játékos járművét a `traffic.js` maga nézi) a
+  forgalomnak akadályok: kikerüli vagy megáll, `BLOCK_FADE` mp után eltűnik. **Új, a világban álló
+  jármű-féleséget a `trafficObstacles`-be is vegyél fel**, és ha a mozgatott járműveket módosítod,
+  növeld a `vehiclesVer`-t (a gyorsítótár miatt). **Új közlekedési szabály a
   `traffic.js`-be kerül, és a `tests/traffic.test.js`-ben teszt is kell hozzá** (a szimuláció a `game.js`-től
   függetlenül, kamu `World`-del tesztelhető).
 - Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei

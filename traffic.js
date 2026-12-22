@@ -4,13 +4,16 @@
 // Böngészőben globális `Traffic`, Node-ban `module.exports` (a world.js mintájára).
 //
 // Modell: minden autó egy út (World.roadsNear polyline-ja: 'ut' országút vagy 'utca' városi utca) mentén halad, ívhossz
-// szerint (s), `dir` = +1 (a pts sorrendjében) vagy −1, a haladási irány jobb oldalán (sáv-eltolás w·LANE_OFFSET_FACTOR;
-// a jobb kéz a (dx,dy) irányhoz (−dy, dx) – a táblák konvenciója). Az út végén egy ott csatlakozó útra fordul (ha van),
-// különben eltűnik. Szabályok (egyszerű előre-nézés, csak a saját sávban, előre): lámpa (megállóvonal, ew/ns a haladási
-// irány szerint), átkelő állat, előtte haladó autó / a játékos járműve (követési távolság), gyalogos játékos az úton.
-// A megállás egy „legfeljebb ennyit mehetek” távolsággal történik: v ≤ √(2·BRAKE·d), és a lépés sosem több d-nél – így
-// sosem fut bele abba, ami előtte áll. Holtpont nincs: kör alakú várakozásnál (A vár B-re, B vár A-ra) a nagyobb
-// sorszámú nem veszi figyelembe a másikat.
+// szerint (s), `dir` = +1 (a pts sorrendjében) vagy −1, a haladási irány jobb oldalán (sáv-eltolás laneOffset(w) =
+// max(w·LANE_OFFSET_FACTOR, LANE_MIN); a jobb kéz a (dx,dy) irányhoz (−dy, dx) – a táblák konvenciója). Az út végén egy ott
+// csatlakozó útra fordul (ha van, és a célszakasz szabad – különben a végén vár), különben eltűnik. Szabályok (egyszerű
+// előre-nézés, csak a saját sávban, előre): lámpa (megállóvonal, ew/ns a haladási irány szerint), átkelő állat, előtte
+// haladó autó / a játékos járműve (követési távolság), gyalogos játékos az úton, álló jármű (view.obstacles: parkoló és
+// mozgatott járművek, + a játékos járműve): ha a középvonalon át (a szemközti sávba) kikerülhető és a szemközti sáv szabad,
+// oldalra húzódva kikerüli, különben mögötte megáll. A megállás egy „legfeljebb ennyit mehetek” távolsággal történik:
+// v ≤ √(2·BRAKE·d), és a lépés sosem több d-nél. Holtpont nincs: kör alakú várakozásnál (A vár B-re, B vár A-ra) a nagyobb
+// sorszámú nem veszi figyelembe a másikat; az álló jármű mögött (vagy a csatlakozásnál) BLOCK_FADE mp-nél tovább álló autó
+// eltűnik (a game.js a képernyőn belül elhalványítja).
 (function () {
   const C = {
     MAX_CARS: 14,               // egyszerre legfeljebb ennyi aktív autó
@@ -18,12 +21,22 @@
     SPAWN_MAX_R_FACTOR: 1.25,
     DESPAWN_R_FACTOR: 1.3,      // ennél messzebb eltűnik
     SPAWN_EVERY: 0.4,           // mp-enként ennyi időnként egy spawn-próba
-    LANE_OFFSET_FACTOR: 0.25,   // a sáv közepe a középvonaltól w·0,25-re, jobbra
+    LANE_OFFSET_FACTOR: 0.25,   // a sáv közepe a középvonaltól max(w·0,25, LANE_MIN)-re, jobbra
+    LANE_MIN: 31,               // legalább ennyi: a két sáv közepe ≥ 62 px – a 60 széles autók a keskeny utcán sem fedik egymást
     TOWN_SPEED: 150,            // px/mp a városban (a „30” tábla szellemében)
     ROAD_SPEED: 300,            // px/mp országúton (a játékos autója 520-at tud: lehet előzni)
     ACCEL: 160,                 // px/mp² gyorsulás
     BRAKE: 400,                 // px/mp² kényelmes fékezés (a √(2·BRAKE·d) profil és a sárga döntése)
     HL: 60,                     // az autó fél hossza (a VEH_BODY.auto 120×60-ával egyező)
+    HW: 30,                     // az autó fél szélessége
+    BODY: { auto: { hl: 60, hw: 30 }, lo: { hl: 80, hw: 20 } },   // a játékos járműve (a game.js VEH_BODY-jával egyező)
+    SWERVE_MARGIN: 8,           // kikerüléskor ennyi oldalrés az álló jármű mellett
+    SWERVE_DET: 3,              // ennyi ráhagyással számít ütközőnek (kanyarban a test kissé eltér az egyenestől)
+    SWERVE_RIGHT: 10,           // a túloldali padkán parkoló miatt legfeljebb ennyit húzódik jobbra
+    SWERVE_OVER: 10,            // a kikerülés legfeljebb a szemközti sáv közepén túl ennyire húzódik (a keskeny úton kicsit le az útról)
+    SWERVE_RATE: 3,             // az oldalirányú eltolás közelítése (1/mp, exponenciális)
+    BLOCK_FADE: 6,              // ennyi mp álló jármű mögött (vagy csatlakozásra várva) állás után eltűnik
+    HEAD_LAT: 62,               // a szemből jövő (kikerülő) autó ennyi oldaltávolságon belül a mi sávunkban van
     STOP_LINE: 70,              // a megállóvonal a kereszteződés közepétől ennyire (az utca fél szélessége 52 + 18)
     FOLLOW_GAP: 40,             // álló helyzetben ennyi rés (lökhárító–lökhárító) az előtte lévő jármű mögött
     PED_GAP: 40,                // a gyalogos játékos előtt ennyivel áll meg az autó eleje
@@ -66,6 +79,18 @@
     return { s: bs, d: best };
   }
 
+  const laneOffset = (w) => Math.max(w * C.LANE_OFFSET_FACTOR, C.LANE_MIN);
+  // két elforgatott téglalap metszi-e egymást (SAT)
+  function obbOverlap(ax, ay, aa, ahl, ahw, bx, by, ba, bhl, bhw) {
+    const ca = Math.cos(aa), sa = Math.sin(aa), cb = Math.cos(ba), sb = Math.sin(ba), dx = bx - ax, dy = by - ay;
+    for (const [nx, ny] of [[ca, sa], [-sa, ca], [cb, sb], [-sb, cb]]) {
+      const ra = ahl * Math.abs(ca * nx + sa * ny) + ahw * Math.abs(-sa * nx + ca * ny);
+      const rb = bhl * Math.abs(cb * nx + sb * ny) + bhw * Math.abs(-sb * nx + cb * ny);
+      if (Math.abs(dx * nx + dy * ny) >= ra + rb) return false;
+    }
+    return true;
+  }
+
   function create(W, opts = {}) {
     const autoSpawn = opts.autoSpawn !== false;
     const geoms = new Map();
@@ -81,7 +106,7 @@
     let near = { t: -Infinity, x: 0, y: 0, r: 0, lights: [], crossings: [] };
 
     function place(c) {   // a sávbeli pozíció és irány az s-ből (+ a lökés elhaló eltolása)
-      const p = at(c._g, c._s), dx = p.tx * c.dir, dy = p.ty * c.dir, off = c._g.road.w * C.LANE_OFFSET_FACTOR;
+      const p = at(c._g, c._s), dx = p.tx * c.dir, dy = p.ty * c.dir, off = laneOffset(c._g.road.w) - c._lat;   // _lat: kikerülés (balra)
       c.x = p.x - dy * off + c._ox; c.y = p.y + dx * off + c._oy; c.a = Math.atan2(dy, dx);
       c._dx = dx; c._dy = dy;
     }
@@ -95,6 +120,7 @@
         color: W.CAR_COLORS[Math.floor(W.rand01(n, C.SEED, 2) * W.CAR_COLORS.length)],
         stopped: false,
         _n: n, _g: g, _s: Math.max(0, Math.min(g.L, s)), _ox: 0, _oy: 0, _until: -Infinity, _leader: null, _dx: 1, _dy: 0,
+        _lat: 0, _latT: 0, _blocked: 0,
       };
       place(c);
       c.speed = speed != null ? speed : vmaxAt(c);
@@ -139,7 +165,7 @@
       const cand = [];
       for (const road of W.roadsNear(view.x, view.y, rMax)) {
         if (road.kind !== 'ut' && road.kind !== 'utca') continue;
-        const g = geomOf(road), off = road.w * C.LANE_OFFSET_FACTOR;
+        const g = geomOf(road), off = laneOffset(road.w);
         for (let i = 0; i < road.pts.length; i++) {
           const p = road.pts[i], d0 = Math.hypot(p.x - view.x, p.y - view.y);
           if (d0 < rMin - off || d0 > rMax + off) continue;
@@ -159,12 +185,16 @@
       if (cars.some((c) => Math.hypot(c.x - k.x, c.y - k.y) < clear)) return;
       const pl = view.player;
       if (pl && !pl.inHouse && Math.hypot(pl.x - k.x, pl.y - k.y) < clear) return;
+      if (view.obstacles && view.obstacles.some((o) => Math.hypot(o.x - k.x, o.y - k.y) < clear + (o.hl || C.HL) - C.HL)) return;   // álló jármű mellé sem
       addCar(k.g, k.s, k.dir);
     }
 
-    // az út végén: egy ott csatlakozó (a végponttól JOIN_EPS-en belül haladó) útra fordul; nincs ilyen → false
-    function joinNext(c, t) {
-      const end = at(c._g, c.dir > 0 ? c._g.L : 0), cands = [];
+    // az út végén: egy ott csatlakozó (a végponttól JOIN_EPS-en belül haladó) útra fordul; nincs ilyen → false; ha a
+    // célszakasz (2·HL + FOLLOW_GAP az érkezési pont körül, egy irányban) foglalt → 'wait' (a végén vár)
+    // – és arra az útra sem fordul, ahol az érkezési helyén (a sávjában) álló jármű van (a kereszteződésnél parkoló)
+    function joinNext(c, t, view) {
+      const end = at(c._g, c.dir > 0 ? c._g.L : 0), cands = [], obs = view && view.obstacles;
+      let blocked = 0;
       for (const road of W.roadsNear(end.x, end.y, 10)) {
         if (road.id === c._g.id || (road.kind !== 'ut' && road.kind !== 'utca')) continue;
         const g = geomOf(road), pr = project(g, end.x, end.y);
@@ -173,16 +203,123 @@
           if ((dir > 0 ? g.L - pr.s : pr.s) < 80) continue;
           const q = at(g, pr.s);
           if (q.tx * dir * c._dx + q.ty * dir * c._dy < -0.2) continue;   // nincs visszafordulás
+          if (obs && obs.length) {
+            const dx = q.tx * dir, dy = q.ty * dir, off = laneOffset(road.w), F = C.FOLLOW_GAP / 2;
+            const x = q.x - dy * off + dx * F, y = q.y + dx * off + dy * F, a = Math.atan2(dy, dx);
+            if (obs.some((o) => Math.abs(o.x - x) < 250 && Math.abs(o.y - y) < 250 && obbOverlap(x, y, a, C.HL + F, C.HW, o.x, o.y, o.a || 0, o.hl || C.HL, o.hw || C.HW))) { blocked++; continue; }
+          }
           cands.push({ g, s: pr.s, dir });
         }
       }
-      if (!cands.length) return false;
-      const k = cands[Math.floor(W.rand01(c._n, Math.floor(t * 8), 9) * cands.length)];
+      if (!cands.length) return blocked ? 'wait' : false;
+      const k = cands[Math.floor(W.rand01(c._n, Math.floor(t * 8), 9) * cands.length)], win = 2 * C.HL + C.FOLLOW_GAP;
+      if (cars.some((o) => o !== c && o._g === k.g && o.dir === k.dir && Math.abs(o._s - k.s) < win)) return 'wait';
       c._g = k.g; c._s = k.s; c.dir = k.dir; c.road = k.g.id;
+      c._lat = 0; c._latT = 0;                             // a kikerülés eltolása útonként értelmes: az új úton a saját sávban kezd
       return true;
     }
 
-    // az autó előtti legközelebbi kötöttség: { other: d (nem-autó akadályok), car: d, leader }
+    // álló járművek a sávban (view.obstacles: { x, y, a, hl, hw, id }, + a játékos járműve): a kikerülés oldal-eltolása
+    // (c._latT; balra, a középvonalon át) és a megállási távolság { d, need }. A sáv-koordináta: 0 = a saját sáv közepe,
+    // + = jobbra; a test oldalirányú kiterjedése az út menti (a vetület ívhossza) helyzetből, ha az akadály az úton van,
+    // különben az autó saját irányából.
+    function obstacleLimit(c, view) {
+      const fx = c._dx, fy = c._dy, rx = -fy, ry = fx, g = c._g, off = laneOffset(g.road.w), R = C.LOOK + 150;
+      const latMax = 2 * off + C.SWERVE_OVER, items = [];
+      const consider = (o, moving) => {
+        const dx = o.x - c.x, dy = o.y - c.y;
+        if (Math.abs(dx) > R || Math.abs(dy) > R) return;
+        const al0 = dx * fx + dy * fy, lat0 = dx * rx + dy * ry;
+        if (al0 < -(C.HL + 160) || al0 > C.LOOK + 100 || Math.abs(lat0) > 250) return;
+        const hl = o.hl || C.HL, hw = o.hw || C.HW;
+        const push = (sRel, ll, head) => {
+          const da = (o.a || 0) - head, cs = Math.abs(Math.cos(da)), sn = Math.abs(Math.sin(da));
+          const hal = hl * cs + hw * sn, hla = hl * sn + hw * cs;
+          if (sRel < -(C.HL + hal + 10) || sRel - hal - C.HL > C.LOOK) return;
+          items.push({ s: sRel, hal, lo: ll - hla, hi: ll + hla, moving });
+        };
+        const pr = project(g, o.x, o.y);
+        const onRoad = pr.d < g.road.w / 2 + 100 && pr.s > 0 && pr.s < g.L;
+        if (onRoad) {                                      // az úton: az út menti koordináták (a távolabbi kanyarban is jó)
+          const q = at(g, pr.s), tx = q.tx * c.dir, ty = q.ty * c.dir;
+          push((pr.s - c._s) * c.dir, (o.x - q.x) * -ty + (o.y - q.y) * tx - off, Math.atan2(ty, tx));
+        }
+        // közelben (vagy ha nincs az úton) az autó saját iránya szerint is: a kanyarban a kettő eltér, mindkettőnek
+        // meg kell felelni (óvatos)
+        if (!onRoad || Math.abs(al0) < 260) push(al0, lat0 - c._lat, c.a);
+      };
+      if (view.obstacles) for (const o of view.obstacles) consider(o, false);
+      const pl = view.player;
+      if (pl && !pl.inHouse && pl.riding) {
+        const b = C.BODY[pl.riding.kind] || C.BODY.auto, r = pl.riding;
+        consider({ x: r.x, y: r.y, a: r.a != null ? r.a : r.angle || 0, hl: b.hl, hw: b.hw }, Math.abs(r.speed || 0) > 5);
+      }
+      if (!items.length) { c._latT = 0; return { d: Infinity, block: false }; }
+      // ütközik-e a test L oldal-eltolásnál (L > 0: balra, L < 0: jobbra) az elemmel, m ráhagyással
+      const hits = (L, it, m) => -L + C.HW > it.lo - m && -L - C.HW < it.hi + m;
+      const gap = (it) => it.s - it.hal - C.HL;   // lökhárító–test távolság (út mentén)
+      let blockS = Infinity, blockD = Infinity;
+      const block = (it) => { if (it.s < blockS) { blockS = it.s; blockD = gap(it) - C.FOLLOW_GAP; } };
+      const sw = [];   // kikerülhetők: { it, need } – need > 0: balra (a szemközti sáv felé), need < 0: kicsit jobbra
+      for (const it of items) {
+        if (!hits(0, it, C.SWERVE_DET) && !hits(c._lat, it, C.SWERVE_DET)) continue;
+        if (it.moving) { block(it); continue; }
+        if ((it.lo + it.hi) / 2 >= -off) {                 // a mi oldalunkon (a sávunkban): balról kerüljük
+          const need = C.HW + C.SWERVE_MARGIN - it.lo;
+          if (need > latMax) block(it); else sw.push({ it, need });
+        } else {                                           // a túloldalon (a szemközti padkán): egy kicsit jobbra húzódunk
+          const need = Math.min(0, -(it.hi + C.SWERVE_DET + 1 + C.HW));
+          if (need < -C.SWERVE_RIGHT) block(it); else sw.push({ it, need });
+        }
+      }
+      const act = sw.filter((q) => q.it.s < blockS);
+      const lefts = act.filter((q) => q.need > 0), rights = act.filter((q) => q.need <= 0);
+      let need = 0;
+      if (lefts.length) for (const q of lefts) need = Math.max(need, q.need);
+      else for (const q of rights) need = Math.min(need, q.need);
+      let nearest = null; for (const q of act) if (!nearest || q.it.s < nearest.it.s) nearest = q;
+      const alongside = act.some((q) => gap(q.it) < 0);
+      let ok = act.length > 0;
+      // a cél-eltolásnál egyik (blokk előtti) elemmel se ütközzön (pl. két oldalt parkolók között)
+      if (ok && items.some((it) => it.s < blockS && hits(need, it, 0))) ok = false;
+      // új (nagyobb) kikerülés a szemközti sávba csak akkor, ha az szabad: ennyi távon belül nem jöhet szembe senki
+      if (ok && need > 0 && need > c._latT + 6) {        // (a már elkezdett kikerülés kis igazítása nem kér újabb ellenőrzést)
+        let far = 0; for (const q of lefts) far = Math.max(far, q.it.s + q.it.hal + C.HL + 10);
+        const FREE = 3 * far + 2 * C.HL + 100;
+        for (const o of cars) {
+          if (o === c) continue;
+          let al;
+          if (o._g === c._g) { if (o.dir === c.dir) continue; al = (o._s - c._s) * c.dir; }
+          else {
+            if (o._dx * fx + o._dy * fy > -C.SAME_HEADING) continue;
+            const dx = o.x - c.x, dy = o.y - c.y;
+            if (Math.abs(dx * rx + dy * ry) > 150) continue;
+            al = dx * fx + dy * fy;
+          }
+          if (al > -2 * C.HL && al < FREE) { ok = false; break; }
+        }
+        if (ok && pl && !pl.inHouse && pl.riding) {
+          const r = pl.riding, dx = r.x - c.x, dy = r.y - c.y, al = dx * fx + dy * fy, ra = r.a != null ? r.a : r.angle || 0;
+          if (Math.cos(ra) * fx + Math.sin(ra) * fy < -C.SAME_HEADING && Math.abs(dx * rx + dy * ry) < 150 && al > -2 * C.HL && al < FREE) ok = false;
+        }
+      }
+      let d = blockD;
+      if (ok) {
+        c._latT = need + (need > 0 ? 0.5 : need < 0 ? -0.5 : 0);
+        for (const q of act) {                             // még húzódik: legfeljebb mellé ér
+          const short = q.need > 0 ? c._lat < q.need - 0.25 : c._lat > q.need + 0.25;
+          if (short && (q.need > 0 ? need > 0 : need <= 0)) d = Math.min(d, gap(q.it) - 2);
+        }
+      } else if (act.length) {
+        // mellette / közvetlenül mögötte már nem húzódhat vissza (oldalt belecsúszna); különben vissza a sávba
+        if (!alongside && (!nearest || gap(nearest.it) > 10)) c._latT = 0;
+        if (nearest) d = Math.min(d, gap(nearest.it) - C.FOLLOW_GAP);
+        if (alongside) d = Math.min(d, 0);
+      } else if (!(c._lat > 1 && blockD + C.FOLLOW_GAP < 10)) c._latT = 0;   // a blokkoló mellett/előtt nem csúszik vissza
+      return { d: Math.max(0, d), block: d < Infinity };
+    }
+
+    // az autó előtti legközelebbi kötöttség: { other: d (nem-autó akadályok), car: d, leader, obs: d (álló jármű), head }
     function limits(c, view, t) {
       const fx = c._dx, fy = c._dy, rx = -fy, ry = fx;
       const rel = (x, y) => ({ al: (x - c.x) * fx + (y - c.y) * fy, lat: (x - c.x) * rx + (y - c.y) * ry });
@@ -194,7 +331,10 @@
         if (p.al <= 0 || p.al > C.LOOK || Math.abs(p.lat) > C.LIGHT_LAT) continue;
         const st = W.lightState(l, t)[axis], d = p.al - C.STOP_LINE - C.HL;
         if (st === 'zold') continue;
-        const stop = st === 'piros' ? d > -5 : (c.speed * c.speed) / (2 * C.BRAKE) <= d + 2;
+        // pirosnál megáll – kivéve, ha (a sárgán már továbbhaladva) épp a vonalnál (±5 px) halad, és kényelmesen már nem tudna
+        // megállni: annak nem kell satuféket húznia (a vonalhoz fékező autó a √(2·BRAKE·d) profilon van, az megáll)
+        const late = (c.speed * c.speed) / (2 * C.BRAKE) > d + 2;
+        const stop = st === 'piros' ? d > -5 && !(d < 5 && late) : !late;
         if (stop) other = Math.min(other, Math.max(0, d));
       }
       // átkelő állat: amíg az eleje nem érte el az átkelőt, megáll előtte
@@ -214,22 +354,31 @@
           if (p.al > 0 && p.al < C.LOOK && Math.abs(p.lat) < C.PED_LAT) other = Math.min(other, Math.max(0, p.al - C.HL - C.PED_GAP));
         }
       }
-      // az előtte haladó autó a saját sávban (ugyanazon az úton, egy irányban: ívhossz szerint; különben geometriailag)
+      // az előtte haladó autó a saját sávban (ugyanazon az úton, egy irányban: ívhossz szerint; különben geometriailag).
+      // Pontosan egy helyen álló két autónál (al ≈ 0, pl. egyszerre fordultak egy útra) a nagyobb sorszámú vár.
+      let head = false;
       for (const o of cars) {
         if (o === c) continue;
         let al;
         if (o._g === c._g && o.dir === c.dir) al = (o._s - c._s) * c.dir;
         else {
-          if (o._dx * fx + o._dy * fy < C.SAME_HEADING) continue;
+          const hd = o._dx * fx + o._dy * fy;
+          if (hd < -C.SAME_HEADING && (c._lat > 5 || o._lat > 5)) {   // szemből, a kikerülés miatt a mi sávunkban
+            const p = rel(o.x, o.y);
+            if (p.al > 0 && p.al < C.LOOK && Math.abs(p.lat) < C.HEAD_LAT) { other = Math.min(other, Math.max(0, p.al - 2 * C.HL - 20)); if (c._lat > 5) head = true; }
+            continue;
+          }
+          if (hd < C.SAME_HEADING) continue;
           const p = rel(o.x, o.y);
           if (Math.abs(p.lat) > C.LANE_LAT) continue;
           al = p.al;
         }
-        if (al <= 0 || al > C.LOOK) continue;
+        if (al < -1e-6 || al > C.LOOK || (al <= 1e-6 && o._n > c._n)) continue;
         const d = Math.max(0, al - 2 * C.HL - C.FOLLOW_GAP);
         if (d < car) { car = d; leader = o; }
       }
-      return { other, car, leader };
+      const ob = obstacleLimit(c, view);
+      return { other, car, leader, obs: ob.d, head };
     }
 
     function step(dt, t, view) {
@@ -247,23 +396,31 @@
         if (k === c._n && maxN === c._n) lim[i].car = Infinity;
       });
       // 3) mozgás
-      const keep = [];
+      const keep = [], latK = 1 - Math.exp(-C.SWERVE_RATE * dt);
       cars.forEach((c, i) => {
         const decay = Math.exp(-4 * dt);
         c._ox *= decay; c._oy *= decay;
+        c._lat += (c._latT - c._lat) * latK;
+        if (Math.abs(c._lat) < 0.01 && c._latT === 0) c._lat = 0;
         if (t < c._until) { c.speed = 0; c.stopped = true; place(c); keep.push(c); return; }
         c.stopped = false;
-        const vmax = vmaxAt(c), d = Math.min(lim[i].other, lim[i].car);
+        const vmax = vmaxAt(c), d = Math.min(lim[i].other, lim[i].car, lim[i].obs);
         let v = c.speed > vmax ? Math.max(vmax, c.speed - C.BRAKE * dt) : Math.min(vmax, c.speed + C.ACCEL * dt);
         v = Math.min(v, Math.sqrt(2 * C.BRAKE * Math.max(0, d)));
         const ds = Math.min(v * dt, Math.max(0, d));
         c.speed = v;
         c._s += ds * c.dir;
+        let waiting = false;
         if (c._s > c._g.L || c._s < 0) {
-          const over = c.dir > 0 ? c._s - c._g.L : -c._s;
-          if (!joinNext(c, t)) return;                     // az út vége: eltűnik
-          c._s = Math.max(0, Math.min(c._g.L, c._s + over * c.dir));
+          const over = c.dir > 0 ? c._s - c._g.L : -c._s, j = joinNext(c, t, view);
+          if (!j) return;                                  // az út vége: eltűnik
+          if (j === 'wait') { c._s = Math.max(0, Math.min(c._g.L, c._s)); c.speed = 0; waiting = true; }   // a célszakasz foglalt: vár
+          else c._s = Math.max(0, Math.min(c._g.L, c._s + over * c.dir));
         }
+        // álló jármű mögött / szemből kikerülőként / csatlakozásra várva álló: BLOCK_FADE mp után eltűnik (nincs holtpont)
+        const blockedNow = c.speed < 1 && (waiting || lim[i].head || (lim[i].obs < Infinity && lim[i].obs <= d + 1e-9));
+        c._blocked = blockedNow ? c._blocked + dt : 0;
+        if (c._blocked > C.BLOCK_FADE) return;
         place(c);
         if (Math.hypot(c.x - view.x, c.y - view.y) > view.r * C.DESPAWN_R_FACTOR) return;   // a látótéren túl: eltűnik
         keep.push(c);
@@ -279,7 +436,7 @@
     return { step, bump, spawn, get cars() { return cars; } };
   }
 
-  const Traffic = { C, create };
+  const Traffic = { C, create, laneOffset };
   globalThis.Traffic = Traffic;
   if (typeof module !== 'undefined') module.exports = Traffic;
 })();

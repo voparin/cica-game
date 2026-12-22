@@ -15,11 +15,16 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   többiek is a valódi autótípust látják.
 - Új: az utakon közlekedő forgalom. Az autók a jobb oldalon haladnak (városban lassabban,
   országúton gyorsabban), megállnak a piros és a sárga lámpánál, az átkelő állat előtt, az előttük
-  haladó jármű mögött és a gyalogos előtt. Tömörek: nem lehet rajtuk átmenni, nekimenve a te autód
-  lelassul és a kamera megrándul, a forgalmi autó 1–2 mp-re megáll; beszállni nem lehet beléjük.
+  haladó jármű mögött és a gyalogos előtt. A parkoló, a letett (mozgatott) és a te autód is akadály
+  nekik: ha a szemközti sáv szabad, kikerülik, különben megállnak mögötte, és ha ~6 mp-ig nem
+  tudnak továbbmenni, elhalványulva eltűnnek. Két sáv között elfér a szemből jövő autó a keskeny
+  utcán is, és két autó nem fordul egymásra ugyanarra az útra. Tömörek: nem lehet rajtuk átmenni,
+  nekimenve a te autód lelassul és a kamera megrándul, a forgalmi autó 1–2 mp-re megáll; ha állsz
+  (vagy lassan mész), a forgalmi autó enged, és nem tol el téged. Beszállni nem lehet beléjük.
 - Ismert korlátok: az út végén az autó pillanatok alatt fordul, a lámpa nélküli kereszteződésben
-  a keresztirányú autók nem figyelik egymást, a zsákutcában véget érő autók elhalványulnak, a
-  mentett, megmozgatott autók a régi színüket tartják.
+  a keresztirányú autók nem figyelik egymást (átmehetnek egymáson), a kereszteződésben a kikerülő
+  és a szemből jövő autó még kissé átfedhet, a zsákutcában véget érő és a ~6 mp-ig elakadt autók
+  elhalványulnak, a mentett, megmozgatott autók a régi (piros) színüket tartják.
 - **Szerver-kiadás kell** (`gcloud run deploy cica-game --source . --region europe-west1 --project
   cica-game --allow-unauthenticated --quiet`): az új szerver átengedi a `model` mezőt és kiszolgálja
   a `traffic.js`-t (enélkül a szerverről kiszolgált játék nem indul). Az új kliens régi szerverrel
