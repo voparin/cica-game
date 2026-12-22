@@ -38,6 +38,7 @@ let failed = 0;
 function check(name, cond) { console.log(`${cond ? '✓' : '✗'} ${name}`); if (!cond) failed++; }
 
 // --- a játék betöltése ---
+eval(fs.readFileSync(path.join(__dirname, '..', 'world.js'), 'utf8'));   // a világ-modul (global.World) a game.js előtt töltődik
 const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
 eval(src);
 const G = global.G;
@@ -45,6 +46,7 @@ const G = global.G;
 check('a game.js lefut és közzéteszi a felületét (G)', !!G && !!G.player && !!G.net);
 
 // --- Világ: utcarács ---
+check('a world.js betöltődik (global.World), a G.hash32 ugyanazt adja', !!global.World && G.hash32(3, 7) === World.hash32(3, 7));
 check('a hash determinisztikus és stabil', G.hash32(3, 7) === G.hash32(3, 7) && G.hash32(3, 7) !== G.hash32(7, 3));
 check('ROAD_SPACING rácsán az út felismerhető', G.onRoad(0, 0) === true && G.onRoad(G.ROAD_SPACING, 0) === true);
 check('a háztömb közepén nincs út', G.onRoad(G.ROAD_SPACING / 2, G.ROAD_SPACING / 2) === false);

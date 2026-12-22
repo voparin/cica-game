@@ -11,10 +11,12 @@ követi.
 
 | Fájl | Szerep |
 |---|---|
-| `index.html` | betölti a canvas-t és a `game.js`-t |
+| `index.html` | betölti a canvas-t, a `world.js`-t és a `game.js`-t |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`); jelenleg váz: `hash32`/`rand01` és az állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus város (utcák, színes tetős házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0003–0008) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
+| `tests/world.test.js` | a `world.js` tesztje (Node, függőség nélkül) |
 | `tests/smoke.test.js` | füstteszt kamu böngészőkörnyezetben (Node, függőség nélkül) |
 | `tests/server.test.js` | a szerver tesztje két valódi WebSocket-klienssel (Node 22+) |
 | `.github/workflows/deploy.yml` | CI: teszt, majd publikálás GitHub Pages-re |
@@ -66,7 +68,8 @@ követi.
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check server.js
+node --check game.js && node --check world.js && node --check server.js
+node tests/world.test.js
 node tests/smoke.test.js
 node tests/server.test.js
 ```

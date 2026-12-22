@@ -49,6 +49,8 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   const html = await (await fetch(base + '/')).text(), js = await fetch(base + '/game.js'), nf = await fetch(base + '/nincs');
   check('kiszolgálja a játékot (index.html, game.js)', html.includes('game.js') && js.status === 200 && (await js.text()).includes('netConnect'));
   check('ismeretlen címre 404', nf.status === 404);
+  const wjs = await fetch(base + '/world.js');
+  check('kiszolgálja a world.js-t', wjs.status === 200 && (await wjs.text()).includes('hash32'));
   const mk = () => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`), c = { ws, id: 0, last: null, got: [], items: [] }; ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.t === 'hello') c.id = m.id; if (m.t === 'players') c.last = m.list; if (m.t === 'items') c.items = m.list; if (m.t === 'hit' || m.t === 'frag') c.got.push(m); }; return c; };
   const a = mk(), b = mk();
   await until(() => a.id && b.id);
