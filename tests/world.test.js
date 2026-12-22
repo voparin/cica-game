@@ -635,5 +635,73 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('crossingAnimal: a tehén lassú (CROSS_DUR_TEHEN), a lépésköz kicsi', TEHEN.length > 0 && TEHEN.slice(0, 5).every((c) => { const a = World.crossingAnimal(c, c.phase + 0.1), b = World.crossingAnimal(c, c.phase + 0.6); return Math.hypot(a.x - b.x, a.y - b.y) < 0.5 * 80; }));
 }
 
+// --- közlekedési lámpák (lightsIn, lightState) ---
+{
+  const TOWNS = []; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (World.regionAt(a, b).town) TOWNS.push(World.regionAt(a, b));
+  const W2 = World.C.TOWN_STREET_W / 2;
+  // a kereszteződések a városi utcákból, a lámpáktól függetlenül: minden E–W utca × N–S utca metszéspont
+  const crossingsOfTown = (reg) => {
+    const N = reg.node, r = reg.town.r, out = [];
+    const sts = World.roadsNear(N.x, N.y, r + 100).filter((s) => s.kind === 'utca' && s.id.startsWith(`u_${reg.rx}_${reg.ry}_`));
+    const ew = sts.filter((s) => s.pts[0].y === s.pts[s.pts.length - 1].y), ns = sts.filter((s) => s.pts[0].x === s.pts[s.pts.length - 1].x);
+    for (const e of ew) for (const n of ns) {
+      const x = n.pts[0].x, y = e.pts[0].y, ex = [e.pts[0].x, e.pts[e.pts.length - 1].x].sort((p, q) => p - q), ny = [n.pts[0].y, n.pts[n.pts.length - 1].y].sort((p, q) => p - q);
+      if (x >= ex[0] - 1 && x <= ex[1] + 1 && y >= ny[0] - 1 && y <= ny[1] + 1) out.push({ x, y, ew: e.id });
+    }
+    return out;
+  };
+  const lightsOfTown = (reg) => World.lightsIn(reg.node.x, reg.node.y, reg.town.r + 100).filter((l) => l.id.startsWith('l_u_' + reg.rx + '_' + reg.ry + '_'));
+  const ALL = []; for (const reg of TOWNS) for (const l of lightsOfTown(reg)) ALL.push(l);
+  const L0 = ALL[0];
+  check('lightsIn: van lámpa, alak: id l_u_…, x,y,phase, két pózna (ew + ns)', ALL.length > 20 && ALL.every((l) => /^l_u_-?\d+_-?\d+_\d+_\d+$/.test(l.id) && typeof l.x === 'number' && typeof l.y === 'number' && typeof l.phase === 'number'
+    && l.poles.length === 2 && l.poles.map((p) => p.axis).sort().join() === 'ew,ns'));
+  check('lightsIn: azonosítók egyediek', new Set(ALL.map((l) => l.id)).size === ALL.length);
+  check('lightsIn: minden lámpa egy városi kereszteződés közepén áll (≤ 1 px, mindkét utca középvonalán)', TOWNS.every((reg) => {
+    const X = crossingsOfTown(reg);
+    return lightsOfTown(reg).every((l) => X.some((c) => Math.abs(c.x - l.x) <= 1 && Math.abs(c.y - l.y) <= 1));
+  }));
+  check('lightsIn: a kereszteződések kb. felén van lámpa (0,3–0,7 az egész mintán)', (() => {
+    let n = 0, m = 0; for (const reg of TOWNS) { n += crossingsOfTown(reg).length; m += lightsOfTown(reg).length; }
+    console.log(`  (lámpák ${m} / kereszteződések ${n} = ${(m / n).toFixed(2)})`);
+    return n > 30 && m / n >= 0.3 && m / n <= 0.7;
+  })());
+  check('lightsIn: a pózna nem úttesten, nem házban, a városkorongban; két szemközti sarokban', ALL.every((l) => {
+    const reg = World.townAt(l.x, l.y), hs = World.housesIn(l.x, l.y, 200);
+    if (!reg) return false;
+    const [p, q] = l.poles;
+    const opp = Math.abs(p.x + q.x - 2 * l.x) < 1e-6 && Math.abs(p.y + q.y - 2 * l.y) < 1e-6 && Math.abs(Math.abs(p.x - l.x) - Math.abs(p.y - l.y)) < 1e-6 && Math.abs(p.x - l.x) >= W2 + 4;
+    return opp && l.poles.every((o) => !World.onRoad(o.x, o.y) && Math.hypot(o.x - reg.x, o.y - reg.y) <= reg.r
+      && !hs.some((h) => Math.abs(o.x - h.x) <= h.w / 2 && Math.abs(o.y - h.y) <= h.h / 2));
+  }));
+  check('lightsIn: determinista, újraszámolva (cache-kiesés után) is ugyanaz', (() => {
+    const reg = TOWNS[3], s1 = JSON.stringify(lightsOfTown(reg));
+    for (let i = 0; i < 300; i++) World.lightsIn(1e6 + i * 5000, 1e6, 100);
+    return s1 === JSON.stringify(lightsOfTown(reg)) && s1.length > 2;
+  })());
+  check('lightsIn: a kör szerint szűr; távol nincs; ismételt hívás ugyanazt adja', (() => {
+    const a = World.lightsIn(L0.x, L0.y, 5), b = World.lightsIn(L0.x, L0.y, 5);
+    return a.some((l) => l.id === L0.id) && World.lightsIn(L0.x + 1e7, L0.y, 100).length === 0 && JSON.stringify(a) === JSON.stringify(b);
+  })());
+  const LS = ALL.slice(0, 60);
+  const ts = []; for (let t = -30; t < 60; t += 0.25) ts.push(t);
+  check('lightState: alak és értékek (zold/sarga/piros)', LS.every((l) => ts.every((t) => { const s = World.lightState(l, t); return ['zold', 'sarga', 'piros'].includes(s.ew) && ['zold', 'sarga', 'piros'].includes(s.ns); })));
+  check('lightState: sosem zöld/zöld, sosem zöld/sárga egyszerre', LS.every((l) => ts.every((t) => { const s = World.lightState(l, t); return !(s.ew === 'zold' && s.ns !== 'piros') && !(s.ns === 'zold' && s.ew !== 'piros'); })));
+  check('lightState: 24 s periodikus (negatív időre is)', LS.every((l) => ts.every((t) => JSON.stringify(World.lightState(l, t)) === JSON.stringify(World.lightState(l, t + 24)))));
+  check('lightState: a sárga csak zöld→piros és piros→zöld közti; ew zöld 10 / sárga 2+2 / piros 10 s', LS.slice(0, 20).every((l) => {
+    const dt = 0.05, seq = [], cnt = { zold: 0, sarga: 0, piros: 0 };
+    for (let t = 0; t < 24; t += dt) { const s = World.lightState(l, t).ew; cnt[s]++; if (!seq.length || seq[seq.length - 1] !== s) seq.push(s); }
+    const okSeq = seq.every((s, i) => i === 0 || i === seq.length - 1 || (s === 'sarga' ? seq[i - 1] !== seq[i + 1] && seq[i - 1] !== 'sarga' && seq[i + 1] !== 'sarga' : seq[i - 1] === 'sarga' && seq[i + 1] === 'sarga'));
+    const f = (k) => cnt[k] * dt;
+    return okSeq && seq.length >= 4 && Math.abs(f('zold') - 10) < 0.2 && Math.abs(f('sarga') - 4) < 0.2 && Math.abs(f('piros') - 10) < 0.2;
+  }));
+  check('lightState: az ns az ew-hez képest 12 s-mal eltolt (ew piros ↔ ns zöld)', LS.every((l) => ts.every((t) => { const a = World.lightState(l, t), b = World.lightState(l, t + 12); return a.ew === b.ns && a.ns === b.ew; })));
+  check('lightState: a phase eltolja (állapot(t+phase)), a lámpák fázisa különböző; mindkét irány zöldje előfordul', (() => {
+    const phs = new Set(ALL.map((l) => l.phase)), l = ALL[0], seen = { ew: false, ns: false };
+    for (const t of ts) { const s = World.lightState(l, t); if (s.ew === 'zold') seen.ew = true; if (s.ns === 'zold') seen.ns = true; }
+    return phs.size > 5 && seen.ew && seen.ns && ALL.every((x) => x.phase >= 0 && x.phase < 24)
+      && JSON.stringify(World.lightState(Object.assign({}, l, { phase: 0 }), 3)) === JSON.stringify(World.lightState(Object.assign({}, l, { phase: 5 }), -2));
+  })());
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

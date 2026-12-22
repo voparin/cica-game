@@ -902,6 +902,54 @@
     return out;
   }
 
+  // --- közlekedési lámpák: a városi E–W utcák és N–S kereszt-utcák kereszteződéseiben (kb. a felén) ---
+  // A lámpa `x,y`-ja a kereszteződés közepe; két póznája két szemközti sarokban áll (a járdán, mindkét úttesten kívül):
+  // az `ew` póznája az E–W forgalomnak, az `ns` az N–S-nek szól. Ha egy sarok úttestre/házba esik, a másik sarokpár jön;
+  // ha az sem jó, a sarok távolabbra kerül (széles országút mellett), végül a kereszteződésben nincs lámpa. Az azonosító `l_<E–W utca azonosítója>_<kereszt-utca sorszáma>`.
+  const LIGHT_CYCLE = 24, LIGHT_P = 0.5, LIGHT_POLE_OFF = C.TOWN_STREET_W / 2 + 10;
+  function buildLights(rx, ry) {   // a város lámpái (egyszer számolva, megosztott objektumok)
+    const t = townOf(rx, ry);
+    if (!t) return [];
+    const N = t.reg.node, r = t.reg.town.r, out = [];
+    const cross = t.streets.filter((st) => st.pts[0].x === st.pts[st.pts.length - 1].x);   // az N–S utcák
+    const d = LIGHT_POLE_OFF;
+    const poleOk = (x, y) => Math.hypot(x - N.x, y - N.y) <= r && !onRoad(x, y)
+      && !housesIn(x, y, 80).some((h) => Math.abs(x - h.x) <= h.w / 2 + 4 && Math.abs(y - h.y) <= h.h / 2 + 4);
+    for (const e of t.ew) {
+      cross.forEach((cs, j) => {
+        const x = cs.pts[0].x, y = e.y, y0 = Math.min(cs.pts[0].y, cs.pts[cs.pts.length - 1].y), y1 = Math.max(cs.pts[0].y, cs.pts[cs.pts.length - 1].y);
+        if (Math.abs(x - N.x) > e.half + 1 || y < y0 - 1 || y > y1 + 1) return;   // nem metszik egymást
+        const id = `l_${e.id}_${j}`, sh = strHash(id);
+        if (rand01(sh, j, 96) >= LIGHT_P) return;
+        // sarokpárok: (ÉK, DNy) és (ÉNy, DK); az első az ew-é, a második az ns-é
+        // a főutcán az országút szélesebb lehet a városi utcánál: a sarok távolsága ilyenkor lépésenként nő
+        let poles = null;
+        for (let k = 0; k < 6 && !poles; k++) {
+          const dd = d + 8 * k;
+          for (const [a, b] of [[[1, -1], [-1, 1]], [[-1, -1], [1, 1]]]) {
+            const pa = { x: x + a[0] * dd, y: y + a[1] * dd, axis: 'ew' }, pb = { x: x + b[0] * dd, y: y + b[1] * dd, axis: 'ns' };
+            if (poleOk(pa.x, pa.y) && poleOk(pb.x, pb.y)) { poles = [pa, pb]; break; }
+          }
+        }
+        if (poles) out.push({ id, x, y, phase: rand01(sh, j, 97) * LIGHT_CYCLE, poles });
+      });
+    }
+    return out;
+  }
+  const lightsOf = lru(160, buildLights);
+  function lightsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben álló lámpák (megosztott objektumok – ne módosítsd)
+    const out = [], R = C.REGION;
+    const x0 = Math.floor((cx - r) / R) - 1, x1 = Math.floor((cx + r) / R) + 1, y0 = Math.floor((cy - r) / R) - 1, y1 = Math.floor((cy + r) / R) + 1;
+    for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) for (const l of lightsOf(rx, ry)) if (Math.hypot(l.x - cx, l.y - cy) <= r) out.push(l);
+    return out;
+  }
+  // a lámpa állapota a `t` másodpercben (tiszta függvény): 24 s ciklus, az ew zöld 10 → sárga 2 → piros 10 → sárga 2 s;
+  // az ns 12 s-mal eltolt (az ew pirosa alatt zöld), a `phase` az egész lámpát tolja
+  function lightState(l, t) {
+    const phaseOf = (u) => { const m = (((u % LIGHT_CYCLE) + LIGHT_CYCLE) % LIGHT_CYCLE); return m < 10 ? 'zold' : m < 12 ? 'sarga' : m < 22 ? 'piros' : 'sarga'; };
+    return { ew: phaseOf(t + l.phase), ns: phaseOf(t + l.phase + LIGHT_CYCLE / 2) };
+  }
+
   // --- kezdőpont: a (0,0) város főutcáján, a csomóponttól keletre/nyugatra, szabad helyen ---
   let spawnCache = null;
   function spawnPoint() {
@@ -922,7 +970,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal,
+    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
