@@ -2,6 +2,23 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.21.0 – 2026-12-22
+
+- Új: csónak a tavakban. Minden tóban 1 (nagyobb tóban 2) kis fa evezős csónak ring a part közelében
+  (a víz szélétől 60–110 px-re), pasztell színben. A partról az `E` megnyomásával (≤ 120 px-ről) fel
+  lehet szállni, és a nyilakkal lehet vele menni a tavon: a sebessége az autóénak kb. harmada, lomhán
+  fordul. A csónak mindig a vízben marad: a part felé érve a part mentén csúszik, majd megáll, de nem
+  jön ki a szárazföldre. Menet közben V-alakú hullám van a tat mögött és az evezők húznak; állva
+  lágyan ring. Telefonon a koppintás célja a vízre vágódik.
+- Kiszállás: az `E` a víz széléhez közel (≈ 140 px-en belül) a part legközelebbi szabad pontjára teszi
+  a játékost, a csónak a vízben marad ott, ahol van (mentődik, mint a többi megmozgatott jármű). Ha
+  a parttól messze vagy, a „Menj a partra a kiszálláshoz” üzenet jelenik meg középen felül, és a
+  csónakban maradsz. Ismert: ha tárgy van a kezedben, az `E` előbb azt teszi le.
+- Világ: csónakok adódtak a tavakhoz (`World.boatSlotsIn`, `inWater`, `nearestShore`); a házak, utak,
+  fák és a többi világelem nem változik. A többjátékos módban a többiek is csónakként látják.
+- Szerver- és mentett adat nem változik: a `kind: 'csonak'` a szerver szűrőjén változtatás nélkül átmegy
+  (`WORLD_VERSION` 2); szerver-kiadás nem kell. A régi kliens a csónakot autóként rajzolja.
+
 ## 0.20.0 – 2026-12-22
 
 - Új: keréknyom a mezőn. Ha a saját autód letér az útról (és halad), két sötét keréknyom-csík

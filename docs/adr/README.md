@@ -26,3 +26,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0019](0019-epulet-funkcio.md) | Funkciót mutató épületek: tető-felépítmények és falrészletek (egy forrás: `houseFeatures`) | Elfogadva | 2026-12-22 |
 | [0020](0020-forgalom-es-autotipusok.md) | Szabálykövető forgalom (kliens-oldali szimuláció), lányos autómodellek, legalább 3 speciális ház településenként | Elfogadva | 2026-12-22 |
 | [0021](0021-kerekynom.md) | Keréknyom a mezőn: a játékos autójának letért szakaszai (kliens-oldali, nem mentett) | Elfogadva | 2026-12-22 |
+| [0022](0022-csonak.md) | Csónak a tóban: a víz a tó-körök uniója, a csónak a vízben marad (nincs szerverváltozás) | Elfogadva | 2026-12-22 |

@@ -12,7 +12,7 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t, a `traffic.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn` (az autók `model`-t és pasztell színt kapnak: `CAR_MODELS`/`CAR_COLORS`), `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn` (az autók `model`-t és pasztell színt kapnak: `CAR_MODELS`/`CAR_COLORS`), `boatSlotsIn`/`inWater`/`nearestShore` (csónakok a tavakban, a víz = a tó-körök uniója; ADR-0022), `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot (a `FILES` whitelist **minden** kliens-scriptet felsorol: `index.html`, `world.js`, `traffic.js`, `game.js` – új kliens-script esetén ide, a `Dockerfile` COPY-jába és a `deploy.yml` cp/`?v=` lépéseibe is be kell venni), `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
@@ -37,7 +37,10 @@ követi.
 
 - **Nyilak:** gyalogos mozgás; járműben vezetés (fel/le gyorsít-fékez, bal/jobb forgat).
 - **E:** kontextusfüggő – ajtó közelében ház be/ki (külön belső szoba), jármű
-  közelében be-/felszállás (autó / ló), járműből kiszállás.
+  közelében be-/felszállás (autó / ló), járműből kiszállás. **Csónak (ADR-0022):** a partról
+  (≤ 120 px) felszállás; a csónakból a víz széléhez közel (≈ 140 px-en belül) a part legközelebbi szabad
+  pontjára kiszállás, különben „Menj a partra a kiszálláshoz” üzenet. Ha kézben tárgy van, az `E` előbb
+  azt teszi le (ismert szabály).
 - **Telefon (ADR-0016):** fekvő tájolás, csak érintéssel. Koppintás = cél (`handleTap`,
   `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
   (jobb alul, DOM) az `onUse()`-t hívja. A nyíl mindig felülírja a célt; az egér
@@ -108,6 +111,14 @@ követi.
   pontpár; visszatérés/kiszállás után 6 mp alatt lineárisan halványul és törlődik). Kliens-oldali, nem
   mentett, nem hálózati; a `drawCity`-ben a `drawRoads` után, a rajzlista előtt rajzolódik (a talajon fekszik,
   nem kerül a `buildDrawList`-be). Tesztek: `tests/smoke.test.js`.
+- Csónak (ADR-0022): a `world.js` `boatSlotsIn` (tavanként 1–2 csónak, a tó-unió szélétől 60–110 px-re) /
+  `inWater(x, y, margin)` / `nearestShore(x, y, maxDist)`; a `game.js`-ben `kind 'csonak'` jármű (`VEH.csonak`,
+  a sebesség az autó ~⅓-a; `VEH_BODY.csonak` 68×28; `vehType` → `'boat'` a rajzlistában). A csónak **mindig a
+  vízben marad**: `moveBoat` 6 px-es részlépésekkel, `World.inWater(…, BOAT_WATER = 22)`, a part mentén
+  csúszik/megáll (nincs `collideHouses`/`collideTrees`/`collideTerrain`, a forgalomnak nem akadály);
+  koppintásnál `clampToWater`. Beszállás `BOAT_ENTER` = 120 px, kiszállás `BOAT_EXIT` = 160 px-es szabadpont-
+  keresés; rajz `drawBoatSprite` + `boatBob`. A `kind` a szerveren változtatás nélkül átmegy (nincs
+  szerverváltozás); a régi kliens autónak rajzolja. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei
   – `World.crossingsIn` / `crossingAnimal(c, t)` (országúti átkelők, nyúl/őz/róka/tehén),
   `World.lightsIn` / `lightState(l, t)` (városi lámpák, 24 s ciklus), és a `signsIn` új
