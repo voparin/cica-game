@@ -255,6 +255,60 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
+// --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
+(function () {
+  const OPS = ['fill', 'stroke', 'fillRect', 'strokeRect', 'moveTo', 'lineTo', 'arc', 'ellipse', 'quadraticCurveTo', 'rect', 'fillText'];
+  // a kamu ctx hívásainak számlálása; NaN/∞ koordinátát is figyel
+  function rec(fn) {
+    const res = { draws: 0, bad: 0, fills: new Set() }; let cur = '';
+    for (const m of OPS) ctxStub[m] = (...a) => {
+      if (m === 'fill' || m === 'stroke' || m === 'fillRect' || m === 'strokeRect') res.draws++;
+      for (const v of a) if (typeof v === 'number' && !Number.isFinite(v)) res.bad++;
+    };
+    Object.defineProperty(ctxStub, 'fillStyle', { configurable: true, get: () => cur, set: v => { cur = v; res.fills.add(String(v)); } });
+    try { fn(); } finally { for (const m of OPS) delete ctxStub[m]; delete ctxStub.fillStyle; }
+    return res;
+  }
+  const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
+    wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
+  check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
+  check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
+    if (typeof G.drawRoofFeatures !== 'function') return false;
+    try {
+      const lak = rec(() => G.drawRoofFeatures(mk('lakohaz', 'nyereg', 7)));
+      return lak.draws === 0 && SPECIAL.every(t => { const r = rec(() => G.drawRoofFeatures(mk(t, 'lapos', 12345))); return r.draws > 0 && r.bad === 0; });
+    } catch (e) { console.error(e); return false; }
+  })());
+  check('drawRoofFeatures: minden felépítmény-fajta rajzol (típusonként legalább annyi rajzművelet, ahány felépítmény)', (() => {
+    if (typeof G.drawRoofFeatures !== 'function') return false;
+    return SPECIAL.every(t => rec(() => G.drawRoofFeatures(mk(t, 'lapos', 99))).draws >= World.houseFeatures(t).length);
+  })());
+  check('drawRoofFeatures: házanként korlátos rajzmennyiség (≤ 120 művelet)', SPECIAL.every(t => typeof G.drawRoofFeatures === 'function' && rec(() => G.drawRoofFeatures(mk(t, 'lapos', 4242))).draws <= 120));
+  check('drawRoofFeatures: determinisztikus (azonos seed → azonos rajz, nincs idő/véletlen)', (() => {
+    if (typeof G.drawRoofFeatures !== 'function') return false;
+    return SPECIAL.every(t => { const a = rec(() => G.drawRoofFeatures(mk(t, 'lapos', 31337))), b = rec(() => G.drawRoofFeatures(mk(t, 'lapos', 31337))); return a.draws === b.draws && [...a.fills].join() === [...b.fills].join(); });
+  })());
+  check('drawHouse: minden háztípus + mindhárom lakóház-tetőtípus kirajzolódik hiba és NaN nélkül; a felépítmény többletet ad', (() => {
+    if (typeof G.drawRoofFeatures !== 'function') return false;
+    try {
+      for (const rt of ['nyereg', 'sator', 'lapos']) { const r = rec(() => G.drawHouse(mk('lakohaz', rt, 5))); if (r.bad || !r.draws) return false; }
+      return SPECIAL.every(t => {
+        const full = rec(() => G.drawHouse(mk(t, 'lapos', 777))), part = rec(() => G.drawRoofFeatures(mk(t, 'lapos', 777)));
+        const base = rec(() => G.drawHouse(Object.assign(mk(t, 'lapos', 777), { type: 'ures' })));   // ismeretlen típus: nincs felépítmény, nincs tábla
+        return full.bad === 0 && part.draws > 0 && full.draws > base.draws;
+      });
+    } catch (e) { console.error(e); return false; }
+  })());
+  check('a felépítmények a ház tető-színeiből (shade) készülnek: a színváltoztatás megváltoztatja a rajzot', (() => {
+    if (typeof G.drawRoofFeatures !== 'function') return false;
+    const a = rec(() => G.drawRoofFeatures(mk('iskola', 'lapos', 3)));
+    const h2 = mk('iskola', 'lapos', 3); h2.roof = '#3f5e46'; h2.wall = '#c9b47e';
+    const b = rec(() => G.drawRoofFeatures(h2));
+    return [...a.fills].join() !== [...b.fills].join();
+  })());
+})();
+
 // --- Házrajz (tömör, nem átlátszó) ---
 check('visibleWalls a két kamera felőli falat adja (a +x és +y irányút, hátulról előre)', (() => {
   const walls = G.visibleWalls();     // oldalak nevei, hátulról előre

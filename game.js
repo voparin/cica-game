@@ -1341,6 +1341,124 @@ function drawHomeDetails(h) {
   ctx.lineWidth = 3;
   for (const px of [h.door.x - gate, h.door.x + gate]) { const [bx, by] = worldToScreen(px, fy, 0), [tx, ty] = worldToScreen(px, fy, PICK + 4); ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); ctx.stroke(); }
 }
+// --- tető-felépítmények (ADR-0019): a World.houseFeatures táblából rajzol (egy forrás: a hely és a magasság a táblából) ---
+// A felépítmény a lapos tetőn áll (z = h.height), a teteje legfeljebb z + f.top, a képernyős fél-szélessége legfeljebb f.r
+// (így a world.js takarási sziluettje lefedi). Csak a ház seedjéből és a színeiből dolgozik: nincs véletlen, nincs idő.
+const BRICK = '#a0523d', BRICK_CAP = '#7d3f30', CHIMNEY_HOLE = '#2c211d', GLASS = '#a9d3e6', OUTLINE = '#1b1410';
+const UMBRELLA_COLORS = ['#c7563f', '#e0b43a', '#3f9e5e', '#5b7fa6'];
+// világ-pontokból sokszög (z-vel) kitöltve + körvonallal
+function polyLine(pts, fill, line) { fillIsoPoly(pts, fill); ctx.strokeStyle = line || OUTLINE; ctx.lineWidth = 1; ctx.stroke(); }
+// izometrikus doboz: középpont (cx,cy), z0..z1, fél-méretek hx,hy; látható lapok: py (elöl), px (jobbra), teteje
+function isoBox(cx, cy, z0, z1, hx, hy, cFront, cRight, cTop) {
+  polyLine([[cx - hx, cy + hy, z0], [cx + hx, cy + hy, z0], [cx + hx, cy + hy, z1], [cx - hx, cy + hy, z1]], cFront);
+  polyLine([[cx + hx, cy - hy, z0], [cx + hx, cy + hy, z0], [cx + hx, cy + hy, z1], [cx + hx, cy - hy, z1]], cRight);
+  polyLine([[cx - hx, cy - hy, z1], [cx + hx, cy - hy, z1], [cx + hx, cy + hy, z1], [cx - hx, cy + hy, z1]], cTop);
+}
+// kémény: téglatest + szélesebb fej; a füst a seedből eltolt, halványodó pöffek (nincs animáció)
+function drawChimney(h, f, cx, cy, z, puffs) {
+  const s = f.r * 0.8, capZ = z + f.top - 3;
+  isoBox(cx, cy, z, capZ, s, s, BRICK, shade(BRICK, 0.28), BRICK_CAP);
+  isoBox(cx, cy, capZ, z + f.top, f.r, f.r, shade(BRICK_CAP, -0.1), shade(BRICK_CAP, 0.2), CHIMNEY_HOLE);
+  const [sx, sy] = worldToScreen(cx, cy, z + f.top);
+  for (let k = 0; k < puffs; k++) {
+    const off = ((h.seed >>> (k * 5)) & 7) - 3;
+    ctx.fillStyle = `rgba(225,225,230,${(0.8 - 0.22 * k).toFixed(2)})`;
+    ctx.beginPath(); ctx.arc(sx + off + k * 2, sy - 7 - k * 9, 4 + k * 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+}
+// fűrészfogas tető: az x tengely mentén futó fogak, y mentén sorban; a lejtős (kamera felőli) oldal üvegezett, a gerinc tetőszínű
+function drawSawtooth(h, f, cx, cy, z) {
+  const hw = h.w / 2, hh = h.h / 2, span = hh * 0.6, n = 3, dy = span / n;
+  const hx = Math.min(hw * 0.8, 2 * f.r - span / 2), y0 = cy - span / 2;      // képernyő-fél-szélesség ≈ (hx + span/2) / 2 ≤ r
+  const top = z + f.top, band = shade(h.roof, 0.05), cap = shade(h.roof, 0.3);
+  for (let i = 0; i < n; i++) {                                               // hátulról előre
+    const ya = y0 + i * dy, yb = ya + dy, t = 0.28, ym = ya + dy * t, zm = top - f.top * t;   // a gerinc a hátsó élen (ya, top), a láb elöl (yb, z)
+    polyLine([[cx - hx, ym, zm], [cx + hx, ym, zm], [cx + hx, yb, z], [cx - hx, yb, z]], GLASS);                 // üvegezett lejtő (alsó rész)
+    polyLine([[cx - hx, ya, top], [cx + hx, ya, top], [cx + hx, ym, zm], [cx - hx, ym, zm]], band);              // tömör gerincsáv (felső rész)
+    polyLine([[cx + hx, ya, top], [cx + hx, yb, z], [cx + hx, ya, z]], cap);                                       // oldalsó háromszög (px)
+  }
+}
+// óratorony: fal + kis piramis tető + óralap a kamera felőli falon + zászló
+function drawClockTower(h, f, cx, cy, z) {
+  const s = f.r * 0.8, zb = z + f.top * 0.62, ap = z + f.top - 9, br = f.r;
+  isoBox(cx, cy, z, zb, s, s, h.wall, shade(h.wall, 0.22), shade(h.wall, -0.1));
+  const A = [cx, cy, ap];                                                     // piramis: a két kamera felőli lap
+  polyLine([[cx - br, cy + br, zb], [cx + br, cy + br, zb], A], shade(h.roof, 0.05));
+  polyLine([[cx + br, cy - br, zb], [cx + br, cy + br, zb], A], shade(h.roof, 0.3));
+  const [kx, ky] = worldToScreen(cx, cy + s, z + f.top * 0.34);                 // óralap az elülső falon
+  ctx.fillStyle = '#f4efe0'; ctx.beginPath(); ctx.arc(kx, ky, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(kx, ky - 3); ctx.lineTo(kx, ky); ctx.lineTo(kx + 2, ky + 1); ctx.stroke();            // mutatók
+  const [px, py] = worldToScreen(cx, cy, ap), [fx, fy] = worldToScreen(cx, cy, z + f.top);   // zászlórúd + zászló
+  ctx.strokeStyle = '#3a3a3a'; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(fx, fy); ctx.stroke();
+  ctx.fillStyle = '#d33a3a'; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + 7, fy + 2.5); ctx.lineTo(fx, fy + 5); ctx.closePath(); ctx.fill();
+}
+// antenna: vékony árboc két keresztpánttal és (statikus) piros jelzőfénnyel
+function drawAntenna(h, f, cx, cy, z) {
+  const [bx, by] = worldToScreen(cx, cy, z), [tx, ty] = worldToScreen(cx, cy, z + f.top - 2);
+  ctx.strokeStyle = '#4a4e55'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty);
+  for (const k of [0.55, 0.8]) { const yy = by + (ty - by) * k; ctx.moveTo(bx - 3, yy); ctx.lineTo(bx + 3, yy); }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,70,70,0.35)'; ctx.beginPath(); ctx.arc(tx, ty, f.r, 0, Math.PI * 2); ctx.fill();   // fénykör
+  ctx.fillStyle = '#e03030'; ctx.beginPath(); ctx.arc(tx, ty, 1.8, 0, Math.PI * 2); ctx.fill();                  // jelzőfény
+}
+// tetődoboz (gépészeti szekrény) szellőzővel
+function drawRoofBox(h, f, cx, cy, z) {
+  const s = f.r * 0.85;
+  isoBox(cx, cy, z, z + f.top, s, s, shade(h.wall, 0.1), shade(h.wall, 0.32), shade(h.roof, -0.2));
+  const [vx, vy] = worldToScreen(cx, cy, z + f.top);                            // a tetején kerek szellőző
+  ctx.fillStyle = '#34383d'; ctx.beginPath(); ctx.arc(vx, vy, s * 0.35, 0, Math.PI * 2); ctx.fill();
+}
+// tetőperem (parapet): a hátsó két él belső lapja + pereme
+function drawParapet(h, f, z) {
+  const hw = h.w / 2, hh = h.h / 2, t = 3, zt = z + f.top, inner = shade(h.wall, 0.12), rim = shade(h.wall, -0.2);
+  polyLine([[h.x - hw, h.y - hh + t, z], [h.x + hw, h.y - hh + t, z], [h.x + hw, h.y - hh + t, zt], [h.x - hw, h.y - hh + t, zt]], inner);   // hátsó él (ny), belső lap
+  polyLine([[h.x - hw + t, h.y - hh, z], [h.x - hw + t, h.y + hh, z], [h.x - hw + t, h.y + hh, zt], [h.x - hw + t, h.y - hh, zt]], shade(h.wall, 0.25));   // bal él (nx), belső lap
+  polyLine([[h.x - hw, h.y - hh, zt], [h.x + hw, h.y - hh, zt], [h.x + hw, h.y - hh + t, zt], [h.x - hw, h.y - hh + t, zt]], rim);               // peremsáv (ny)
+  polyLine([[h.x - hw, h.y - hh, zt], [h.x - hw + t, h.y - hh, zt], [h.x - hw + t, h.y + hh, zt], [h.x - hw, h.y + hh, zt]], rim);               // peremsáv (nx)
+}
+// tetőterasz: deszkapadló, korlát, 3 csíkos napernyő (a színek a seedből)
+function drawTerrace(h, f, cx, cy, z) {
+  const hh = h.h / 2, hy = hh * 0.35, hx = Math.min(h.w / 2 * 0.75, 2 * f.r - hy);
+  const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, rz = z + 8;
+  fillIsoPoly([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], '#a47c52');                                  // padló
+  const P = (x, y, zz) => worldToScreen(x, y, zz);
+  const rail = (pts, posts) => {
+    ctx.strokeStyle = '#e8e2d2'; ctx.lineWidth = 1.5; ctx.beginPath();
+    pts.forEach(([x, y], i) => { const [sx, sy] = P(x, y, rz); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    for (const [x, y] of posts) { const [a, b] = P(x, y, z), [c, d] = P(x, y, rz); ctx.moveTo(a, b); ctx.lineTo(c, d); }
+    ctx.stroke();
+  };
+  rail([[x0, y1], [x0, y0], [x1, y0]], [[x0, y1], [x0, y0], [x1, y0]]);                                          // hátsó korlát
+  for (let i = 0; i < 3; i++) {                                                                                   // napernyők, hátulról előre
+    const ux = cx + (i - 1) * hx * 0.6, [sx, sy] = P(ux, cy, z + f.top), [bx, by] = P(ux, cy, z);
+    ctx.strokeStyle = '#6b5a45'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(sx, sy + 6); ctx.stroke();
+    const col = UMBRELLA_COLORS[(h.seed >>> (i * 3)) & 3];
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(sx - 8, sy + 6); ctx.quadraticCurveTo(sx, sy - 6, sx + 8, sy + 6); ctx.closePath(); ctx.fill();   // kupola
+    ctx.fillStyle = '#f4efe0'; ctx.beginPath(); ctx.moveTo(sx, sy - 1.5); ctx.lineTo(sx - 3, sy + 6); ctx.lineTo(sx + 3, sy + 6); ctx.closePath(); ctx.fill();   // csík
+  }
+  rail([[x0, y1], [x1, y1], [x1, y0]], [[x1, y1], [x1, y0]]);                                                    // elülső korlát
+}
+const ROOF_FEATURE_ORDER = {};                           // típusonként a felépítmények hátulról előre (x+y szerint), egyszer számolva
+function roofFeatureOrder(type) {
+  return ROOF_FEATURE_ORDER[type] || (ROOF_FEATURE_ORDER[type] = World.houseFeatures(type).slice().sort((a, b) => (a.fx + a.fy) - (b.fx + b.fy)));
+}
+// a ház tetején álló felépítmények; a drawHouse hívja a tető után, az ajtó / tábla előtt
+function drawRoofFeatures(h) {
+  const feats = roofFeatureOrder(h.type);
+  if (!feats.length) return;
+  const z = h.height;
+  for (const f of feats) {
+    const cx = h.x + f.fx * h.w / 2, cy = h.y + f.fy * h.h / 2;
+    if (f.kind === 'kemeny') drawChimney(h, f, cx, cy, z, h.type === 'gyar' ? 3 : 2);
+    else if (f.kind === 'fureszfog') drawSawtooth(h, f, cx, cy, z);
+    else if (f.kind === 'torony') drawClockTower(h, f, cx, cy, z);
+    else if (f.kind === 'antenna') drawAntenna(h, f, cx, cy, z);
+    else if (f.kind === 'tetodoboz') drawRoofBox(h, f, cx, cy, z);
+    else if (f.kind === 'tetoperem') drawParapet(h, f, z);
+    else if (f.kind === 'terasz') drawTerrace(h, f, cx, cy, z);
+  }
+}
 function drawHouse(h) {
   const hw = h.w / 2, hh = h.h / 2, z = h.height;
   const poly = (pts, fill, line) => { fillIsoPoly(pts, fill); if (line) { ctx.strokeStyle = line; ctx.lineWidth = 1; ctx.stroke(); } };
@@ -1373,6 +1491,7 @@ function drawHouse(h) {
     for (let k = 1; k <= 3; k++) { const yy = h.y + (hh) * k / 4, zz = pk - (pk - z) * k / 4; wline([h.x - hw, yy, zz], [h.x + hw, yy, zz], sh); }
   }
   if (h.type === 'lakohaz') drawHomeDetails(h);          // otthonos jegyek: kémény + kertkapu
+  drawRoofFeatures(h);                                   // a speciális épületek tető-felépítményei (World.houseFeatures)
   // NAGY ajtó az elülső (py) falon – mindig látszik, a fal síkjában fekvő
   {
     const q = doorQuad(h, 'py');
@@ -1849,7 +1968,7 @@ if (typeof global !== 'undefined') {
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
-    drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
+    drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
     drawCity,
     get W() { return W; }, get H() { return H; } };
 }
