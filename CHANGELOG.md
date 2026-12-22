@@ -10,6 +10,7 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   erdők, barázdás mezők; zöld talaj. A HUD kiírja a város nevét.
 - A házak az utcák mentén sorban állnak, és egyik ház sem takarja más ház ajtaját.
 - A játék a (0,0) város főutcáján kezdődik.
+- Nagyon nagy nézetnél (pl. 4K) a világ-lekérdezés sugara korlátos (`MAX_VIEW_R`), így nem lassul be a képkocka; a kerti fák mindkét oldalon előfordulnak.
 - A régi mentések nem érvényesek: a régi világban letett tárgyak és a mentett járműpozíciók
   elvesznek (új mentési kulcsok: `cica.items2`, `cica.vehicles2`; a szerver `{v:2,list}`
   formátumot és `w:2` jelzésű letételt fogad).

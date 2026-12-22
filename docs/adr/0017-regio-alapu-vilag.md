@@ -37,8 +37,10 @@ A tervet lásd: `docs/superpowers/specs/2026-12-22-cica-regio-vilag-design.md`.
 - **Járművek, táblák, kezdőpont:** `vehicleSlotsIn` (parkoló járművek az utak szélén),
   `signsIn` (településtábla, 30-as sebességkorlát, „Vége" tábla), `spawnPoint` (a (0,0)
   város főutcáján).
-- **`world.js` tiszta generátor** (`World`, Node-ban `module.exports`): a kliens és a szerver
-  ugyanazt használja; a `game.js` csak burkolókat, ütközést, útkeresést és rajzot ad hozzá.
+- **`world.js` tiszta generátor** (`World`, Node-ban `module.exports`): a kliens használja (a
+  szerver csak kiszolgálja a fájlt, nem tölti be); a `game.js` csak burkolókat, ütközést, útkeresést
+  és rajzot ad hozzá. A világ-lekérdezések sugarát a `game.js` `MAX_VIEW_R` (7500) korlátozza: a
+  `world.js` LRU-i (pl. 160 régió) nagyobb nézetnél minden képkockán verdesnének.
 - **Világverzió:** a kliens a `drop` üzenetben `w: 2`-t küld, a szerver csak ezt fogadja el
   (`WORLD_VERSION`); a letett tárgyak a szerveren `{v:2, list}` alakban mentődnek, a régi
   (tömb) alakot betöltéskor eldobja. A kliens helyi mentései új kulcsot kaptak

@@ -130,7 +130,7 @@ fölül, a rajzlistában a házak/fák/járművek stb. A rajzoláshoz használt 
 **Táblák:** a rajzlistába kerülő kis elemek (oszlop + tábla). Településtábla a város
 bejáratainál (az út-bevezető és a város sugarának metszéspontjánál, az út szélén), a város
 nevével kiírva; sebességkorlátozó tábla („30", kör alakú, piros szegéllyel) a városban az
-út mellett, a bejáratnál és időnként; „vége" tábla a kijáratnál. **A játékos sebességét nem
+út mellett, a bejáratnál (a városon belüli ismétlést szükségtelennek ítélve elvetettük); „vége" tábla a kijáratnál. **A játékos sebességét nem
 korlátozzuk.** A városnevek: magyar szótagokból összerakott, értelmes, rövidítés nélküli nevek,
 városonként egy (hash-ből, a lista a kódban).
 

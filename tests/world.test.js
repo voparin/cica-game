@@ -468,5 +468,23 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   })());
 }
 
+// --- kerti fák: a három véletlen (401/402/403) nem azonos, a fák nem mind a ház középpontjától balra állnak ---
+check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seednél)', (() => {
+  let left = 0, right = 0, n = 0; const r = World.C.TREE_R;
+  for (let rx = -8; rx <= 8; rx++) for (let ry = -8; ry <= 8; ry++) {
+    const reg = World.regionAt(rx, ry); if (!reg.town) continue;
+    const trees = World.treesIn(reg.node.x, reg.node.y, reg.town.r + 300);
+    for (const h of World.housesIn(reg.node.x, reg.node.y, reg.town.r + 300)) {
+      for (const t of trees) {
+        const dy = h.y - h.h / 2 - r - 8 - t.y;     // a kerti fa sávja: 0..30 a ház háta mögött
+        if (dy < -0.001 || dy > 30.001 || Math.abs(t.x - h.x) > h.w / 2) continue;
+        n++; if (t.x < h.x - 0.5) left++; else if (t.x > h.x + 0.5) right++;
+      }
+    }
+  }
+  console.log(`  (kerti fa: ${n}, balra ${left}, jobbra ${right})`);
+  return n >= 30 && left >= 5 && right >= 5;
+})());
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

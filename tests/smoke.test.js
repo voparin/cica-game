@@ -1051,6 +1051,20 @@ check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoa
   return avg <= 6 && avg <= 3.88 && World.cacheSize() <= World.C.REGION_CACHE;
 })());
 
+check('teljesítmény: nagyon nagy nézetben (3840×2160) is átlag ≤ 10 ms a 30 mozgó képkockán (a lekérdezési sugár korlátos, a LRU nem verdes)', (() => {
+  window.innerWidth = 3840; window.innerHeight = 2160; G.resize();
+  G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+  G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < 30; i++) { G.player.x = SP.x + i * 20; G.player.y = SP.y + i * 5; G.buildDrawList(); G.drawGround(); G.drawRoads(); }
+  const avg = Number(process.hrtime.bigint() - t0) / 1e6 / 30;
+  const capped = G.viewRadius() <= G.MAX_VIEW_R;
+  G.player.x = SP.x; G.player.y = SP.y;
+  window.innerWidth = 1280; window.innerHeight = 720; G.resize();
+  console.log(`  (3840×2160: átlag ${avg.toFixed(2)} ms/képkocka)`);
+  return avg <= 10 && capped;
+})());
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

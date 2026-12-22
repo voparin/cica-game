@@ -17,7 +17,7 @@
   // Hangolható állandók (px-ben, ha nincs másképp jelölve)
   const C = {
     REGION: 1800,                         // egy régió oldala
-    LEAD: 450,                            // a kamera előtti előretöltés (a régiók / utak betöltéséhez)
+    LEAD: 450,                            // az út bevezető szakasza a nem-város régióban (a csomópont és a régióhatár között)
     NODE_U_MIN: 0.3, NODE_U_MAX: 0.7,     // a régió csomópontjának eltolása a régión belül (x és y külön)
     TOWN_PAIR_PROB: 1, TOWN_ODD_PROB: 0.15,   // páros (rx+ry) régió mindig város, páratlan 15%
     TOWN_R_MIN: 380, TOWN_R_MAX: 520,     // a város sugara
@@ -614,9 +614,10 @@
       const own = townHouses(rx, ry), N = reg.node;
       const houses = housesIn(N.x, N.y, reg.town.r + 300);
       own.forEach((h, i) => {
-        if (rand01(h.seed, i, 401) >= C.GARDEN_TREE_PROB) return;
-        const x = h.x + (rand01(h.seed, i, 402) - 0.5) * Math.max(0, h.w - 2 * r);
-        const y = h.y - h.h / 2 - r - 8 - rand01(h.seed, i, 403) * 30;
+        const hs = h.seed >>> 11;   // 21 bit: a rand01 szorzata (· 2654435761) 2^53 alatt marad, így a salt nem vész el
+        if (rand01(hs, i, 401) >= C.GARDEN_TREE_PROB) return;
+        const x = h.x + (rand01(hs, i, 402) - 0.5) * Math.max(0, h.w - 2 * r);
+        const y = h.y - h.h / 2 - r - 8 - rand01(hs, i, 403) * 30;
         if (out.some((t) => Math.hypot(t.x - x, t.y - y) < C.TREE_GAP)) return;
         if (treeFree(x, y, houses, circles)) out.push({ x, y, r, big: big(i, 404) });
       });

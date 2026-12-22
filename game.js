@@ -988,7 +988,10 @@ const WATER_COLOR = '#3f7fb8', DEEP_COLOR = '#336ea3';
 const ROCK_LIGHT = '#958b80', ROCK_DARK = '#6f675e', SNOW_COLOR = '#f1f3f5', SNOW_MIN_H = 190;
 const ISO_RX = Math.SQRT1_2, ISO_RY = Math.sqrt(0.125);   // egy világ-kör izo-képe: ilyen féltengelyű (tengelyirányú) ellipszis
 
-function viewRadius() { return Math.hypot(W, H) / (2 * ISO_Y) + VIEW_PAD; }   // a rajztávolság (világban)
+// A világ-lekérdezések sugara legfeljebb ennyi: a world.js LRU-i (pl. townHouses = 160 régió) ennél nagyobb nézetnél
+// minden képkockán verdesnének (3840×2160-n 188 ms/képkocka). Csak a lekérdezést korlátozza; a vászon ennél többet nem mutat.
+const MAX_VIEW_R = 7500;
+function viewRadius() { return Math.min(MAX_VIEW_R, Math.hypot(W, H) / (2 * ISO_Y) + VIEW_PAD); }   // a rajztávolság (világban)
 // képkockánként egyszer kérdezzük le a tájat / utakat (a rajzlista és a talaj ugyanazt használja)
 const viewMemo = { x: NaN, y: NaN, r: 0, terrain: null, roads: null };
 function viewQuery() {
@@ -1649,7 +1652,7 @@ if (typeof global !== 'undefined') {
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
     roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
-    depthKey, buildDrawList, viewRadius,
+    depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     drawTree, drawAnimal, drawDog, drawCat,
     drawGround, drawRoads, drawLakes, drawSign, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails,
