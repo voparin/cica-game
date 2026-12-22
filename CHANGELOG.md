@@ -2,6 +2,30 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.19.0 – 2026-12-22
+
+- Minden településen legalább 3 speciális ház áll (gyár, iskola, iroda, bolt, étterem; a 3-nál
+  kevesebb házas településen mind speciális), a típusok közt szórva. A világ ezért kissé
+  megváltozik: a városok közepén néhány lakóház speciális házzá alakul (a helye, mérete és ajtaja
+  marad). Mérés (±12 régió, 359 város): a legalább 3 (vagy ha kevesebb a háza, mind) speciális
+  házzal nem rendelkező városok száma 333 → 0.
+- Az autók különböző típusúak, de mind lányosak: kabrió, kerek „bogár", kupé, kisbusz és
+  limuzin, pasztell színekben (rózsaszín, lila, babakék, menta, barack, sárga…), szív-matricával,
+  masnival vagy virággal, csillogó kerékaggyal. A modell a többjátékos módban is átmegy, így a
+  többiek is a valódi autótípust látják.
+- Új: az utakon közlekedő forgalom. Az autók a jobb oldalon haladnak (városban lassabban,
+  országúton gyorsabban), megállnak a piros és a sárga lámpánál, az átkelő állat előtt, az előttük
+  haladó jármű mögött és a gyalogos előtt. Tömörek: nem lehet rajtuk átmenni, nekimenve a te autód
+  lelassul és a kamera megrándul, a forgalmi autó 1–2 mp-re megáll; beszállni nem lehet beléjük.
+- Ismert korlátok: az út végén az autó pillanatok alatt fordul, a lámpa nélküli kereszteződésben
+  a keresztirányú autók nem figyelik egymást, a zsákutcában véget érő autók elhalványulnak, a
+  mentett, megmozgatott autók a régi színüket tartják.
+- **Szerver-kiadás kell** (`gcloud run deploy cica-game --source . --region europe-west1 --project
+  cica-game --allow-unauthenticated --quiet`): az új szerver átengedi a `model` mezőt és kiszolgálja
+  a `traffic.js`-t (enélkül a szerverről kiszolgált játék nem indul). Az új kliens régi szerverrel
+  is működik (a Pages-ről), csak a többiek autói kabrióként látszanak. A mentett adatok és a
+  világverzió (`WORLD_VERSION` 2) nem változik.
+
 ## 0.18.0 – 2026-12-22
 
 - A speciális épületek a funkciójukat mutatják: a gyárnak fűrészfogas teteje, kéményei és

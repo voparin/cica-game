@@ -24,3 +24,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0017](0017-regio-alapu-vilag.md) | Régió-alapú világ: városok, kanyargós utak, táj, táblák (az ADR-0003 rács-modelljét váltja) | Elfogadva | 2026-12-22 |
 | [0018](0018-atkelo-allatok-es-lampak.md) | Átkelő állatok, vadveszély-táblák és közlekedési lámpák (determinisztikus, a `world.js`-ből) | Elfogadva | 2026-12-22 |
 | [0019](0019-epulet-funkcio.md) | Funkciót mutató épületek: tető-felépítmények és falrészletek (egy forrás: `houseFeatures`) | Elfogadva | 2026-12-22 |
+| [0020](0020-forgalom-es-autotipusok.md) | Szabálykövető forgalom (kliens-oldali szimuláció), lányos autómodellek, legalább 3 speciális ház településenként | Elfogadva | 2026-12-22 |

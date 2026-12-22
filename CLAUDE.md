@@ -12,12 +12,11 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t, a `traffic.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn`, `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
-| `traffic.js` | a forgalom-szimuláció (globális `Traffic`, Node-ban `module.exports`): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump`; a `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn` (az autók `model`-t és pasztell színt kapnak: `CAR_MODELS`/`CAR_COLORS`), `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
-| `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
+| `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot (a `FILES` whitelist **minden** kliens-scriptet felsorol: `index.html`, `world.js`, `traffic.js`, `game.js` – új kliens-script esetén ide, a `Dockerfile` COPY-jába és a `deploy.yml` cp/`?v=` lépéseibe is be kell venni), `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
-| `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság), determinisztikus |
+| `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`; ADR-0020): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság, gyalogos), determinisztikus. A `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
 | `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
 | `tests/world.test.js` | a `world.js` világ-szintű invariánsainak tesztje (Node, függőség nélkül) |
 | `tests/smoke.test.js` | füstteszt kamu böngészőkörnyezetben (Node, függőség nélkül) |
@@ -68,6 +67,9 @@ követi.
 - Háztípusok (ADR-0010): `houseType(seed)` (lakóház/gyár/iskola/iroda/bolt/étterem),
   a speciálisok jele `houseSign` szerint az ajtó fölött; a belső `roomFor(type)` –
   a lakóház berendezett (`drawBedroom`, felirat nélkül), a többi a típus nevével.
+  Minden városban legalább `min(3, házszám)` speciális ház van (ADR-0020): a `townHouses0` a nyers,
+  seed szerinti kiosztás, a `townHouses1` a központhoz legközelebbi lakóházakat sorsolja át – ezért a
+  `h.type` nem mindig egyezik a `houseType(h.seed)`-del; a típust mindig a `h.type`-ból olvasd.
   Funkciót mutató külső (ADR-0019): az alapterület marad; a tető-felépítmények (kémény,
   fűrészfog, óratorony, antenna, tetődoboz, tetőperem, terasz) a `World.houseFeatures(type)`
   táblából (`HOUSE_FEATURES`) jönnek, a `drawRoofFeatures` rajzolja; a falrészleteket
@@ -86,6 +88,16 @@ követi.
   tárgy a kézben), kijárat (E). A `hold`/`bed` a hálózaton is megy (a szerver
   `cleanState`-je átengedi), így a többiek is látják.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
+- Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
+  kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró
+  `model` argumentuma a `CAR_DRAW` táblán át választ rajzot (ismeretlen/hiányzó = kabrió), mind lányos
+  (szív, masni/virág, csillogó kerékagy). Az ütközési test (`VEH_BODY.auto`) minden modellnél ugyanaz.
+- Forgalom (ADR-0020): a `traffic.js` szimulációja a játékos körül (`trafficViewR()` sugarú látótér), a
+  forgalmi autók tömörek (`checkTrafficHits`: a játékos járműve kitolódik, sebesség ≥ `HIT_SPEED`-nél ×0,4
+  + `camShake`, a forgalmi autó `sim.bump`-pal 1–2 mp-re megáll; gyalogosan kitolás, sebzés nincs), nem
+  akadályok az útkeresőben, nem menthetők és nem mennek a hálózaton. **Új közlekedési szabály a
+  `traffic.js`-be kerül, és a `tests/traffic.test.js`-ben teszt is kell hozzá** (a szimuláció a `game.js`-től
+  függetlenül, kamu `World`-del tesztelhető).
 - Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei
   – `World.crossingsIn` / `crossingAnimal(c, t)` (országúti átkelők, nyúl/őz/róka/tehén),
   `World.lightsIn` / `lightState(l, t)` (városi lámpák, 24 s ciklus), és a `signsIn` új
@@ -118,7 +130,7 @@ csak sikeres teszt után publikál.
 - A szerver csatlakozáskor `{ t:'hello', id }`-t küld, majd `TICK_MS`-enként
   `{ t:'players', list:[…] }`-t mindenki helyzetével.
 - Fiók nélkül a megjelenített név „Vendég <id>”; belépve a fiók neve.
-- Járműben a `netState` a `car: true` és `kind` (`'auto'`/`'lo'`) mezőt is küldi,
+- Járműben a `netState` a `car: true`, `kind` (`'auto'`/`'lo'`) és `model` (`'kabrio'`/`'bogar'`/`'kupe'`/`'busz'`/`'limuzin'`, ADR-0020) mezőt is küldi,
   így a többiek járműként látnak. Házban lét alatt a bejárati ajtó pozícióját
   küldjük (a házban lévő a többieknek az ajtónál áll) – nincs szerver-módosítás.
 - **Letett tárgyak (ADR-0014):** közös, mentett világállapot a szerveren. Kliens →
