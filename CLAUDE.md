@@ -16,6 +16,8 @@ követi.
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot, `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
+| `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság), determinisztikus |
+| `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
 | `tests/world.test.js` | a `world.js` világ-szintű invariánsainak tesztje (Node, függőség nélkül) |
 | `tests/smoke.test.js` | füstteszt kamu böngészőkörnyezetben (Node, függőség nélkül) |
 | `tests/server.test.js` | a szerver tesztje két valódi WebSocket-klienssel (Node 22+) |
@@ -97,8 +99,9 @@ követi.
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check server.js
 node tests/world.test.js
+node tests/traffic.test.js
 node tests/smoke.test.js
 node tests/server.test.js
 ```

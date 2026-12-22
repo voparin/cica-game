@@ -23,9 +23,11 @@ jobs:
         with:
           node-version: 22
       - name: Szintaxis-ellenőrzés
-        run: node --check game.js && node --check world.js
+        run: node --check game.js && node --check world.js && node --check traffic.js
       - name: Világ-teszt (generátor)
         run: node tests/world.test.js
+      - name: Forgalom-teszt (szimuláció)
+        run: node tests/traffic.test.js
       - name: Füstteszt
         run: node tests/smoke.test.js
       - name: Szerverteszt (többjátékos mód)
