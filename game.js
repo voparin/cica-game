@@ -1283,6 +1283,71 @@ function drawRoads() {
   ctx.stroke(); ctx.setLineDash(NO_DASH);
 }
 
+// ===== Keréknyom a mezőn (ADR-0021) =====
+// A játékos autója (kind 'auto') útról letért, mozgó szakaszai két keréknyom-csíkot hagynak a talajon. Kliens-oldali,
+// nem mentett, nem hálózati; tisztán a játékos mozgásából jön (nincs véletlen, nincs óra). Egy „stroke” egy összefüggő
+// off-road szakasz: pontpárok (bal/jobb kerék, világ-koordináta) + a `fade` (-1 = még tart; ≥0 = a visszatérés óta eltelt mp).
+const TRACK_STEP = 14, TRACK_HALF = 18, TRACK_MAX = 600, TRACK_FADE = 6;   // pontpár / 14 px; kerék ±18 px; ≤ 600 pontpár; 6 mp halványodás
+const TRACK_MIN_SPEED = 20, TRACK_JUMP = TRACK_STEP * 8;                   // e sebesség alatt nincs nyom; ennél nagyobb ugrás új szakasz
+const TRACK_RGB = '58,40,24', TRACK_ALPHA = 0.5, TRACK_W = 4;               // sötét barna, félig átlátszó csík
+const tracks = { strokes: [], cur: null, lx: 0, ly: 0 };                  // cur = a tartó szakasz (a strokes utolsó eleme), l* = az utolsó pontpár helye
+function resetTracks() { tracks.strokes.length = 0; tracks.cur = null; }
+function trackCount() { let n = 0; for (const s of tracks.strokes) n += s.pts.length; return n; }
+function trackAlpha(s) { return s.fade < 0 ? 1 : Math.max(0, 1 - s.fade / TRACK_FADE); }
+function trackEnd() { if (tracks.cur) { tracks.cur.fade = 0; tracks.cur = null; } }       // a szakasz véget ér: indul a halványodás
+function trackAdd(x, y, ang) {
+  const nx = -Math.sin(ang) * TRACK_HALF, ny = Math.cos(ang) * TRACK_HALF;               // a jármű tengelyére merőleges
+  tracks.cur.pts.push({ lx: x + nx, ly: y + ny, rx: x - nx, ry: y - ny });
+  tracks.lx = x; tracks.ly = y;
+  for (let over = trackCount() - TRACK_MAX; over > 0; ) {                                 // korlát: a legrégebbi pontok esnek ki
+    const s = tracks.strokes[0], k = Math.min(over, s.pts.length);
+    s.pts.splice(0, k); over -= k;
+    if (!s.pts.length && s !== tracks.cur) tracks.strokes.shift(); else if (!s.pts.length) break;
+  }
+}
+function updateTracks(dt) {
+  if (!(dt > 0)) dt = 0;
+  for (let i = tracks.strokes.length - 1; i >= 0; i--) {                                  // a már halványodók (ebben a lépésben induló még nem)
+    const s = tracks.strokes[i];
+    if (s.fade >= 0 && (s.fade += dt) >= TRACK_FADE) { tracks.strokes.splice(i, 1); }
+  }
+  const v = player.riding;
+  const off = !!v && v.kind === 'auto' && !player.inHouse && !onRoad(v.x, v.y) && !inTerrainCircle(v.x, v.y);
+  if (!off) { trackEnd(); return; }
+  if (!(Math.abs(v.speed || 0) > TRACK_MIN_SPEED)) return;                                // áll: a szakasz tart, de nem nő
+  const ang = v.angle != null ? v.angle : v.a || 0;
+  if (!tracks.cur) {
+    tracks.cur = { pts: [], fade: -1 }; tracks.strokes.push(tracks.cur);
+    trackAdd(v.x, v.y, ang); return;
+  }
+  const dx = v.x - tracks.lx, dy = v.y - tracks.ly, d = Math.hypot(dx, dy);
+  if (d >= TRACK_JUMP) { trackEnd(); tracks.cur = { pts: [], fade: -1 }; tracks.strokes.push(tracks.cur); trackAdd(v.x, v.y, ang); return; }   // ugrás (teleport)
+  for (let k = 1; k * TRACK_STEP <= d; k++) trackAdd(tracks.lx + dx / d * TRACK_STEP, tracks.ly + dy / d * TRACK_STEP, ang);   // az utolsó pontpártól 14 px-enként
+}
+// a pont tó- vagy hegykörben van-e (ott nincs nyom; a jármű oda amúgy sem jut be – collideTerrain)
+function inTerrainCircle(x, y) { for (const c of World.circlesIn(x, y, 40)) if (Math.hypot(x - c.x, y - c.y) < c.r) return true; return false; }
+// a nyom rajza: az utak után, a rajzlista előtt (a talajon fekszik, minden álló/mozgó alatt); szakaszonként két csík,
+// a nézeten kívüli pontoknál megszakítva; legfeljebb 2 × TRACK_MAX szakasz
+function drawTracks() {
+  if (!tracks.strokes.length) return;
+  camUpdate();
+  ctx.lineWidth = TRACK_W; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of tracks.strokes) {
+    const a = trackAlpha(s) * TRACK_ALPHA; if (!(a > 0.004) || !s.pts.length) continue;
+    ctx.strokeStyle = 'rgba(' + TRACK_RGB + ',' + a.toFixed(3) + ')';
+    for (const side of [0, 1]) {
+      ctx.beginPath(); let pen = false;
+      for (const p of s.pts) {
+        const x = side ? p.rx : p.lx, y = side ? p.ry : p.ly;
+        if (boxOffScreen(x, y, x, y, 30)) { pen = false; continue; }
+        if (pen) ctx.lineTo(scrX(x, y), scrY(x, y)); else { ctx.moveTo(scrX(x, y), scrY(x, y)); pen = true; }
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+
 // hegycsúcs: izo-kúp (alap = a kör izo-ellipszise, csúcs h magasan), a bal oldala világosabb, magasan havas
 function drawMountain(sx, sy, r, h) {
   const a = r * ISO_RX, b = r * ISO_RY, top = sy - h;
@@ -1778,7 +1843,7 @@ function drawHouse(h) {
 }
 
 function drawCity() {
-  drawGround(); drawLakes(); drawRoads();             // talaj → tavak → utak → rajzlista
+  drawGround(); drawLakes(); drawRoads(); drawTracks();   // talaj → tavak → utak → keréknyom → rajzlista
   for (const e of buildDrawList()) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
@@ -2319,6 +2384,7 @@ function frame(now) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
+  updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
   updateTraffic(dt);                                 // a forgalom lépése (házban nem)
   checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
   checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
@@ -2361,6 +2427,7 @@ if (typeof global !== 'undefined') {
     drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
     DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails,
+    updateTracks, drawTracks, resetTracks, trackCount, trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE,
     drawCity,
     get W() { return W; }, get H() { return H; } };
 }

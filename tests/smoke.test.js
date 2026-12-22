@@ -1625,6 +1625,160 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
   G.setWorldClock(() => Date.now() / 1000);
 }
 
+// --- Keréknyom a mezőn (ADR-0021): a játékos autójának útról letért szakaszai ---
+{
+  const hasTr = ['updateTracks', 'drawTracks', 'resetTracks'].every(k => typeof G[k] === 'function') && !!G.tracks;
+  check('a keréknyom-egység létezik (updateTracks / drawTracks / resetTracks / tracks) és az állandók a tervezettek', hasTr && G.TRACK_STEP === 14 && G.TRACK_HALF === 18 && G.TRACK_MAX === 600 && G.TRACK_FADE === 6);
+  if (!hasTr) { check('a keréknyom többi tesztje kihagyva (nincs API)', false); } else {
+    const pairsN = () => G.trackCount();
+    const strokesN = () => G.tracks.strokes.length;
+    const car = (x, y, speed = 300, kind = 'auto') => ({ id: 'nyomteszt', kind, x, y, a: 0, angle: 0, speed });
+    // az autó (x,y)-ra áll, és a nyomkövető egy lépést kap; a játékos a járművön ül
+    const put = (v, x, y, dt = 0.016) => { v.x = x; v.y = y; G.player.x = x; G.player.y = y; G.updateTracks(dt); };
+    const reset = () => { G.resetTracks(); G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; };
+    // egy 500 px hosszú, teljesen szabad (nem út, nem akadály) szakasz +x irányba
+    const CLEAR = (() => {
+      for (let d = 400; d <= 4000; d += 200) for (let i = -d; i <= d; i += 200) for (const j of [-d, d, i, -i]) {
+        const x = SP.x + i, y = SP.y + j; let ok = true;
+        for (let s = 0; s <= 500 && ok; s += 10) if (G.onRoad(x + s, y)) ok = false;
+        if (ok && G.lineClear(x - 60, y, x + 560, y, G.CLEAR_VEH) && !G.blockedAt(x, y, G.CLEAR_VEH)) return { x, y };
+      }
+      return null;
+    })();
+    check('van szabad, út nélküli szakasz a kezdőpont környékén (a keréknyom-tesztek alapja)', !!CLEAR);
+    // a kezdőpont főutcáján egy út-középvonal szakasz
+    const ROAD = World.roadsNear(SP.x, SP.y, 600).filter(r => r.pts.length >= 2).sort((a, b) => b.pts.length - a.pts.length)[0];
+    const drive = (v, x0, y0, dx, dy, len, stepPx = 5) => {            // egyenesen halad len px-t stepPx-es lépésekkel (dt a sebességhez igazítva)
+      const n = Math.round(len / stepPx);
+      for (let i = 0; i <= n; i++) put(v, x0 + dx * i * stepPx, y0 + dy * i * stepPx, stepPx / Math.max(1, Math.abs(v.speed)));
+    };
+    check('úton haladva nincs keréknyom', (() => {
+      if (!ROAD) return false;
+      reset(); const v = car(0, 0); G.player.riding = v;
+      for (let k = 0; k + 1 < ROAD.pts.length; k++) {
+        const a = ROAD.pts[k], b = ROAD.pts[k + 1], L = Math.hypot(b.x - a.x, b.y - a.y), dx = (b.x - a.x) / L, dy = (b.y - a.y) / L;
+        if (!G.onRoad(a.x, a.y)) continue;
+        drive(v, a.x, a.y, dx, dy, L);
+      }
+      const n = pairsN(); reset(); return n === 0;
+    })());
+    check('letérve az útról két kerékpont-sor keletkezik ~14 px-enként, a tengely két oldalán ±18 px-re, a nyom a jármű mögött/alatt', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v;
+      drive(v, CLEAR.x, CLEAR.y, 1, 0, 300);
+      const pts = G.tracks.strokes.flatMap(s => s.pts), n = pts.length;
+      const spacing = pts.every((p, i) => i === 0 || Math.abs(Math.hypot(p.lx - pts[i - 1].lx, p.ly - pts[i - 1].ly) - 14) < 0.5);
+      const sides = pts.every(p => Math.abs(p.ly - (CLEAR.y - 18)) < 1e-6 && Math.abs(p.ry - (CLEAR.y + 18)) < 1e-6 && Math.abs(p.lx - p.rx) < 1e-6) || pts.every(p => Math.abs(p.ly - (CLEAR.y + 18)) < 1e-6 && Math.abs(p.ry - (CLEAR.y - 18)) < 1e-6 && Math.abs(p.lx - p.rx) < 1e-6);
+      const one = strokesN() === 1, alpha1 = G.tracks.strokes.every(s => G.trackAlpha(s) === 1);
+      reset(); return n >= 21 && n <= 23 && spacing && sides && one && alpha1;
+    })());
+    check('álló autó (sebesség 0 / küszöb alatt) nem hagy nyomot, és a nyom nem nő a helyben állástól', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y, 0); G.player.riding = v;
+      for (let i = 0; i < 100; i++) put(v, CLEAR.x + (i % 2) * 0.1, CLEAR.y, 0.016);
+      const a = pairsN(); v.speed = 5; for (let i = 0; i < 100; i++) put(v, CLEAR.x + i * 3, CLEAR.y, 0.016);
+      const b = pairsN(); reset(); return a === 0 && b === 0;
+    })());
+    check('gyalogosan és lovon nincs keréknyom', (() => {
+      if (!CLEAR) return false;
+      reset(); G.player.riding = null; drive({ speed: 300 }, CLEAR.x, CLEAR.y, 1, 0, 300);
+      const foot = pairsN();
+      reset(); const h = car(CLEAR.x, CLEAR.y, 300, 'lo'); G.player.riding = h; drive(h, CLEAR.x, CLEAR.y, 1, 0, 300);
+      const horse = pairsN(); reset(); return foot === 0 && horse === 0;
+    })());
+    check('házban ülve (inHouse) nincs keréknyom', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; G.player.inHouse = { back: { x: SP.x, y: SP.y } };
+      drive(v, CLEAR.x, CLEAR.y, 1, 0, 300); const n = pairsN(); reset(); return n === 0;
+    })());
+    check('tavon és hegyen nincs keréknyom (a körön belül, ahol nincs út)', (() => {
+      reset(); let ok = true, tested = 0;
+      for (const cl of [LAKE, PEAKS]) {
+        const c = cl[0], w = c.r * 0.4;
+        if (G.onRoad(c.x - w, c.y) || G.onRoad(c.x + w, c.y)) continue;
+        tested++;
+        const v = car(c.x - w, c.y); G.player.riding = v; drive(v, c.x - w, c.y, 1, 0, 2 * w);
+        if (pairsN() !== 0) ok = false; reset();
+      }
+      return ok && tested >= 1;
+    })());
+    check('visszatérve az útra az alfa ~6 mp alatt lineárisan 0-ra csökken, utána a pontok törlődnek', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; drive(v, CLEAR.x, CLEAR.y, 1, 0, 300);
+      const n0 = pairsN(), s = G.tracks.strokes[0];
+      put(v, SP.x, SP.y, 0.016);                              // az útra tér (a főutca)
+      const a0 = G.trackAlpha(s), kept = pairsN() === n0;
+      v.speed = 0; for (let i = 0; i < 94; i++) G.updateTracks(1 / 60);   // ~1,57 s
+      const a1 = G.trackAlpha(s);
+      for (let i = 0; i < 120; i++) G.updateTracks(1 / 60);               // ~3,57 s
+      const a2 = G.trackAlpha(s);
+      for (let i = 0; i < 120; i++) G.updateTracks(1 / 60);               // ~5,57 s
+      const a3 = G.trackAlpha(s), still = pairsN() === n0;
+      for (let i = 0; i < 40; i++) G.updateTracks(1 / 60);                // > 6 s
+      const gone = pairsN() === 0 && strokesN() === 0; reset();
+      return a0 === 1 && kept && Math.abs(a1 - (1 - 1.57 / 6)) < 0.03 && Math.abs(a2 - (1 - 3.57 / 6)) < 0.03 && a2 < a1 && a3 > 0 && a3 < 0.1 && still && gone;
+    })());
+    check('kiszállva (riding = null) is halványul a nyom, majd törlődik', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; drive(v, CLEAR.x, CLEAR.y, 1, 0, 200);
+      G.player.riding = null; G.updateTracks(0.016); G.updateTracks(3); const mid = G.tracks.strokes.length === 1 && Math.abs(G.trackAlpha(G.tracks.strokes[0]) - 0.5) < 1e-6;
+      G.updateTracks(3.1); const gone = pairsN() === 0; reset(); return mid && gone;
+    })());
+    check('újra letérve új nyom indul a halványuló régi mellett', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; drive(v, CLEAR.x, CLEAR.y, 1, 0, 200);
+      put(v, SP.x, SP.y, 0.016); v.speed = 300;
+      for (let i = 0; i < 60; i++) G.updateTracks(1 / 60);     // 1 s halványodás
+      drive(v, CLEAR.x, CLEAR.y + 0, 1, 0, 100);
+      const ss = G.tracks.strokes, two = ss.length === 2, old = G.trackAlpha(ss[0]), fresh = ss[1] && G.trackAlpha(ss[1]);
+      reset(); return two && old < 1 && old > 0.7 && fresh === 1;
+    })());
+    check('a nyom korlátos: hosszú menet után legfeljebb TRACK_MAX pont, a legrégebbi esik ki', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; let max = 0;
+      for (let lap = 0; lap < 30; lap++) { drive(v, CLEAR.x, CLEAR.y, 1, 0, 500, 7); max = Math.max(max, pairsN()); drive(v, CLEAR.x + 500, CLEAR.y, -1, 0, 500, 7); max = Math.max(max, pairsN()); }
+      const n = pairsN(); reset(); return max <= 600 && n === 600;
+    })());
+    check('drawTracks: üresen nem rajzol; nyommal nem dob, a ctx-nek csak véges számot ad, és a nézeten kívüli nyomból nem rajzol', (() => {
+      if (!CLEAR) return false;
+      const calls = { n: 0, bad: 0 };
+      const spy = (name) => { ctxStub[name] = (...a) => { calls.n++; if (a.some(q => typeof q === 'number' && !Number.isFinite(q))) calls.bad++; }; };
+      reset(); G.player.x = CLEAR.x + 100; G.player.y = CLEAR.y;
+      spy('moveTo'); spy('lineTo');
+      let ok = true; try { G.drawTracks(); } catch (e) { console.error(e); ok = false; }
+      const empty = calls.n;
+      const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; drive(v, CLEAR.x, CLEAR.y, 1, 0, 400); G.player.x = CLEAR.x + 200; G.player.y = CLEAR.y;
+      calls.n = 0; try { G.drawTracks(); G.drawCity(); } catch (e) { console.error(e); ok = false; }
+      const drawn = calls.n;
+      G.player.x = CLEAR.x + 200000; G.player.y = CLEAR.y; calls.n = 0;
+      G.player.riding = null; try { G.drawTracks(); } catch (e) { console.error(e); ok = false; }
+      const far = calls.n;
+      delete ctxStub.moveTo; delete ctxStub.lineTo; const bad = calls.bad; reset();
+      return ok && empty === 0 && drawn > 20 && far === 0 && bad === 0;
+    })());
+    check('a főciklus (frame) is léptet: a letért, haladó autó nyomot hagy, és a drawCity megrajzolja', (() => {
+      if (!CLEAR) return false;
+      reset(); const v = car(CLEAR.x, CLEAR.y, 400); v.id = 'nyomfr'; G.player.riding = v; G.player.x = CLEAR.x; G.player.y = CLEAR.y; G.keys.ArrowUp = true;
+      let t = 1e6; let ok = true; try { for (let i = 0; i < 40; i++) { t += 16; rafCb && rafCb(t); } } catch (e) { console.error(e); ok = false; }
+      G.keys.ArrowUp = false; const n = pairsN(); reset(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok && n > 10;
+    })());
+    check('teljesítmény: a tele (600 pontpár) nyom rajza 3840×2160-ban átlag ≤ 4 ms', (() => {
+      if (!CLEAR) return false;
+      window.innerWidth = 3840; window.innerHeight = 2160; G.resize();
+      reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v;
+      for (let lap = 0; lap < 30; lap++) { drive(v, CLEAR.x, CLEAR.y, 1, 0, 500, 7); drive(v, CLEAR.x + 500, CLEAR.y, -1, 0, 500, 7); }
+      G.player.x = CLEAR.x + 250; G.player.y = CLEAR.y; G.drawTracks();
+      const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) G.drawTracks();
+      const avg = Number(process.hrtime.bigint() - t0) / 1e6 / 50, n = pairsN();
+      window.innerWidth = 1280; window.innerHeight = 720; G.resize(); reset();
+      console.log(`  (keréknyom rajz 3840×2160: ${n} pontpár, átlag ${avg.toFixed(3)} ms)`);
+      return n === 600 && avg <= 4;
+    })());
+    reset();
+  }
+}
+
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
   G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés

@@ -25,3 +25,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0018](0018-atkelo-allatok-es-lampak.md) | Átkelő állatok, vadveszély-táblák és közlekedési lámpák (determinisztikus, a `world.js`-ből) | Elfogadva | 2026-12-22 |
 | [0019](0019-epulet-funkcio.md) | Funkciót mutató épületek: tető-felépítmények és falrészletek (egy forrás: `houseFeatures`) | Elfogadva | 2026-12-22 |
 | [0020](0020-forgalom-es-autotipusok.md) | Szabálykövető forgalom (kliens-oldali szimuláció), lányos autómodellek, legalább 3 speciális ház településenként | Elfogadva | 2026-12-22 |
+| [0021](0021-kerekynom.md) | Keréknyom a mezőn: a játékos autójának letért szakaszai (kliens-oldali, nem mentett) | Elfogadva | 2026-12-22 |

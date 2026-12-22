@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.20.0 – 2026-12-22
+
+- Új: keréknyom a mezőn. Ha a saját autód letér az útról (és halad), két sötét keréknyom-csík
+  marad mögötted a talajon, ~14 px-enként egy pontpár, a jármű tengelyétől ±18 px-re; a nyom addig
+  látszik, amíg le vagy térve. Amikor visszatérsz az útra (vagy kiszállsz), a nyom ~6 mp alatt
+  lassan elhalványul, majd eltűnik; ha közben újra letérsz, új nyom indul a halványuló régi mellett.
+  Nincs nyom úton, állva, gyalogosan, lovon, tavon és hegyen, és más játékosok vagy a forgalmi
+  autók sem hagynak. A nyom legfeljebb 600 pontpár (a legrégebbi kiesik).
+- Csak kliens: nincs szerver-, protokoll- vagy mentésváltozás (a nyom nem mentődik, nem megy a
+  hálózaton), a világverzió (`WORLD_VERSION` 2) és a mentett adatok nem változnak; szerver-kiadás
+  nem kell.
+
 ## 0.19.0 – 2026-12-22
 
 - Minden településen legalább 3 speciális ház áll (gyár, iskola, iroda, bolt, étterem; a 3-nál

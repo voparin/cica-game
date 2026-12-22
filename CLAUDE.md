@@ -103,6 +103,11 @@ követi.
   növeld a `vehiclesVer`-t (a gyorsítótár miatt). **Új közlekedési szabály a
   `traffic.js`-be kerül, és a `tests/traffic.test.js`-ben teszt is kell hozzá** (a szimuláció a `game.js`-től
   függetlenül, kamu `World`-del tesztelhető).
+- Keréknyom (ADR-0021): a `game.js` `tracks`/`updateTracks(dt)`/`drawTracks()` egysége a játékos autójának
+  (`kind 'auto'`) letért, mozgó szakaszaiból két csíkot rajzol a talajra (pontpár / 14 px, ±18 px, ≤ 600
+  pontpár; visszatérés/kiszállás után 6 mp alatt lineárisan halványul és törlődik). Kliens-oldali, nem
+  mentett, nem hálózati; a `drawCity`-ben a `drawRoads` után, a rajzlista előtt rajzolódik (a talajon fekszik,
+  nem kerül a `buildDrawList`-be). Tesztek: `tests/smoke.test.js`.
 - Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei
   – `World.crossingsIn` / `crossingAnimal(c, t)` (országúti átkelők, nyúl/őz/róka/tehén),
   `World.lightsIn` / `lightState(l, t)` (városi lámpák, 24 s ciklus), és a `signsIn` új
