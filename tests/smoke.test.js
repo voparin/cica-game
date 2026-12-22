@@ -45,13 +45,128 @@ const G = global.G;
 
 check('a game.js lefut és közzéteszi a felületét (G)', !!G && !!G.player && !!G.net);
 
+// --- Átállás a World-re (régió-alapú világ) ---
+const SP = World.spawnPoint();                         // a kezdőpont: a (0,0) város főutcáján
+// a kezdőponthoz legközelebbi házak (az útkereső PATH_MAX-on belül)
+const NEAR = G.housesIn(SP.x, SP.y, 1500).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
+check('a játékos a World.spawnPoint()-on indul (nem a (0,0)-n), és G.spawnPoint ugyanazt adja', (() => {
+  const g = typeof G.spawnPoint === 'function' ? G.spawnPoint() : null;
+  return !!g && g.x === SP.x && g.y === SP.y && G.player.x === SP.x && G.player.y === SP.y && (SP.x !== 0 || SP.y !== 0);
+})());
+check('a kezdőpont szabad (blockedAt hamis) és úton van (G.onRoad)', G.blockedAt(SP.x, SP.y, 12) === false && G.onRoad(SP.x, SP.y) === true);
+// egy tó / hegy akadály-körei (a tájból, determinisztikusan): az első talált régió foltja
+function clusterOf(kind) {
+  for (let d = 0; d <= 6; d++) for (let rx = -d; rx <= d; rx++) for (let ry = -d; ry <= d; ry++) {
+    if (Math.max(Math.abs(rx), Math.abs(ry)) !== d) continue;
+    const T = World.terrainAt(rx, ry), parts = kind === 'to' ? T.lakes : T.peaks;
+    if (parts.length) return parts.map(c => ({ x: c.x, y: c.y, r: c.r }));
+  }
+  return null;
+}
+const LAKE = clusterOf('to'), PEAKS = clusterOf('hegy');
+// a kör szélén (kifelé), egyik körön sem belül, szabad pont – a kör közepe felé indulunk innen
+function edgeStart(cl, pad) {
+  for (const c of cl) for (let k = 0; k < 16; k++) {
+    const ang = k * Math.PI / 8, x = c.x + Math.cos(ang) * (c.r + pad), y = c.y + Math.sin(ang) * (c.r + pad);
+    if (cl.some(o => Math.hypot(x - o.x, y - o.y) < o.r + pad - 1)) continue;
+    if (G.treesIn(x, y, pad + 40).length || G.housesIn(x, y, 200).length) continue;
+    return { c, x, y };
+  }
+  return null;
+}
+check('van tó és hegy a kezdőpont környékén (a tesztek alapja)', !!LAKE && !!PEAKS);
+check('a gyalogos nem tud a tóba sétálni (a tó szélétől a közepe felé)', (() => {
+  const s = edgeStart(LAKE, 14); if (!s) return false;
+  G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = s.x; G.player.y = s.y;
+  G.navSet({ x: s.c.x, y: s.c.y }, [{ x: s.c.x, y: s.c.y }]);
+  let ok = true;
+  for (let i = 0; i < 120; i++) { G.updatePlayer(0.016); if (LAKE.some(c => Math.hypot(G.player.x - c.x, G.player.y - c.y) < c.r)) ok = false; }
+  G.navClear(); G.player.x = SP.x; G.player.y = SP.y; return ok;
+})());
+check('a jármű nem hajt át a hegyen (a hegy szélétől a csúcs felé gyorsítva)', (() => {
+  const s = edgeStart(PEAKS, 40); if (!s) return false;
+  const v = { x: s.x, y: s.y, angle: Math.atan2(s.c.y - s.y, s.c.x - s.x), speed: 0, kind: 'auto' };
+  let ok = true;
+  for (let i = 0; i < 200; i++) { G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.016); if (PEAKS.some(c => Math.hypot(v.x - c.x, v.y - c.y) < c.r)) ok = false; }
+  return ok;
+})());
+check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két oldala között)', (() => {
+  const x0 = Math.min(...LAKE.map(c => c.x - c.r)) - 60, x1 = Math.max(...LAKE.map(c => c.x + c.r)) + 60;
+  const cy = LAKE.reduce((s, c) => s + c.y, 0) / LAKE.length;
+  for (const dy of [0, 60, -60, 120, -120, 180, -180]) {
+    const a = { x: x0, y: cy + dy }, b = { x: x1, y: cy + dy };
+    if (G.blockedAt(a.x, a.y, 12) || G.blockedAt(b.x, b.y, 12) || G.lineClear(a.x, a.y, b.x, b.y, 12)) continue;
+    const p = G.findPath(a.x, a.y, b.x, b.y, 12);
+    if (!p || p.length < 2) return false;
+    let px = a.x, py = a.y;
+    for (const w of p) { if (!G.lineClear(px, py, w.x, w.y, 12)) return false; px = w.x; py = w.y; }
+    return Math.hypot(px - b.x, py - b.y) < 25;
+  }
+  return false;                                           // kell lennie a tavon átvágó, két szabad végpontú szakasznak
+})());
+check('a világjárművek az úton állnak, és van köztük ló és autó is (a kezdőpont körül)', (() => {
+  const v = G.vehiclesIn(SP.x, SP.y, 3000);
+  return v.length > 0 && v.every(x => G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
+})());
+check('a vehiclesIn a World.vehicleSlotsIn helyeit adja (azonos id, hely, irány)', (() => {
+  const a = G.vehiclesIn(SP.x, SP.y, 2500), b = World.vehicleSlotsIn(SP.x, SP.y, 2500);
+  return a.length === b.length && b.every(s => a.some(v => v.id === s.id && v.x === s.x && v.y === s.y && v.a === s.a && v.angle === s.a && v.speed === 0));
+})());
+check('a mozgatott jármű az új helyén jelenik meg, a vehiclesIn a movedVehicles-t is visszaadja', (() => {
+  const v0 = G.vehiclesIn(SP.x, SP.y, 3000)[0];
+  G.setVehicleMoved(v0.id, { x: v0.x + 4777, y: v0.y + 3555, angle: 1, speed: 0, kind: v0.kind, color: v0.color });
+  const far = G.vehiclesIn(v0.x + 4777, v0.y + 3555, 50).find(w => w.id === v0.id);
+  const near = G.vehiclesIn(v0.x, v0.y, 10).find(w => w.id === v0.id);   // a régi helyén már nincs
+  G.movedVehicles.delete(v0.id);
+  return !!far && Math.abs(far.x - (v0.x + 4777)) < 1 && !near;
+})());
+check('a mozgatott járművek az új kulccsal (cica.vehicles2) mentődnek, a régi szofi.vehicles kimarad', (() => {
+  G.movedVehicles.clear();
+  global.localStorage.setItem('szofi.vehicles', JSON.stringify({ v_regi: { x: 1, y: 2, angle: 0, speed: 0, kind: 'auto', color: '#d42020' } }));
+  global.localStorage.removeItem('cica.vehicles2');
+  G.loadVehicles();
+  const ignored = !G.movedVehicles.has('v_regi');
+  G.setVehicleMoved('v_teszt', { x: 5, y: 6, angle: 0, speed: 0, kind: 'lo', color: '#8a5a2b' }); G.saveVehicles();
+  const raw = global.localStorage.getItem('cica.vehicles2');
+  G.movedVehicles.clear(); G.loadVehicles();
+  const back = G.movedVehicles.has('v_teszt');
+  G.movedVehicles.clear(); G.saveVehicles();
+  return ignored && typeof raw === 'string' && /v_teszt/.test(raw) && back;
+})());
+check('offline a letett tárgyak az új kulccsal (cica.items2) mentődnek', (() => {
+  G.net.online = false; G.localDropped.length = 0;
+  G.dropHere('maci', SP.x, SP.y);
+  const raw = global.localStorage.getItem('cica.items2');
+  G.localDropped.length = 0;
+  return typeof raw === 'string' && /maci/.test(raw);
+})());
+check('egy képkocka világ-lekérdezése (rajzlista + utak) mozgó kamerával is gyors (átlag < 40 ms, melegen < 10 ms)', (() => {
+  G.player.inHouse = null; G.player.riding = null;
+  let t0 = Date.now(); for (let i = 0; i < 10; i++) { G.player.x = SP.x + i * 150; G.buildDrawList(); G.drawStreets(); }
+  const moving = (Date.now() - t0) / 10;
+  t0 = Date.now(); for (let i = 0; i < 10; i++) { G.buildDrawList(); G.drawStreets(); }
+  const warm = (Date.now() - t0) / 10;
+  G.player.x = SP.x; G.player.y = SP.y;
+  return moving < 40 && warm < 10;
+})());
+check('a G palettái és házfüggvényei a World-re mutatnak', G.HOUSE_WALLS === World.HOUSE_WALLS && G.SPECIAL_WALLS === World.SPECIAL_WALLS && G.houseType === World.houseType && G.coversDoor === World.coversDoor);
+
 // --- Világ: utcarács ---
 check('a world.js betöltődik (global.World), a G.hash32 ugyanazt adja', !!global.World && G.hash32(3, 7) === World.hash32(3, 7));
 check('a hash determinisztikus és stabil', G.hash32(3, 7) === G.hash32(3, 7) && G.hash32(3, 7) !== G.hash32(7, 3));
-check('ROAD_SPACING rácsán az út felismerhető', G.onRoad(0, 0) === true && G.onRoad(G.ROAD_SPACING, 0) === true);
-check('a háztömb közepén nincs út', G.onRoad(G.ROAD_SPACING / 2, G.ROAD_SPACING / 2) === false);
-check('az úttest kétszer szélesebb (ROAD_HALF >= 50), de nem lóg a házakra', G.ROAD_HALF >= 50 && G.ROAD_HALF < G.HOUSE_MARGIN);
-check('nearestRoad a legközelebbi rácsvonalra tesz', (() => { const r = G.nearestRoad(G.ROAD_SPACING / 2 + 5, 123); return Math.abs(r.x - G.ROAD_SPACING) < 1e-6; })());
+check('G.onRoad a World.onRoad-ot adja: a kezdőpont körüli utakon igaz, a házak közepén hamis', (() => {
+  const roads = World.roadsNear(SP.x, SP.y, 1500), hs = G.housesIn(SP.x, SP.y, 1500);
+  const mids = roads.map(r => r.pts[Math.floor(r.pts.length / 2)]);
+  return roads.length > 0 && hs.length > 0 && mids.every(p => G.onRoad(p.x, p.y) === true && World.onRoad(p.x, p.y) === true) && hs.every(h => G.onRoad(h.x, h.y) === false);
+})());
+check('az utak szélessége: városi utca 104, országút 110–170 px', (() => {
+  const roads = World.roadsNear(SP.x, SP.y, 3000);
+  return roads.some(r => r.kind === 'utca') && roads.some(r => r.kind === 'ut') &&
+    roads.every(r => r.kind === 'utca' ? r.w === 104 : r.w >= 110 && r.w <= 170);
+})());
+check('egyik ház sem lóg az út folyosójába (a közepe és a négy sarka sincs úton)', (() => {
+  return G.housesIn(SP.x, SP.y, 3000).every(h => [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]].every(([kx, ky]) => !G.onRoad(h.x + kx * h.w / 2, h.y + ky * h.h / 2)));
+})());
 
 // --- Izometrikus vetítés ---
 check('iso a sík pontját képernyő-eltolásra képezi (origó = 0,0)', (() => { const p = G.iso(0, 0, 0); return p.x === 0 && p.y === 0; })());
@@ -67,37 +182,37 @@ check('az irány egységnyi hosszú (normált)', (() => { const d = G.screenToWo
 
 // --- Világ: házak ---
 check('housesIn determinisztikus (ugyanaz a terület → ugyanaz a ház)', (() => {
-  const a = G.housesIn(0, 0, 1200), b = G.housesIn(0, 0, 1200);
+  const a = G.housesIn(SP.x, SP.y, 1200), b = G.housesIn(SP.x, SP.y, 1200);
   return a.length > 0 && a.length === b.length && a[0].x === b[0].x && a[0].y === b[0].y;
 })());
-check('a ház nincs az úttesten (a háztömb belsejében van)', G.housesIn(0, 0, 1800).every(h => !G.onRoad(h.x, h.y)));
+check('a ház nincs az úttesten (a háztömb belsejében van)', G.housesIn(SP.x, SP.y, 1800).every(h => !G.onRoad(h.x, h.y)));
 check('a ház ajtaja a kamera felőli (elülső) falon van, mindig látható és megközelíthető', (() => {
-  return G.housesIn(0, 0, 3000).every(h => {
+  return G.housesIn(SP.x, SP.y, 3000).every(h => {
     const front = Math.abs(h.door.x - h.x) < 1 && h.door.y > h.y;   // a py (elülső) falon, a ház alatt
     return front && G.doorSide(h) === 'py';
   });
 })());
-check('egyetlen ház ajtaját sem takarja egy másik ház (a takart házat kihagyjuk)', (() => {
-  const hs = G.housesIn(0, 0, 9000);
-  return hs.every(h => !hs.some(o => o !== h && G.occludesDoor(o, h)));
+check('egyetlen ház ajtaját sem takarja egy másik ház vetített sziluettje (coversDoor)', (() => {
+  const hs = G.housesIn(SP.x, SP.y, 4000);
+  return hs.every(h => !hs.some(o => o !== h && G.coversDoor(o, h)));
 })());
 check('egyetlen fa sem esik egy ház ajtaja elé (a fát kihagyjuk)', (() => {
-  const hs = G.housesIn(0, 0, 4000);
-  return G.treesIn(0, 0, 4000).every(t => !hs.some(h => G.treeBlocksDoor(t, h)));
+  const hs = G.housesIn(SP.x, SP.y, 4000);
+  return G.treesIn(SP.x, SP.y, 4000).every(t => !hs.some(h => G.treeBlocksDoor(t, h)));
 })());
 
 // --- Házak vizuális mezői ---
 check('a ház falszíne a típusának megfelelő palettából, a tetőszíne a tető-palettából való', (() => {
-  return G.housesIn(0, 0, 2400).every(h => {
+  return G.housesIn(SP.x, SP.y, 2400).every(h => {
     const wallOk = h.type === 'lakohaz' ? G.HOUSE_WALLS.includes(h.wall) : G.SPECIAL_WALLS.includes(h.wall);
     return wallOk && G.HOUSE_ROOFS.includes(h.roof);
   });
 })());
 check('a tetőtípus a három érték egyike, a magasság pozitív', (() => {
-  return G.housesIn(0, 0, 3000).every(h => ['nyereg', 'sator', 'lapos'].includes(h.roofType) && h.height > 0);
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['nyereg', 'sator', 'lapos'].includes(h.roofType) && h.height > 0);
 })());
 check('a vizuális mezők determinisztikusak (ugyanaz a ház → ugyanaz a szín)', (() => {
-  const a = G.housesIn(0, 0, 2400)[0], b = G.housesIn(0, 0, 2400)[0];
+  const a = G.housesIn(SP.x, SP.y, 2400)[0], b = G.housesIn(SP.x, SP.y, 2400)[0];
   return a.wall === b.wall && a.roofType === b.roofType && a.height === b.height;
 })());
 
@@ -111,16 +226,16 @@ check('a lakóház a leggyakoribb típus', (() => {
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
 check('minden háznak van type mezője (a hat érték egyike)', (() => {
-  return G.housesIn(0, 0, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'].includes(h.type));
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
-  const hs = G.housesIn(0, 0, 6000);
+  const hs = G.housesIn(SP.x, SP.y, 4000);
   const avg = sel => { const a = hs.filter(sel); return a.reduce((s, h) => s + h.w + h.h, 0) / (a.length || 1); };
   return avg(h => h.type === 'lakohaz') < avg(h => h.type !== 'lakohaz');
 })());
 check('a speciális épület fala a saját (hűvös) palettából való, nem a lakó-palettából', (() => {
-  const sp = G.housesIn(0, 0, 6000).find(h => h.type !== 'lakohaz');
-  const lak = G.housesIn(0, 0, 6000).find(h => h.type === 'lakohaz');
+  const sp = G.housesIn(SP.x, SP.y, 4000).find(h => h.type !== 'lakohaz');
+  const lak = G.housesIn(SP.x, SP.y, 4000).find(h => h.type === 'lakohaz');
   return G.SPECIAL_WALLS.includes(sp.wall) && G.HOUSE_WALLS.includes(lak.wall);
 })());
 check('houseSign a típushoz címkét és színt ad', (() => {
@@ -171,7 +286,7 @@ check('pushOutOfRect kitol egy ponton belülről a legközelebbi él felé', (()
   return Math.abs(p.x) >= 10 - 1e-6 || Math.abs(p.y) >= 10 - 1e-6;
 })());
 check('collideHouses a házba lépő pontot kitolja', (() => {
-  const h = G.housesIn(0, 0, 1800)[0];
+  const h = G.housesIn(SP.x, SP.y, 1800)[0];
   const p = { x: h.x, y: h.y };             // pont a ház közepén
   G.collideHouses(p, 0);
   return Math.abs(p.x - h.x) > 0 || Math.abs(p.y - h.y) > 0;
@@ -183,7 +298,7 @@ check('depthKey monoton: a kamerától távolabbi (kisebb x+y) kisebb kulcsot ad
   return G.depthKey(0, 0) < G.depthKey(100, 100);
 })());
 check('buildDrawList a játékost és a közeli házakat tartalmazza, y szerint rendezve', (() => {
-  G.player.inHouse = null; G.player.riding = null; G.player.x = 0; G.player.y = 0;
+  G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   const list = G.buildDrawList();
   const hasPlayer = list.some(e => e.type === 'player');
   const hasHouse = list.some(e => e.type === 'house');
@@ -191,7 +306,7 @@ check('buildDrawList a játékost és a közeli házakat tartalmazza, y szerint 
   return hasPlayer && hasHouse && sorted;
 })());
 check('járművön ülve a rajzlista a járművet ÉS a rajta ülő személyt is tartalmazza', (() => {
-  G.player.inHouse = null; G.player.x = 0; G.player.y = 0;
+  G.player.inHouse = null; G.player.x = SP.x; G.player.y = SP.y;
   G.player.riding = { id: 'teszt', kind: 'lo', x: 0, y: 0, a: 0, angle: 0, speed: 0, color: '#8a5a2b' };
   const list = G.buildDrawList();
   G.player.riding = null;
@@ -202,21 +317,17 @@ check('járművön ülve a rajzlista a járművet ÉS a rajta ülő személyt is
 
 // --- Járművek a világban ---
 check('vehiclesIn determinisztikus', (() => {
-  const a = G.vehiclesIn(0, 0, 1800), b = G.vehiclesIn(0, 0, 1800);
+  const a = G.vehiclesIn(SP.x, SP.y, 1800), b = G.vehiclesIn(SP.x, SP.y, 1800);
   return a.length === b.length && (a.length === 0 || (a[0].x === b[0].x && a[0].kind === b[0].kind));
-})());
-check('a járművek az úton vannak, és van köztük ló és autó is', (() => {
-  const v = G.vehiclesIn(0, 0, 4000);
-  return v.length > 0 && v.every(x => G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
 })());
 
 // --- Fák ---
 check('treesIn determinisztikus és a fák nincsenek az úton', (() => {
-  const a = G.treesIn(0, 0, 2000), b = G.treesIn(0, 0, 2000);
+  const a = G.treesIn(SP.x, SP.y, 2000), b = G.treesIn(SP.x, SP.y, 2000);
   return a.length > 0 && a.length === b.length && a[0].x === b[0].x && a.every(t => !G.onRoad(t.x, t.y));
 })());
 check('collideTrees a fába lépő pontot kitolja', (() => {
-  const t = G.treesIn(0, 0, 2000)[0];
+  const t = G.treesIn(SP.x, SP.y, 2000)[0];
   const p = { x: t.x, y: t.y };
   G.collideTrees(p, 0);
   return Math.hypot(p.x - t.x, p.y - t.y) > 0;
@@ -224,17 +335,17 @@ check('collideTrees a fába lépő pontot kitolja', (() => {
 
 // --- Állatok (kutya/macska) ---
 check('animalFor determinisztikus (faj, szín, kezdőpont)', (() => {
-  const h = G.housesIn(0, 0, 3000)[0];
+  const h = G.housesIn(SP.x, SP.y, 3000)[0];
   const a = G.animalFor(h), b = G.animalFor(h);
   return a.kind === b.kind && ['kutya', 'macska'].includes(a.kind) && a.hx === b.hx && typeof a.color === 'string';
 })());
-check('animalPose a kezdőpont körül marad (korlátos távolság)', (() => {
-  const h = G.housesIn(0, 0, 3000)[0]; const an = G.animalFor(h);
-  let far = 0; for (let t = 0; t < 20; t += 1.3) { const p = G.animalPose(an, t); if (Math.hypot(p.x - an.hx, p.y - an.hy) > 90) far++; }
+check('animalPose a kóborlás közben a kezdőpont körül marad (korlátos távolság)', (() => {
+  const h = G.housesIn(SP.x, SP.y, 3000)[0]; const an = G.animalFor(h);
+  let far = 0; for (let t = 0; t < 20; t += 1.3) { const p = G.animalPose(an, t); if (!p.onTree && !p.peeing && Math.hypot(p.x - an.hx, p.y - an.hy) > 90) far++; }   // a fára mászás/pisilés külön teszt (a fa messzebb lehet)
   return far === 0;
 })());
 check('az állat sosem kerül a ház alaprajzába (nem mászik a falra)', (() => {
-  const h = G.housesIn(0, 0, 3000)[0]; const an = G.animalFor(h);
+  const h = G.housesIn(SP.x, SP.y, 3000)[0]; const an = G.animalFor(h);
   let inside = 0;
   for (let t = 0; t < 40; t += 0.5) {
     const p = G.animalPose(an, t);
@@ -243,7 +354,7 @@ check('az állat sosem kerül a ház alaprajzába (nem mászik a falra)', (() =>
   return inside === 0;
 })());
 check('a macska időnként felmászik a fára (onTree), a kutya soha', (() => {
-  const base = G.animalFor(G.housesIn(0, 0, 3000)[0]);
+  const base = G.animalFor(G.housesIn(SP.x, SP.y, 3000)[0]);
   const cat = { ...base, kind: 'macska', tree: { x: base.hx + 30, y: base.hy } };
   const dog = { ...base, kind: 'kutya', tree: { x: 0, y: 0 } };
   let catUp = 0, dogUp = 0;
@@ -251,7 +362,7 @@ check('a macska időnként felmászik a fára (onTree), a kutya soha', (() => {
   return catUp > 0 && dogUp === 0;
 })());
 check('fán ülve a macska pozíciója a fánál van', (() => {
-  const base = G.animalFor(G.housesIn(0, 0, 3000)[0]); const tree = { x: base.house.x + 200, y: base.house.y + 40 };
+  const base = G.animalFor(G.housesIn(SP.x, SP.y, 3000)[0]); const tree = { x: base.house.x + 200, y: base.house.y + 40 };
   const cat = { ...base, kind: 'macska', tree };
   for (let t = 0; t < 60; t += 0.25) { const p = G.animalPose(cat, t); if (p.onTree) return Math.hypot(p.x - tree.x, p.y - tree.y) < 1; }
   return false;
@@ -288,7 +399,7 @@ check('a kutya időnként a fához megy és pisil (peeing=true, a fánál)', (()
 })());
 check('két közeli kutya ugat (barking), és a küszöb (BARK_RANGE) létezik', (() => {
   if (typeof G.BARK_RANGE !== 'number' || G.BARK_RANGE <= 0) return false;
-  const dogs = G.animalsIn(0, 0, 6000).filter(g => g.an.kind === 'kutya');
+  const dogs = G.animalsIn(SP.x, SP.y, 4000).filter(g => g.an.kind === 'kutya');
   let ok = true;                                         // a definíció: ha két kutya < BARK_RANGE, mindkettő barking
   for (let i = 0; i < dogs.length; i++) for (let j = i + 1; j < dogs.length; j++) {
     const close = Math.hypot(dogs[i].x - dogs[j].x, dogs[i].y - dogs[j].y) < G.BARK_RANGE;
@@ -297,7 +408,7 @@ check('két közeli kutya ugat (barking), és a küszöb (BARK_RANGE) létezik',
   return ok;
 })());
 check('a rajzlista tartalmaz fát és állatot', (() => {
-  G.player.inHouse = null; G.player.riding = null; G.player.x = 0; G.player.y = 0;
+  G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   const list = G.buildDrawList();
   return list.some(e => e.type === 'fa') && list.some(e => e.type === 'allat');
 })());
@@ -316,20 +427,6 @@ check('drawCat létezik és a jelzőkkel (phase, moving, onTree) nem dob hibát'
   try { for (const a of [0, 1.5, 3.1, -1.2]) { G.drawCat(100, 100, a, '#c98a3a', { phase: 2, moving: true }); G.drawCat(100, 100, a, '#c98a3a', { moving: false, onTree: true }); } return true; } catch (e) { return false; }
 })());
 
-// --- Jármű a helyén marad (mozgatott pozíció + mentés) ---
-check('egy mozgatott jármű a saját ID-jén az új helyen jelenik meg (nem a formula-helyen)', (() => {
-  const v0 = G.vehiclesIn(0, 0, 6000)[0];
-  const ox = v0.x, oy = v0.y;
-  G.setVehicleMoved(v0.id, { x: ox + 777, y: oy + 555, angle: 1, speed: 0, kind: v0.kind, color: v0.color });
-  const found = G.vehiclesIn(0, 0, 8000).find(w => w.id === v0.id);
-  return !!found && Math.abs(found.x - (ox + 777)) < 1 && Math.abs(found.y - (oy + 555)) < 1;
-})());
-check('a mozgatott járművek mentődnek és visszaolvashatók (localStorage)', (() => {
-  G.saveVehicles();
-  const raw = global.localStorage.getItem('szofi.vehicles');
-  return typeof raw === 'string' && raw.length > 2;
-})());
-
 // --- Járműfizika (irányított) ---
 check('előre gyorsít', (() => { const v = { x: 0, y: 0, angle: 0, speed: 0, kind: 'auto' }; G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.1); return v.speed > 0; })());
 check('a forgatás változtatja a szöget és mozog', (() => { const v = { x: 0, y: 0, angle: 0, speed: 100, kind: 'auto' }; const a0 = v.angle; G.updateVehiclePhysics(v, { fwd: 0, turn: 1 }, 0.1); return v.angle !== a0 && (v.x !== 0 || v.y !== 0); })());
@@ -338,7 +435,7 @@ check('súrlódás lassít bemenet nélkül', (() => { const v = { x: 0, y: 0, a
 // --- Be-/felszállás ---
 check('a közeli járműbe beszáll, majd kiszáll', (() => {
   G.player.riding = null; G.player.inHouse = null;
-  const v = G.vehiclesIn(0, 0, 6000)[0];
+  const v = G.vehiclesIn(SP.x, SP.y, 4000)[0];
   G.player.x = v.x + 10; G.player.y = v.y;               // a jármű mellé
   G.toggleVehicle();
   const inside = G.player.riding && G.player.riding.id === v.id;
@@ -348,7 +445,7 @@ check('a közeli járműbe beszáll, majd kiszáll', (() => {
 check('a ló/autó testének bármelyik oldalánál (fej, nyak, far) fel lehet szállni, a távolabbról nem', (() => {
   const place = (v, lx, ly) => { const c = Math.cos(v.a), sn = Math.sin(v.a); G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
     G.player.x = v.x + lx * c - ly * sn; G.player.y = v.y + lx * sn + ly * c; G.toggleVehicle(); const r = !!G.player.riding; G.player.riding = null; return r; };
-  const horse = G.vehiclesIn(0, 0, 6000).find(q => q.kind === 'lo'), car = G.vehiclesIn(0, 0, 6000).find(q => q.kind === 'auto');
+  const horse = G.vehiclesIn(SP.x, SP.y, 4000).find(q => q.kind === 'lo'), car = G.vehiclesIn(SP.x, SP.y, 4000).find(q => q.kind === 'auto');
   const okHorse = place(horse, 0, 30) && place(horse, 60, 28) && place(horse, 95, 0) && place(horse, -70, 0) && place(horse, 50, 25);   // közép, fej, a fej előtt, far, nyak
   const okCar = place(car, 0, 50) && place(car, 85, 0) && place(car, -85, 0) && place(car, 55, 45);
   const farHorse = place(horse, 0, 90) || place(horse, 140, 0) || place(horse, -130, 0);       // túl messze: nem száll fel
@@ -362,7 +459,7 @@ check('messziről nincs beszállás', (() => {
 // --- Házba belépés ---
 check('ajtónál E-re bemegy, majd a kijáraton kijön az ajtó elé', (() => {
   G.player.riding = null; G.player.inHouse = null;
-  const h = G.housesIn(0, 0, 1800)[0];
+  const h = G.housesIn(SP.x, SP.y, 1800)[0];
   G.player.x = h.door.x; G.player.y = h.door.y;
   G.onUse();                                              // belépés
   const inside = !!G.player.inHouse && G.player.inHouse.house.x === h.x && G.player.inHouse.house.y === h.y;
@@ -374,7 +471,7 @@ check('ajtónál E-re bemegy, majd a kijáraton kijön az ajtó elé', (() => {
 })());
 check('MINDEN háztípusba be lehet lépni az ajtajánál E-vel (a nagy speciális épületekbe is)', (() => {
   for (const type of ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem']) {
-    const h = G.housesIn(0, 0, 9000).find(x => x.type === type);
+    const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === type);
     if (!h) continue;
     G.player.riding = null; G.player.inHouse = null;
     G.player.x = h.door.x; G.player.y = h.door.y; G.onUse();
@@ -444,14 +541,14 @@ check('workLayout (iroda/gyár) 2-4 asztalt és kijáratot ad, a szobán belül'
 })());
 check('belépéskor a szoba megkapja a ház típusát', (() => {
   G.player.riding = null; G.player.inHouse = null;
-  const h = G.housesIn(0, 0, 3000)[0];
+  const h = G.housesIn(SP.x, SP.y, 3000)[0];
   G.enterHouse(h);
   const t = G.player.inHouse.type;
   G.leaveHouse();
   return t === h.type;
 })());
 check('a belső szoba mérete mindig elég nagy (a seed előjeles eltolása nem ad apró szobát)', (() => {
-  return G.housesIn(0, 0, 9000).every(h => {
+  return G.housesIn(SP.x, SP.y, 4000).every(h => {
     G.enterHouse(h); const r = G.player.inHouse; G.leaveHouse();
     return r.rw >= 300 && r.rw <= 480 && r.rh >= 240 && r.rh <= 380;
   });
@@ -459,7 +556,7 @@ check('a belső szoba mérete mindig elég nagy (a seed előjeles eltolása nem 
 check('egyetlen háztípus berendezése sem lóg ki a szobából', (() => {
   const inside = (z, rw, rh) => z.x - (z.w || 0) / 2 >= 0 && z.y - (z.h || 0) / 2 >= 0 && z.x + (z.w || 0) / 2 <= rw && z.y + (z.h || 0) / 2 <= rh;
   for (const type of ['lakohaz', 'iskola', 'etterem', 'bolt', 'iroda', 'gyar']) {
-    const h = G.housesIn(0, 0, 9000).find(x => x.type === type); if (!h) continue;
+    const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === type); if (!h) continue;
     G.enterHouse(h); const r = G.player.inHouse, rw = r.rw, rh = r.rh; G.leaveHouse();
     const zones = type === 'lakohaz' ? (() => { const L = G.bedroomLayout(rw, rh); return [L.bed, L.wardrobe, L.rug, ...L.items]; })()
       : type === 'iskola' ? (() => { const L = G.schoolLayout(rw, rh); return [...L.desks, L.board]; })()
@@ -486,7 +583,7 @@ check('a lakószoba tárgyai megvannak: könyv, ceruza, társas, maci', (() => {
 })());
 check('az ágynál E-re lefekszik; a szekrénynél E-re felvesz; a kijáratnál E-re kilép', (() => {
   G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
-  const h = G.housesIn(0, 0, 3000)[0]; h.type = 'lakohaz'; G.enterHouse(h);
+  const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: 'lakohaz' }; G.enterHouse(h);   // másolat: a World háza megosztott
   const L = G.bedroomLayout(G.player.inHouse.rw, G.player.inHouse.rh);
   G.player.ix = L.bed.x; G.player.iy = L.bed.y; G.onUse(); const inBed = G.player.inBed === true;
   G.player.inBed = false;                                  // a teszt kézzel kelti fel
@@ -497,7 +594,7 @@ check('az ágynál E-re lefekszik; a szekrénynél E-re felvesz; a kijáratnál 
 })());
 check('iskolában a padnál E-re leül, a kijáratnál E-re kilép', (() => {
   G.player.riding = null; G.player.inHouse = null; G.player.sitting = null;
-  const h = G.housesIn(0, 0, 4000).find(x => x.type === 'iskola');
+  const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'iskola');
   if (!h) return true;                                    // ha a közelben nincs iskola, kihagyjuk
   G.enterHouse(h);
   const L = G.schoolLayout(G.player.inHouse.rw, G.player.inHouse.rh);
@@ -510,7 +607,7 @@ check('iskolában a padnál E-re leül, a kijáratnál E-re kilép', (() => {
 })());
 check('iskolába lépve van matek a táblán, padhoz ülve szó jelenik meg, a táblánál E új matekot ad', (() => {
   G.player.riding = null; G.player.inHouse = null; G.player.sitting = null;
-  const h = G.housesIn(0, 0, 6000).find(x => x.type === 'iskola');
+  const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'iskola');
   if (!h) return true;
   G.enterHouse(h);
   const hasMath = Array.isArray(G.player.schoolMath) && G.player.schoolMath.length >= 3;
@@ -525,7 +622,7 @@ check('iskolába lépve van matek a táblán, padhoz ülve szó jelenik meg, a t
 })());
 check('étteremben az asztalnál E-re leül, a kijáratnál E-re kilép', (() => {
   G.player.riding = null; G.player.inHouse = null; G.player.sitting = null;
-  const h = G.housesIn(0, 0, 6000).find(x => x.type === 'etterem');
+  const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'etterem');
   if (!h) return true;                                    // ha a közelben nincs étterem, kihagyjuk
   G.enterHouse(h);
   const L = G.restaurantLayout(G.player.inHouse.rw, G.player.inHouse.rh);
@@ -539,7 +636,7 @@ check('étteremben az asztalnál E-re leül, a kijáratnál E-re kilép', (() =>
 check('irodában/gyárban az asztalnál E-re leül, a kijáratnál E-re kilép', (() => {
   for (const type of ['iroda', 'gyar']) {
     G.player.riding = null; G.player.inHouse = null; G.player.sitting = null;
-    const h = G.housesIn(0, 0, 8000).find(x => x.type === type);
+    const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === type);
     if (!h) continue;
     G.enterHouse(h);
     const L = G.workLayout(G.player.inHouse.rw, G.player.inHouse.rh);
@@ -552,13 +649,13 @@ check('irodában/gyárban az asztalnál E-re leül, a kijáratnál E-re kilép',
   return true;
 })());
 check('drawBedroom létezik és a lakószoba nem dob hibát', (() => {
-  G.player.riding = null; const h = G.housesIn(0, 0, 3000)[0]; h.type = 'lakohaz'; G.enterHouse(h);
+  G.player.riding = null; const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: 'lakohaz' }; G.enterHouse(h);   // másolat: a World háza megosztott
   let ok = true; try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
   G.leaveHouse(); return ok && typeof G.drawBedroom === 'function';
 })());
 check('drawRestaurant és a terítés (hús/répa/víz) nem dob hibát (ülve és állva)', (() => {
   if (typeof G.drawRestaurant !== 'function' || typeof G.drawMeal !== 'function') return false;
-  const h = G.housesIn(0, 0, 6000).find(x => x.type === 'etterem');
+  const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'etterem');
   if (!h) { try { G.drawRestaurant(0, 0, 360, 260); G.drawMeal(100, 100); return true; } catch (e) { return false; } }
   G.player.riding = null; G.enterHouse(h); G.player.sitting = null;
   let ok = true; try { G.drawInterior(); G.player.sitting = 0; G.drawInterior(); } catch (e) { ok = false; console.error(e); }
@@ -566,7 +663,7 @@ check('drawRestaurant és a terítés (hús/répa/víz) nem dob hibát (ülve é
 })());
 check('drawSchool létezik és nem dob hibát (ülve és állva)', (() => {
   if (typeof G.drawSchool !== 'function') return false;
-  const h = G.housesIn(0, 0, 4000).find(x => x.type === 'iskola');
+  const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'iskola');
   if (!h) { try { G.drawSchool(0, 0, 360, 260); return true; } catch (e) { return false; } }
   G.player.riding = null; G.enterHouse(h); G.player.sitting = null;
   let ok = true; try { G.drawInterior(); G.player.sitting = 0; G.drawInterior(); } catch (e) { ok = false; console.error(e); }
@@ -576,7 +673,7 @@ check('a bolt/iroda/gyár belseje nem dob hibát (ülve is), és a rajzolók lé
   if (typeof G.drawShop !== 'function' || typeof G.drawWork !== 'function' || typeof G.drawCrochet !== 'function') return false;
   let ok = true;
   for (const type of ['bolt', 'iroda', 'gyar']) {
-    const h = G.housesIn(0, 0, 9000).find(x => x.type === type);
+    const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === type);
     if (!h) continue;
     G.player.riding = null; G.enterHouse(h); G.player.sitting = null;
     try { G.drawInterior(); G.player.sitting = 0; G.drawInterior(); } catch (e) { ok = false; console.error(e); }
@@ -597,7 +694,7 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
 check('a speciális típusok belseje sem dob hibát (mind az 5)', (() => {
   let ok = true;
   for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem']) {
-    const h = G.housesIn(0, 0, 3000)[0]; h.type = t; G.enterHouse(h);
+    const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
   }
@@ -651,7 +748,7 @@ check('kint E: üres kézzel a közeli letett tárgyat felveszed', (() => {
   return G.player.holding === 'konyv' && G.groundItems().length === 0;
 })());
 check('netState házban a bejárati ajtó pozícióját küldi (nem a belső koordinátát)', (() => {
-  const h = G.housesIn(0, 0, 1800)[0];
+  const h = G.housesIn(SP.x, SP.y, 1800)[0];
   G.enterHouse(h);
   const s = G.netState();
   G.leaveHouse();
@@ -672,16 +769,16 @@ check('controlsHint: asztali módban nyilak, érintős módban koppintás + E-go
 
 // --- Útkeresés ---
 check('blockedAt: ház belsejében igaz, az úton hamis', (() => {
-  const h = G.housesIn(0, 0, 3000)[0];
-  return G.blockedAt(h.x, h.y, 12) === true && G.blockedAt(0, 0, 12) === false;
+  const h = G.housesIn(SP.x, SP.y, 3000)[0];
+  return G.blockedAt(h.x, h.y, 12) === true && G.blockedAt(SP.x, SP.y, 12) === false;
 })());
 check('findPath: szabad terepen egyenes (egyetlen útpont = a cél)', (() => {
-  const p = G.findPath(0, 0, 300, 0, 12);
-  return !!p && p.length === 1 && Math.hypot(p[0].x - 300, p[0].y) < 1;
+  const p = G.findPath(SP.x, SP.y, SP.x + 300, SP.y, 12);   // a főutcán kelet felé
+  return !!p && p.length === 1 && Math.hypot(p[0].x - SP.x - 300, p[0].y - SP.y) < 1;
 })());
 check('findPath: a ház mögötti célhoz kerülő, ütközésmentes útvonalat ad', (() => {
   const TOL = 25;
-  for (const h of G.housesIn(0, 0, 3000)) {
+  for (const h of G.housesIn(SP.x, SP.y, 3000)) {
     const a = { x: h.x - h.w / 2 - 40, y: h.y }, b = { x: h.x + h.w / 2 + 40, y: h.y };
     if (G.blockedAt(a.x, a.y, 12) || G.blockedAt(b.x, b.y, 12) || G.lineClear(a.x, a.y, b.x, b.y, 12)) continue;
     const p = G.findPath(a.x, a.y, b.x, b.y, 12);
@@ -693,17 +790,17 @@ check('findPath: a ház mögötti célhoz kerülő, ütközésmentes útvonalat 
   return false;                                           // kell lennie ilyen háznak a közelben
 })());
 check('findPath: akadályon belüli célt a legközelebbi szabad pontra igazítja', (() => {
-  const h = G.housesIn(0, 0, 3000)[0];
-  const p = G.findPath(0, 0, h.x, h.y, 12);
+  const h = NEAR[0];
+  const p = G.findPath(SP.x, SP.y, h.x, h.y, 12);
   return !!p && p.length >= 1 && !G.blockedAt(p[p.length - 1].x, p[p.length - 1].y, 12);
 })());
 check('findPath: a falnak nyomódó kiindulásból is talál utat', (() => {
-  const h = G.housesIn(0, 0, 3000)[0];
+  const h = G.housesIn(SP.x, SP.y, 3000)[0];
   const sx = h.x - h.w / 2 - 12, sy = h.y;               // pont az ütközési határon
   return G.findPath(sx, sy, sx - 200, sy, 12) !== null;
 })());
 check('findPath: túl távoli célra null (nincs lefagyás), gyors', (() => {
-  const t0 = Date.now(); const p = G.findPath(0, 0, 9000, 0, 12);
+  const t0 = Date.now(); const p = G.findPath(SP.x, SP.y, SP.x + 9000, SP.y, 12);
   return p === null && Date.now() - t0 < 500;
 })());
 
@@ -711,59 +808,59 @@ check('findPath: túl távoli célra null (nincs lefagyás), gyors', (() => {
 check('screenToWorld a worldToScreen inverze', (() => {
   G.player.x = 120; G.player.y = -80;
   const s = G.worldToScreen(500, 260), w = G.screenToWorld(s[0], s[1]);
-  G.player.x = 0; G.player.y = 0; return Math.hypot(w.x - 500, w.y - 260) < 0.01;
+  G.player.x = SP.x; G.player.y = SP.y; return Math.hypot(w.x - 500, w.y - 260) < 0.01;
 })());
 check('isTap: rövid, kis mozgású érintés koppintás; húzás vagy hosszú nyomás nem', (() =>
   G.isTap({ x: 10, y: 10, t: 0 }, { x: 14, y: 12, t: 120 }) &&
   !G.isTap({ x: 10, y: 10, t: 0 }, { x: 60, y: 10, t: 120 }) &&
   !G.isTap({ x: 10, y: 10, t: 0 }, { x: 10, y: 10, t: 900 }))());
 check('koppintás: a gyalogos az útvonalon halad és megérkezik, a cél törlődik', (() => {
-  G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = 0; G.player.y = 0;
-  const s = G.worldToScreen(300, 0); G.handleTap(s[0], s[1]);
+  G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+  const s = G.worldToScreen(SP.x + 300, SP.y); G.handleTap(s[0], s[1]);
   if (!G.nav.goal) return false;
   for (let i = 0; i < 400 && G.nav.goal; i++) G.updatePlayer(0.016);
-  const ok = !G.nav.goal && Math.hypot(G.player.x - 300, G.player.y) < 12;
-  G.player.x = 0; G.player.y = 0; return ok;
+  const ok = !G.nav.goal && Math.hypot(G.player.x - SP.x - 300, G.player.y - SP.y) < 12;
+  G.player.x = SP.x; G.player.y = SP.y; return ok;
 })());
 check('koppintás: ház mögötti célhoz a játékos megkerüli a házat és odaér', (() => {
-  for (const h of G.housesIn(0, 0, 3000)) {
+  for (const h of G.housesIn(SP.x, SP.y, 3000)) {
     const a = { x: h.x - h.w / 2 - 40, y: h.y }, b = { x: h.x + h.w / 2 + 40, y: h.y };
     if (G.blockedAt(a.x, a.y, 12) || G.blockedAt(b.x, b.y, 12) || G.lineClear(a.x, a.y, b.x, b.y, 12)) continue;
     G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = a.x; G.player.y = a.y;
     const s = G.worldToScreen(b.x, b.y); G.handleTap(s[0], s[1]);
     for (let i = 0; i < 1500 && G.nav.goal; i++) G.updatePlayer(0.016);
     const ok = !G.nav.goal && Math.hypot(G.player.x - b.x, G.player.y - b.y) < 25;
-    G.player.x = 0; G.player.y = 0; return ok;
+    G.player.x = SP.x; G.player.y = SP.y; return ok;
   }
   return false;
 })());
 check('nyíl lenyomása azonnal törli a koppintásos célt', (() => {
-  G.navClear(); G.player.x = 0; G.player.y = 0;
-  const s = G.worldToScreen(300, 0); G.handleTap(s[0], s[1]);
+  G.navClear(); G.player.x = SP.x; G.player.y = SP.y;
+  const s = G.worldToScreen(SP.x + 300, SP.y); G.handleTap(s[0], s[1]);
   G.keys.ArrowLeft = true; G.updatePlayer(0.016); G.keys.ArrowLeft = false;
-  const ok = !G.nav.goal; G.player.x = 0; G.player.y = 0; return ok;
+  const ok = !G.nav.goal; G.player.x = SP.x; G.player.y = SP.y; return ok;
 })());
 check('elakadás (1,5 mp alig mozdul) után a cél törlődik, a játékos nem megy a házba', (() => {
-  const h = G.housesIn(0, 0, 3000)[0];
+  const h = NEAR[0];
   G.navClear(); G.player.x = h.x - h.w / 2 - 14; G.player.y = h.y;
   G.navSet({ x: h.x + h.w / 2 + 60, y: h.y }, [{ x: h.x + h.w / 2 + 60, y: h.y }]);   // egyenesen a házon át
   for (let i = 0; i < 200 && G.nav.goal; i++) G.updatePlayer(0.016);
   const ok = !G.nav.goal && !G.blockedAt(G.player.x, G.player.y, 4);
-  G.player.x = 0; G.player.y = 0; return ok;
+  G.player.x = SP.x; G.player.y = SP.y; return ok;
 })());
 check('távoli (> 3000 px) koppintás nem fagy le: egyenes cél lesz', (() => {
-  G.navClear(); G.player.x = 0; G.player.y = 0;
-  const s = G.worldToScreen(9000, 0); const t0 = Date.now(); G.handleTap(s[0], s[1]);
+  G.navClear(); G.player.x = SP.x; G.player.y = SP.y;
+  const s = G.worldToScreen(SP.x + 9000, SP.y); const t0 = Date.now(); G.handleTap(s[0], s[1]);
   const ok = Date.now() - t0 < 500 && G.nav.goal && G.nav.pts.length === 1; G.navClear(); return ok;
 })());
 check('házba lépéskor a koppintásos cél törlődik', (() => {
-  G.navClear(); G.player.x = 0; G.player.y = 0; G.navSet({ x: 50, y: 0 }, [{ x: 50, y: 0 }]);
-  const h = G.housesIn(0, 0, 3000)[0]; G.enterHouse(h); const a = !G.nav.goal; G.leaveHouse();
-  G.player.x = 0; G.player.y = 0; return a;
+  G.navClear(); G.player.x = SP.x; G.player.y = SP.y; G.navSet({ x: SP.x + 50, y: SP.y }, [{ x: SP.x + 50, y: SP.y }]);
+  const h = G.housesIn(SP.x, SP.y, 3000)[0]; G.enterHouse(h); const a = !G.nav.goal; G.leaveHouse();
+  G.player.x = SP.x; G.player.y = SP.y; return a;
 })());
 check('szobában koppintásra a játékos a falakon belüli pontra lép és megáll', (() => {
   G.navClear(); G.player.inHouse = null;
-  const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  const h = G.housesIn(SP.x, SP.y, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
   const r = G.player.inHouse, ox = G.W / 2 - r.rw / 2, oy = G.H / 2 - r.rh / 2;
   G.handleTap(ox + r.rw / 2 + 40, oy + r.rh / 2 - 30);
   const ok = G.nav.indoor && !!G.nav.goal;
@@ -771,24 +868,24 @@ check('szobában koppintásra a játékos a falakon belüli pontra lép és meg�
   const arrived = !G.nav.goal && Math.hypot(G.player.ix - (r.rw / 2 + 40), G.player.iy - (r.rh / 2 - 30)) < 8;
   G.handleTap(ox - 500, oy - 500);                        // a szobán kívülre: a falra szorul
   const clamped = !!G.nav.goal && G.nav.goal.x >= 16 && G.nav.goal.y >= 16;
-  G.navClear(); G.leaveHouse(); G.player.x = 0; G.player.y = 0; return ok && arrived && clamped;
+  G.navClear(); G.leaveHouse(); G.player.x = SP.x; G.player.y = SP.y; return ok && arrived && clamped;
 })());
 check('szobában ülve / alvás közben a koppintás nem csinál semmit', (() => {
-  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.navClear(); const h = G.housesIn(SP.x, SP.y, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
   G.player.sitting = 0; G.handleTap(G.W / 2, G.H / 2); const a = !G.nav.goal; G.player.sitting = null;
   G.player.inBed = true; G.handleTap(G.W / 2, G.H / 2); const b = !G.nav.goal; G.player.inBed = false;
-  G.leaveHouse(); G.player.x = 0; G.player.y = 0; return a && b;
+  G.leaveHouse(); G.player.x = SP.x; G.player.y = SP.y; return a && b;
 })());
 check('szobában ha leülünk/lefekszünk, a koppintásos cél törlődik (nem sétál tovább felálláskor)', (() => {
-  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.navClear(); const h = G.housesIn(SP.x, SP.y, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
   G.handleTap(G.W / 2, G.H / 2); G.player.sitting = 0; G.updateInterior(0.016); const a = !G.nav.goal; G.player.sitting = null;
   G.handleTap(G.W / 2, G.H / 2); G.player.inBed = true; G.updateInterior(0.016); const b = !G.nav.goal; G.player.inBed = false;
-  G.leaveHouse(); G.player.x = 0; G.player.y = 0; return a && b;
+  G.leaveHouse(); G.player.x = SP.x; G.player.y = SP.y; return a && b;
 })());
 check('szobában a nyíl lenyomása törli a koppintásos célt', (() => {
-  G.navClear(); const h = G.housesIn(0, 0, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
+  G.navClear(); const h = G.housesIn(SP.x, SP.y, 3000).find(x => x.type === 'lakohaz'); G.enterHouse(h);
   G.handleTap(G.W / 2, G.H / 2); G.keys.ArrowLeft = true; G.updateInterior(0.016); G.keys.ArrowLeft = false;
-  const ok = !G.nav.goal; G.leaveHouse(); G.player.x = 0; G.player.y = 0; return ok;
+  const ok = !G.nav.goal; G.leaveHouse(); G.player.x = SP.x; G.player.y = SP.y; return ok;
 })());
 check('navVehicleInput: előre gyorsít, a cél felé fordul, közel fékez', (() => {
   const v = { x: 0, y: 0, angle: 0, speed: 100, kind: 'auto' };
@@ -829,22 +926,22 @@ check('tapTracker: húzás és kétujjas mozdulat nem koppintás', (() => {
 })());
 check('autó: ha egy köztes útpont a fordulókörén belül van, nem kerengi örökké', (() => {
   G.navClear(); G.player.inHouse = null;
-  const v = { x: 0, y: 0, angle: 0, a: 0, speed: 520, kind: 'auto' }; G.player.riding = v;
-  const goal = { x: 700, y: 0 };
-  G.navSet(goal, [{ x: 0, y: 100 }, goal]);                             // az első útpont oldalt, a fordulókörön belül
+  const v = { x: SP.x, y: SP.y, angle: 0, a: 0, speed: 520, kind: 'auto' }; G.player.riding = v;
+  const goal = { x: SP.x + 700, y: SP.y };
+  G.navSet(goal, [{ x: SP.x, y: SP.y + 100 }, goal]);                             // az első útpont oldalt, a fordulókörön belül
   for (let i = 0; i < 2200 && G.nav.goal; i++) G.updateDriving(0.016);  // 35 s
-  const ok = !G.nav.goal; G.player.riding = null; G.navClear(); G.player.x = 0; G.player.y = 0; return ok;
+  const ok = !G.nav.goal; G.player.riding = null; G.navClear(); G.player.x = SP.x; G.player.y = SP.y; return ok;
 })());
 check('autóval koppintott pontig vezet, megérkezik és nem kerengi (15 s alatt kész)', (() => {
   G.navClear(); G.player.inHouse = null; G.player.riding = null;
-  const v = G.vehiclesIn(0, 0, 900).find(q => q.kind === 'auto') || G.vehiclesIn(0, 0, 900)[0];
+  const v = G.vehiclesIn(SP.x, SP.y, 1500).find(q => q.kind === 'auto') || G.vehiclesIn(SP.x, SP.y, 1500)[0];
   v.speed = 0; v.angle = v.a; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
   const gx = v.x + Math.cos(v.angle) * 400 + Math.cos(v.angle + 1.2) * 120, gy = v.y + Math.sin(v.angle) * 400 + Math.sin(v.angle + 1.2) * 120;
   const s = G.worldToScreen(gx, gy); G.handleTap(s[0], s[1]);
   const had = !!G.nav.goal;
   for (let i = 0; i < 940 && G.nav.goal; i++) G.updateDriving(0.016);
   const done = !G.nav.goal && Math.hypot(v.x - gx, v.y - gy) < 80;
-  G.player.riding = null; G.navClear(); G.player.x = 0; G.player.y = 0; return had && done;
+  G.player.riding = null; G.navClear(); G.player.x = SP.x; G.player.y = SP.y; return had && done;
 })());
 
 // mozgás: a jobbra nyíl nyomva a játékos x nő, és a GitHub Pages-en nincs kapcsolat
@@ -896,11 +993,11 @@ check('vehicleQuad a szöggel forgat (a=π/2 esetén más, mint a=0)', (() => {
 // --- Ház- és utcarajz ---
 check('streetStyle determinisztikus és 0..2 közötti', (() => { const a = G.streetStyle(2, 3), b = G.streetStyle(2, 3); return a === b && a >= 0 && a <= 2; })());
 check('a drawHouse és drawStreets léteznek és nem dobnak', (() => {
-  try { const h = G.housesIn(0, 0, 2400)[0]; G.drawHouse(h); G.drawStreets(); return true; } catch (e) { return false; }
+  try { const h = G.housesIn(SP.x, SP.y, 2400)[0]; G.drawHouse(h); G.drawStreets(); return true; } catch (e) { return false; }
 })());
 check('drawHomeDetails (kémény + kertkapu) létezik és a lakóházra nem dob hibát', (() => {
   if (typeof G.drawHomeDetails !== 'function') return false;
-  const lak = G.housesIn(0, 0, 6000).find(h => h.type === 'lakohaz');
+  const lak = G.housesIn(SP.x, SP.y, 4000).find(h => h.type === 'lakohaz');
   try { G.drawHouse(lak); return true; } catch (e) { return false; }
 })());
 

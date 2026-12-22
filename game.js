@@ -57,90 +57,21 @@ function goFullscreenOnce() {
   } catch (e) { /* nem támogatott (pl. iOS Safari) */ }
 }
 
-// ===== Világ (végtelen, determinisztikus generálás) – ADR-0003 =====
-// Minden a pozícióból számolódik: nincs világbejárás, mindig csak a kamera körüli cellák.
-const ROAD_SPACING = 600;        // az utak (rácsvonalak) távolsága px-ben
-const ROAD_HALF = 52;            // az úttest fél-szélessége (az útvonaltól mérve) – 2× szélesebb út
+// ===== Világ (végtelen, determinisztikus, régió-alapú) – ADR-0003, a world.js-ből =====
+// A világ (városok, utak, táj, házak, fák, járműhelyek) a world.js `World` moduljából jön; itt csak a
+// játék-oldali burkolók vannak (azonos alakú objektumok, mint korábban). A World objektumai MEGOSZTOTTAK
+// (gyorsítótár): a game.js sosem módosítja őket – ha kell, másolatot készít.
+const VIEW_PAD = 600;            // a rajztávolság ráhagyása a látótér sugarán túl (px)
 
-// a hash és a rand01 a world.js-ből jön (a játékban és a tesztekben ugyanaz a függvény)
-const { hash32, rand01 } = World;
-
-// a legközelebbi vízszintes és függőleges rácsvonal
-function nearestRoad(x, y) {
-  return { x: Math.round(x / ROAD_SPACING) * ROAD_SPACING, y: Math.round(y / ROAD_SPACING) * ROAD_SPACING };
-}
-// úton van-e (bármelyik rácsvonal úttestjén belül)
-function onRoad(x, y) {
-  const r = nearestRoad(x, y);
-  return Math.abs(x - r.x) <= ROAD_HALF || Math.abs(y - r.y) <= ROAD_HALF;
-}
-
-// Házak vizuális változatossága (ADR-0008) – a seedből, az ütközéstől függetlenül.
-const HOUSE_WALLS = ['#b85c4a', '#d9a05b', '#6f8f6a', '#5b7fa6', '#c9b47e', '#9a6fa0', '#c77f9e', '#7a8a99'];
-const HOUSE_ROOFS = ['#8a3b2e', '#5a4632', '#394a5a', '#6b5641', '#3f5e46'];
-const SPECIAL_WALLS = ['#8a8f98', '#9aa6b2', '#7f93a8', '#86a0a6', '#9c9aa8'];   // hűvös/semleges: a speciális épületeknek
-const ROOF_TYPES = ['nyereg', 'sator', 'lapos'];
-const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
-// determinisztikus típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
-function houseType(seed) {
-  const r = (seed >>> 12) % 10;
-  if (r < 5) return 'lakohaz';
-  return HOUSE_TYPES[1 + ((seed >>> 16) % 5)];     // gyar..etterem
-}
-
-// Egy háztömb (két szomszédos rácsvonal közötti négyzet) determinisztikus házai.
-// A tömböt a bal-felső sarkának rácsindexe (gx, gy) azonosítja.
-const HOUSE_MARGIN = 70;         // a tömb szélétől (úttól) befelé ennyivel kezdődnek a házak
-// takarja-e az „o" ház a „h" ház ajtaját? (o a kamerához közelebb van ÉS a vetített ajtóra lóg)
-// a kamera a -x,-y felől néz: a door a py falon (h alatt); egy előtte álló ház (nagyobb x+y) takar.
-function occludesDoor(o, h) {
-  if (o === h) return false;
-  if (o.x + o.y <= h.x + h.y) return false;              // o nincs a kamerához közelebb (nem takarhat)
-  // az ajtó képernyő-pozíciója fölé lóg-e o alaprajza (kis ráhagyással)
-  const pad = 14;
-  return Math.abs(o.x - h.door.x) < o.w / 2 + pad && Math.abs(o.y - h.door.y) < o.h / 2 + pad;
-}
-// egy fa a ház ajtaja elé esik-e (lombja eltakarná)
-function treeBlocksDoor(t, h) {
-  return Math.hypot(t.x - h.door.x, t.y - h.door.y) < 46;   // a fa (törzs+lomb) túl közel az ajtóhoz
-}
-function housesInBlock(gx, gy) {
-  const bx = gx * ROAD_SPACING, by = gy * ROAD_SPACING;     // a tömb bal-felső sarka (rácsvonal)
-  const x0 = bx + HOUSE_MARGIN, y0 = by + HOUSE_MARGIN;
-  const inner = ROAD_SPACING - 2 * HOUSE_MARGIN;
-  const out = [];
-  const cols = 2, rows = 2, cw = inner / cols, ch = inner / rows;
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    if (rand01(gx * 7 + c, gy * 7 + r, 11) < 0.25) continue;   // néhány üres telek
-    const seed = hash32(gx * 101 + c, gy * 101 + r);
-    const type = houseType(seed);
-    const special = type !== 'lakohaz';
-    // lakóház: kisebb/alacsonyabb + meleg paletta; speciális épület: nagyobb/magasabb + hűvös paletta
-    const w = special ? 120 + Math.floor(rand01(gx + c, gy + r, 1) * 50) : 80 + Math.floor(rand01(gx + c, gy + r, 1) * 30);
-    const h = special ? 120 + Math.floor(rand01(gx + c, gy + r, 2) * 50) : 80 + Math.floor(rand01(gx + c, gy + r, 2) * 30);
-    const cx = x0 + c * cw + cw / 2, cy = y0 + r * ch + ch / 2;
-    // az ajtó MINDIG a kamera felőli (elülső, py) falon: így mindig látszik és elölről megközelíthető
-    const door = { x: cx, y: cy + h / 2 + 16 };
-    out.push({
-      x: cx, y: cy, w, h, door, seed, type,
-      wall: special ? SPECIAL_WALLS[seed % SPECIAL_WALLS.length] : HOUSE_WALLS[seed % HOUSE_WALLS.length],
-      roof: HOUSE_ROOFS[(seed >>> 3) % HOUSE_ROOFS.length],
-      roofType: special ? 'lapos' : ROOF_TYPES[(seed >>> 6) % ROOF_TYPES.length],   // a speciális épület lapos tetős (hivatalos jelleg)
-      height: special ? 70 + ((seed >>> 9) % 3) * 16 : 34 + ((seed >>> 9) % 3) * 12,   // speciális magasabb
-    });
-  }
-  // a takart (hátsó) házat kihagyjuk: ha az ajtaját egy előtte álló ház eltakarná
-  return out.filter(h => !out.some(o => occludesDoor(o, h)));
-}
-// a (cx, cy) körüli sugárban lévő összes ház (csak a közeli tömböket nézzük)
-function housesIn(cx, cy, radius) {
-  const out = [];
-  const g0x = Math.floor((cx - radius) / ROAD_SPACING), g1x = Math.floor((cx + radius) / ROAD_SPACING);
-  const g0y = Math.floor((cy - radius) / ROAD_SPACING), g1y = Math.floor((cy + radius) / ROAD_SPACING);
-  for (let gy = g0y; gy <= g1y; gy++) for (let gx = g0x; gx <= g1x; gx++)
-    for (const h of housesInBlock(gx, gy)) if (Math.hypot(h.x - cx, h.y - cy) <= radius) out.push(h);
-  return out;
-}
+// a hash, a paletták és a háztípus a world.js-ből jön (a játékban és a tesztekben ugyanaz)
+const { hash32, rand01, HOUSE_WALLS, HOUSE_ROOFS, SPECIAL_WALLS, ROOF_TYPES, HOUSE_TYPES, houseType, coversDoor, treeBlocksDoor } = World;
+const TREE_R = World.C.TREE_R;   // a fatörzs ütközési sugara
+// úton van-e (bármelyik út/utca folyosóján belül)
+function onRoad(x, y) { return World.onRoad(x, y); }
+// a (cx, cy) körüli sugárban lévő házak (a World befoglaló-téglalap szerint szűr)
+function housesIn(cx, cy, radius) { return World.housesIn(cx, cy, radius); }
+// a kezdőpont: a (0,0) város főutcáján, szabad helyen
+function spawnPoint() { return World.spawnPoint(); }
 
 // ha a (p.x,p.y) pont a (cx,cy) középpontú, w×h téglalapon (pad ráhagyással) belül van,
 // a legkisebb elmozdulással kitolja a legközelebbi élre
@@ -155,15 +86,15 @@ function pushOutOfRect(p, cx, cy, w, h, pad) {
 }
 // a pontot (játékos/jármű) kitolja minden közeli házból
 function collideHouses(p, pad) {
-  for (const h of housesIn(p.x, p.y, ROAD_SPACING)) pushOutOfRect(p, h.x, h.y, h.w, h.h, pad);
+  for (const h of housesIn(p.x, p.y, pad + 40)) pushOutOfRect(p, h.x, h.y, h.w, h.h, pad);   // a World a ház felméretével is bővít
 }
 
-// Elérhető (parkoló) járművek az útkereszteződések közelében, determinisztikusan.
+// Elérhető (parkoló) járművek az országutak padkáján (World.vehicleSlotsIn), determinisztikusan.
 // Nincs AI-forgalom; ezek csak be-/felszállható járművek (ADR-0004).
 // Kivétel a determinisztikus világ alól (ADR-0009): a mozgatott járművek az új helyükön
 // maradnak, és localStorage-ba mentődnek. A kulcs a jármű formula-ID-je.
 const movedVehicles = new Map();                     // id → { x, y, angle, speed, kind, color }
-const VEH_KEY = 'szofi.vehicles';
+const VEH_KEY = 'cica.vehicles2';                  // új világ → új kulcs; a régi (szofi.vehicles) tartalma kimarad
 function loadVehicles() {
   try {
     const raw = (typeof localStorage !== 'undefined' && localStorage.getItem(VEH_KEY)) || null;
@@ -181,76 +112,47 @@ function saveVehicles() {
 }
 function setVehicleMoved(id, v) { movedVehicles.set(id, { x: v.x, y: v.y, angle: v.angle, speed: v.speed || 0, kind: v.kind, color: v.color }); }
 
-function vehiclesInCell(gx, gy) {
-  if (rand01(gx, gy, 31) < 0.45) return [];                 // nem minden kereszteződésnél van jármű
-  const rx = gx * ROAD_SPACING, ry = gy * ROAD_SPACING;     // a kereszteződés
-  const kind = rand01(gx, gy, 32) < 0.5 ? 'auto' : 'lo';
-  const along = rand01(gx, gy, 33) < 0.5;                   // vízszintes vagy függőleges út mentén parkol
-  const off = 120 + Math.floor(rand01(gx, gy, 34) * 200);
-  const x = along ? rx + off : rx, y = along ? ry : ry + off;
-  const a = along ? 0 : Math.PI / 2;
-  const id = 'v_' + gx + '_' + gy;
-  const m = movedVehicles.get(id);                          // ha mozgattuk, az új helyén áll
-  if (m) return [{ x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, id }];
-  return [{ x, y, a, kind, speed: 0, angle: a,
-            color: kind === 'auto' ? '#d42020' : '#8a5a2b', id }];
-}
+// a (cx, cy) körüli sugárban álló járművek: a világ járműhelyei (másolatként, mert a World objektumai
+// megosztottak), a mozgatottak az új helyükön (a formula-helyükön már nem)
+function vehicleFrom(id, m) { return { x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, id }; }
 function vehiclesIn(cx, cy, radius) {
-  const out = [], seen = new Set();
-  const add = v => { if (!seen.has(v.id) && Math.hypot(v.x - cx, v.y - cy) <= radius) { seen.add(v.id); out.push(v); } };
-  const g0x = Math.floor((cx - radius) / ROAD_SPACING), g1x = Math.floor((cx + radius) / ROAD_SPACING);
-  const g0y = Math.floor((cy - radius) / ROAD_SPACING), g1y = Math.floor((cy + radius) / ROAD_SPACING);
-  for (let gy = g0y; gy <= g1y; gy++) for (let gx = g0x; gx <= g1x; gx++)
-    for (const v of vehiclesInCell(gx, gy)) add(v);
-  // a mozgatott járművek más cellába is sodródhattak, mint amiben a formula-ID-jük iterál – ezeket külön is nézzük
-  for (const [id, m] of movedVehicles) if (!seen.has(id)) add({ x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, id });
+  const out = [];
+  for (const s of World.vehicleSlotsIn(cx, cy, radius)) {
+    if (movedVehicles.has(s.id)) continue;
+    out.push({ x: s.x, y: s.y, a: s.a, kind: s.kind, speed: 0, angle: s.a, color: s.color, id: s.id });
+  }
+  for (const [id, m] of movedVehicles) if (Math.hypot(m.x - cx, m.y - cy) <= radius) out.push(vehicleFrom(id, m));
   return out;
 }
 
-// Fák a háztömbökben, determinisztikusan a seedből, az úttól és a házaktól távol.
-const TREE_R = 16;               // a törzs ütközési sugara
-function treesInBlock(gx, gy) {
-  const bx = gx * ROAD_SPACING, by = gy * ROAD_SPACING;
-  const out = [];
-  for (let i = 0; i < 3; i++) {                         // tömbönként pár fa
-    const rx = rand01(gx * 13 + i, gy * 13, 71), ry = rand01(gx * 13, gy * 13 + i, 72);
-    const x = bx + HOUSE_MARGIN + rx * (ROAD_SPACING - 2 * HOUSE_MARGIN);
-    const y = by + HOUSE_MARGIN + ry * (ROAD_SPACING - 2 * HOUSE_MARGIN);
-    if (onRoad(x, y)) continue;                          // ne az úton
-    out.push({ x, y, r: TREE_R, big: rand01(gx + i, gy, 73) > 0.5 });
-  }
-  // a ház ajtaja elé eső fát kihagyjuk (a szomszéd tömbök házait is nézve, mert az ajtó átnyúlhat)
-  const nearbyHouses = [];
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (const h of housesInBlock(gx + dx, gy + dy)) nearbyHouses.push(h);
-  return out.filter(t => !nearbyHouses.some(h => treeBlocksDoor(t, h)));
+// Fák (erdő, szórt, kerti) a World-ből: [{x,y,r,big}] – az úttól, házaktól, ajtóktól, tavaktól távol.
+function treesIn(cx, cy, radius) { return World.treesIn(cx, cy, radius); }
+// kör-akadályból kitolás: a sugáron (+pad) kívülre, a középpontból kifelé
+function pushOutOfCircle(p, c, pad) {
+  const dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy), min = c.r + pad;
+  if (d >= min) return false;
+  const ux = d > 0 ? dx / d : 1, uy = d > 0 ? dy / d : 0;   // a középpontban is: adott irányba tolunk
+  p.x = c.x + ux * min; p.y = c.y + uy * min;
+  return true;
 }
-function treesIn(cx, cy, radius) {
-  const out = [];
-  const g0x = Math.floor((cx - radius) / ROAD_SPACING), g1x = Math.floor((cx + radius) / ROAD_SPACING);
-  const g0y = Math.floor((cy - radius) / ROAD_SPACING), g1y = Math.floor((cy + radius) / ROAD_SPACING);
-  for (let gy = g0y; gy <= g1y; gy++) for (let gx = g0x; gx <= g1x; gx++)
-    for (const t of treesInBlock(gx, gy)) if (Math.hypot(t.x - cx, t.y - cy) <= radius) out.push(t);
-  return out;
-}
-function collideTrees(p, pad) {                          // kör-akadály: kitol a sugáron kívülre
-  for (const t of treesIn(p.x, p.y, ROAD_SPACING)) {
-    const dx = p.x - t.x, dy = p.y - t.y, d = Math.hypot(dx, dy), min = t.r + pad;
-    if (d < min) {                                       // belül (a középpontban is: adott irányba tolunk)
-      const ux = d > 0 ? dx / d : 1, uy = d > 0 ? dy / d : 0;
-      p.x = t.x + ux * min; p.y = t.y + uy * min;
-    }
-  }
+function collideTrees(p, pad) { for (const t of treesIn(p.x, p.y, pad + 60)) pushOutOfCircle(p, t, pad); }
+// tó- és hegykörök (World.circlesIn): a fákhoz hasonlóan kitolnak; az egymásba lógó körök miatt
+// néhány kört megyünk, amíg egyikben sem vagyunk
+function collideTerrain(p, pad) {
+  const cs = World.circlesIn(p.x, p.y, pad + 40);
+  for (let k = 0; k < 4; k++) { let moved = false; for (const c of cs) if (pushOutOfCircle(p, c, pad)) moved = true; if (!moved) break; }
 }
 
 // ===== Útkeresés (ADR-0016) =====
-// A* egy rácson a kiindulás és a cél köré vett ablakban; az akadályok (házak, fák) EGYSZER gyűlnek ki.
+// A* egy rácson a kiindulás és a cél köré vett ablakban; az akadályok (házak, fák, tó- és hegykörök) EGYSZER gyűlnek ki.
 // Korlátos (távolság + csomópontszám), hogy sosem fagyaszthassa a játékot; nincs út → null.
 const PATH_CELL = 20, PATH_MAX = 3000, PATH_MARGIN = 240, PATH_NODES = 12000, PATH_SNAP = 8;
 const CLEAR_FOOT = 12, CLEAR_VEH = 40;       // a szereplő/jármű sugara az akadályoktól
-function collectObstacles(cx, cy, r) { return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60) }; }
+function collectObstacles(cx, cy, r) { return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles: World.circlesIn(cx, cy, r + 60) }; }
 function isBlocked(o, x, y, clear) {
   for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
   for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
+  for (const c of o.circles || []) if (Math.hypot(x - c.x, y - c.y) < c.r + clear) return true;   // tó, hegy
   return false;
 }
 function lineClearO(o, x0, y0, x1, y1, clear) {
@@ -258,15 +160,29 @@ function lineClearO(o, x0, y0, x1, y1, clear) {
   for (let i = 0; i <= n; i++) if (isBlocked(o, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, clear)) return false;
   return true;
 }
-function blockedAt(x, y, clear) { return isBlocked(collectObstacles(x, y, ROAD_SPACING), x, y, clear); }
+function blockedAt(x, y, clear) { return isBlocked(collectObstacles(x, y, clear + 60), x, y, clear); }
 function lineClear(x0, y0, x1, y1, clear) {
   return lineClearO(collectObstacles((x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2 + 100), x0, y0, x1, y1, clear);
 }
 function findPath(x0, y0, x1, y1, clear) {
   const dist = Math.hypot(x1 - x0, y1 - y0);
   if (dist > PATH_MAX) return null;
-  const bx0 = Math.min(x0, x1) - PATH_MARGIN, by0 = Math.min(y0, y1) - PATH_MARGIN;
-  const bx1 = Math.max(x0, x1) + PATH_MARGIN, by1 = Math.max(y0, y1) + PATH_MARGIN;
+  let bx0 = Math.min(x0, x1) - PATH_MARGIN, by0 = Math.min(y0, y1) - PATH_MARGIN;
+  let bx1 = Math.max(x0, x1) + PATH_MARGIN, by1 = Math.max(y0, y1) + PATH_MARGIN;
+  // a nagy kör-akadályok (tó, hegy) nem férnek a szokásos ablakba: az ablakot kitoljuk, hogy a
+  // belelógó körök (+ a szereplő sugara + két cella) teljesen beleférjenek, és így körbe lehessen menni
+  for (let k = 0; k < 3; k++) {
+    let grew = false;
+    for (const c of World.circlesIn((bx0 + bx1) / 2, (by0 + by1) / 2, Math.hypot(bx1 - bx0, by1 - by0) / 2)) {
+      if (c.x + c.r < bx0 || c.x - c.r > bx1 || c.y + c.r < by0 || c.y - c.r > by1) continue;   // nem lóg az ablakba
+      const m = c.r + clear + 2 * PATH_CELL;
+      if (c.x - m < bx0) { bx0 = c.x - m; grew = true; }
+      if (c.x + m > bx1) { bx1 = c.x + m; grew = true; }
+      if (c.y - m < by0) { by0 = c.y - m; grew = true; }
+      if (c.y + m > by1) { by1 = c.y + m; grew = true; }
+    }
+    if (!grew) break;
+  }
   const o = collectObstacles((bx0 + bx1) / 2, (by0 + by1) / 2, Math.hypot(bx1 - bx0, by1 - by0) / 2);
   if (lineClearO(o, x0, y0, x1, y1, clear)) return [{ x: x1, y: y1 }];       // szabad terep: egyenes
   const cols = Math.ceil((bx1 - bx0) / PATH_CELL), rows = Math.ceil((by1 - by0) / PATH_CELL);
@@ -434,7 +350,8 @@ function animalsIn(cx, cy, radius) {                     // a közeli házak ál
 // ===== Játékos =====
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
-const player = { x: 0, y: 0, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, schoolWord: '', schoolMath: [] };
+const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, schoolWord: '', schoolMath: [] };
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
@@ -538,7 +455,7 @@ function updatePlayer(dt) {
     const d = navStepFoot(dt);                       // koppintásos cél: az útvonalon haladunk
     if (d) { player.x += d.x * SPEED * dt; player.y += d.y * SPEED * dt; player.a = Math.atan2(d.y, d.x); }
   }
-  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); }
+  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); }
 }
 
 // ===== Közös járműfizika (autó + ló), irányított – ADR-0004 =====
@@ -559,6 +476,7 @@ function updateVehiclePhysics(v, input, dt) {
   v.a = v.angle;
   collideHouses(v, 14);
   collideTrees(v, 12);
+  collideTerrain(v, 14);
 }
 
 const ENTER_RANGE = 34;          // a jármű TESTÉNEK széléhez mért távolság, ennyin belül lehet be-/felszállni
@@ -1011,7 +929,7 @@ function screenToWorldDir(dx, dy) {
 function depthKey(wx, wy) { return (wx + wy) * ISO_Y; }
 // a kamera körüli rajzolandók listája (ház/jármű/másik/saját), mélység szerint rendezve
 function buildDrawList() {
-  const R = (Math.hypot(W, H)) / (2 * ISO_Y) + ROAD_SPACING;   // izo-látótér sugara világban
+  const R = (Math.hypot(W, H)) / (2 * ISO_Y) + VIEW_PAD;   // izo-látótér sugara világban
   const list = [];
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, key: depthKey(t.x, t.y) });
@@ -1042,7 +960,7 @@ function buildDrawList() {
   return list;
 }
 
-// a kereszteződés burkolat-stílusa (0..2), determinisztikusan a rácsindexből
+// burkolat-stílus (0..2), determinisztikusan két egész indexből (a 8. lépés rajza dönt a sorsáról)
 function streetStyle(gx, gy) { return hash32(gx, gy) % 3; }
 
 // izo sokszög kitöltése világ-pontok tömbjéből (z-vel)
@@ -1057,18 +975,23 @@ const shade = (hex, f) => {                           // f>0 sötétít, f<0 vil
   return `rgb(${d(r)},${d(g)},${d(b)})`;
 };
 
-// utak izometrikusan: aszfalt sávok a rácsvonalak mentén + felezővonal
+// ÁTMENETI (a 8. lépés cseréli): az utak (World.roadsNear) szakaszonként kitöltött sávként, a tó- és
+// hegykörök egyszerű lapos foltként – hogy a láthatatlan akadály ne lepje meg a játékost
 function drawStreets() {
-  const R = Math.hypot(W, H) / (2 * ISO_Y) + ROAD_SPACING;
-  const g0 = Math.floor((player.x - R) / ROAD_SPACING), g1 = Math.ceil((player.x + R) / ROAD_SPACING);
-  const h0 = Math.floor((player.y - R) / ROAD_SPACING), h1 = Math.ceil((player.y + R) / ROAD_SPACING);
-  for (let gx = g0; gx <= g1; gx++) {                 // függőleges utak (állandó világ-x)
-    const rx = gx * ROAD_SPACING;
-    fillIsoPoly([[rx - ROAD_HALF, player.y - R], [rx + ROAD_HALF, player.y - R], [rx + ROAD_HALF, player.y + R], [rx - ROAD_HALF, player.y + R]], '#394a5a');
+  const R = Math.hypot(W, H) / (2 * ISO_Y) + VIEW_PAD;
+  for (const c of World.circlesIn(player.x, player.y, R)) {
+    const pts = []; for (let k = 0; k < 20; k++) { const t = k / 20 * Math.PI * 2; pts.push([c.x + Math.cos(t) * c.r, c.y + Math.sin(t) * c.r]); }
+    fillIsoPoly(pts, c.kind === 'to' ? '#3d6f9e' : '#6d6a64');
   }
-  for (let gy = h0; gy <= h1; gy++) {                 // vízszintes utak (állandó világ-y)
-    const ry = gy * ROAD_SPACING;
-    fillIsoPoly([[player.x - R, ry - ROAD_HALF], [player.x + R, ry - ROAD_HALF], [player.x + R, ry + ROAD_HALF], [player.x - R, ry + ROAD_HALF]], '#39424d');
+  for (const road of World.roadsNear(player.x, player.y, R)) {
+    const hw = road.w / 2, col = road.kind === 'utca' ? '#39424d' : '#394a5a';
+    for (let i = 1; i < road.pts.length; i++) {
+      const p = road.pts[i - 1], q = road.pts[i], len = Math.hypot(q.x - p.x, q.y - p.y);
+      if (!len) continue;
+      const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len, nx = -uy * hw, ny = ux * hw;
+      const ex = ux * 4, ey = uy * 4;                  // kis átfedés, hogy a kanyarban ne legyen rés
+      fillIsoPoly([[p.x - ex + nx, p.y - ey + ny], [q.x + ex + nx, q.y + ey + ny], [q.x + ex - nx, q.y + ey - ny], [p.x - ex - nx, p.y - ey - ny]], col);
+    }
   }
 }
 
@@ -1440,7 +1363,7 @@ function draw() {
 }
 
 // ===== Többjátékos mód (ADR-0002) =====
-// Csak a játékos helyzete utazik; a világ (itt még csak a rács) képletből mindenhol egyezik.
+// Csak a játékos helyzete utazik; a világ (world.js) képletből mindenhol egyezik.
 // A protokoll megegyezik a szerverével: küldés { t:'state', s:{...} }, fogadás
 // { t:'hello', id } és { t:'players', list:[...] }.
 const NET_SEND = 0.1;                                 // ennyi időnként küldjük a helyzetünket (mp)
@@ -1468,7 +1391,7 @@ function netDrop(name, x, y) { if (net.online && net.ws) { try { net.ws.send(JSO
 function netTake(id) { if (net.online && net.ws) { try { net.ws.send(JSON.stringify(buildTake(id))); return true; } catch (e) { /* a következő körben */ } } return false; }
 
 // offline (nincs szerver, pl. GitHub Pages): a letett tárgyak helyben, localStorage-ban
-const LOCAL_ITEMS_KEY = 'cica.items';
+const LOCAL_ITEMS_KEY = 'cica.items2';                // új világ → új kulcs (a régi koordináták nem kerülnek át)
 let localDropped = [], localItemId = 1;
 try { const raw = (typeof localStorage !== 'undefined' && localStorage.getItem(LOCAL_ITEMS_KEY)) || null; if (raw) { localDropped = JSON.parse(raw) || []; localItemId = localDropped.reduce((m, it) => Math.max(m, it.id || 0), 0) + 1; } } catch (e) { /* üres/hibás */ }
 function saveLocalItems() { try { if (typeof localStorage !== 'undefined') localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(localDropped)); } catch (e) { /* nem kritikus */ } }
@@ -1557,13 +1480,13 @@ if (typeof global !== 'undefined') {
     resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
     buildDrop, buildTake, netDrop, netTake,
     get localDropped() { return localDropped; }, dropHere, takeItem, groundItems,
-    hash32, rand01, onRoad, nearestRoad, ROAD_SPACING, ROAD_HALF,
-    housesIn, housesInBlock, HOUSE_MARGIN,
+    hash32, rand01, onRoad, spawnPoint, VIEW_PAD,
+    housesIn, coversDoor,
     HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
     HOUSE_TYPES, houseType, houseSign,
-    pushOutOfRect, collideHouses,
-    vehiclesIn, vehiclesInCell,
-    treesIn, treesInBlock, collideTrees, TREE_R, occludesDoor, treeBlocksDoor,
+    pushOutOfRect, pushOutOfCircle, collideHouses, collideTerrain, collectObstacles,
+    vehiclesIn,
+    treesIn, collideTrees, TREE_R, treeBlocksDoor,
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, vehicleReach,
