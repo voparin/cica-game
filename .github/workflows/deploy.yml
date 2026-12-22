@@ -43,11 +43,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Publikálandó fájlok összegyűjtése
         run: |
-          mkdir _site && cp index.html world.js game.js _site/
-          # a world.js és a game.js címe minden kiadásnál más, így a böngésző nem a régi, tárolt változatot futtatja
+          mkdir _site && cp index.html world.js traffic.js game.js _site/
+          # a world.js, a traffic.js és a game.js címe minden kiadásnál más, így a böngésző nem a régi, tárolt változatot futtatja
           sed -i "s|src=\"world.js\"|src=\"world.js?v=${GITHUB_SHA}\"|" _site/index.html
+          sed -i "s|src=\"traffic.js\"|src=\"traffic.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"game.js\"|src=\"game.js?v=${GITHUB_SHA}\"|" _site/index.html
           grep -q "world.js?v=${GITHUB_SHA}" _site/index.html
+          grep -q "traffic.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "game.js?v=${GITHUB_SHA}" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

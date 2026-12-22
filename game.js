@@ -536,6 +536,92 @@ function vehicleReach(v, x, y) {
   const lx = dx * c + dy * sn, ly = -dx * sn + dy * c;          // a jármű saját koordinátái
   return Math.hypot(Math.max(Math.abs(lx) - b.hl, 0), Math.max(Math.abs(ly) - b.hw, 0));
 }
+
+// ===== Forgalom (traffic.js): szabálykövető autók a játékos körül – rajz, tömör ütközés =====
+// A szimuláció a traffic.js-ben (tiszta, determinisztikus); itt csak léptetjük, rajzoljuk, és ütköztetjük a játékossal.
+// A forgalmi autók NEM akadályok az útkeresőnek (mozognak; nincsenek a collectObstacles-ban), de tömörek: a játékos
+// járműve / a gyalogos kitolódik a testükből (checkTrafficHits).
+let traffic = typeof Traffic !== 'undefined' ? Traffic.create(World) : null;
+const TRAFFIC_PAD = 200;           // a képernyő sarkán túli ráhagyás (világ-px) a forgalom nézet-sugarához
+const TRAFFIC_FADE = 0.6;          // ha egy autó a képernyőn belül tűnik el (zsákutca vége), ennyi mp alatt elhalványul
+const TRAFFIC_COOLDOWN = 1.0;      // ugyanazzal az autóval ennyi mp-en belül nem számolunk újabb ütközést (lassítás / rázkódás)
+const TRAFFIC_PUSH = 20;           // a meglökött forgalmi autó eltolása (px; a traffic.js korlátozza és elhalasztja)
+const trafficSeen = new Map();     // id → az előző lépés utáni helyzet (az eltűnés észleléséhez)
+const trafficGhosts = [];          // [{ id, x, y, a, speed, model, color, t }] – elhalványuló, nem tömör autók
+const trafficHits = new Map();     // autó id → az utolsó számolt ütközés ideje (trafficClock)
+let trafficClock = 0;
+// a forgalom nézet-sugara: a képernyő sarkának világ-távolsága + ráhagyás (a viewRadius ~2,5× nagyobb a látottnál – azzal a
+// spawn túl messze lenne, és alig látszana autó); legfeljebb a viewRadius
+function trafficViewR() {
+  const u = W / (2 * ISO_X), v = H / (2 * ISO_Y);
+  return Math.min(viewRadius(), Math.sqrt((u * u + v * v) / 2) + TRAFFIC_PAD);
+}
+function resetTraffic() {
+  traffic = typeof Traffic !== 'undefined' ? Traffic.create(World) : null;
+  trafficSeen.clear(); trafficGhosts.length = 0; trafficHits.clear();
+}
+function updateTraffic(dt) {
+  if (!traffic || player.inHouse || !(dt > 0)) return;  // házban nincs forgalom-lépés
+  const v = player.riding, rr = trafficViewR();
+  traffic.step(dt, worldClock(), { x: player.x, y: player.y, r: rr,
+    player: { x: player.x, y: player.y, riding: v ? { x: v.x, y: v.y, a: v.a, speed: v.speed, kind: v.kind } : null, inHouse: null } });
+  // a képernyőn belül eltűnő autó (az út vége csatlakozás nélkül) nem „pukkan” el: továbbgurulva elhalványul
+  for (let i = trafficGhosts.length - 1; i >= 0; i--) {
+    const g = trafficGhosts[i];
+    g.t -= dt; g.x += Math.cos(g.a) * g.speed * dt; g.y += Math.sin(g.a) * g.speed * dt;
+    if (g.t <= 0) trafficGhosts.splice(i, 1);
+  }
+  const now = new Set();
+  for (const c of traffic.cars) now.add(c.id);
+  for (const [id, s] of trafficSeen) if (!now.has(id) && Math.hypot(s.x - player.x, s.y - player.y) < rr && trafficGhosts.length < 8) trafficGhosts.push({ ...s, id, t: TRAFFIC_FADE });
+  trafficSeen.clear();
+  for (const c of traffic.cars) trafficSeen.set(c.id, { x: c.x, y: c.y, a: c.a, speed: c.speed, model: c.model, color: c.color });
+}
+// két elforgatott téglalap (SAT): null, ha nem metszik egymást; különben a legkisebb kitolás { nx, ny, d } (a-t ennyivel
+// kell n irányba tolni, hogy szétváljanak)
+function obbPush(ax, ay, aa, ahl, ahw, bx, by, ba, bhl, bhw) {
+  const ca = Math.cos(aa), sa = Math.sin(aa), cb = Math.cos(ba), sb = Math.sin(ba);
+  const axes = [[ca, sa], [-sa, ca], [cb, sb], [-sb, cb]], dx = bx - ax, dy = by - ay;
+  let best = null;
+  for (const [nx, ny] of axes) {
+    const ra = ahl * Math.abs(ca * nx + sa * ny) + ahw * Math.abs(-sa * nx + ca * ny);
+    const rb = bhl * Math.abs(cb * nx + sb * ny) + bhw * Math.abs(-sb * nx + cb * ny);
+    const p = dx * nx + dy * ny, o = ra + rb - Math.abs(p);
+    if (o <= 0) return null;
+    if (!best || o < best.d) best = { nx: p > 0 ? -nx : nx, ny: p > 0 ? -ny : ny, d: o };
+  }
+  return best;
+}
+function checkTrafficHits(dt) {
+  trafficClock += dt > 0 ? dt : 0;
+  for (const [id, t0] of trafficHits) if (trafficClock - t0 > TRAFFIC_COOLDOWN) trafficHits.delete(id);   // korlátos
+  if (!traffic || player.inHouse) return;
+  const hb = VEH_BODY.auto, v = player.riding;
+  for (const c of traffic.cars) {
+    if (Math.abs(c.x - player.x) > 220 || Math.abs(c.y - player.y) > 220) continue;
+    if (v) {
+      const b = VEH_BODY[v.kind] || VEH_BODY.auto, va = v.a != null ? v.a : v.angle || 0;
+      const p = obbPush(v.x, v.y, va, b.hl, b.hw, c.x, c.y, c.a, hb.hl, hb.hw);
+      if (!p) continue;
+      v.x += p.nx * (p.d + 0.5); v.y += p.ny * (p.d + 0.5);   // szétlökés: a következő képkockán nincs átfedés
+      player.x = v.x; player.y = v.y;
+      if (!trafficHits.has(c.id) && Math.abs(v.speed || 0) >= HIT_SPEED) {
+        trafficHits.set(c.id, trafficClock);
+        v.speed *= HIT_SLOW; camShake = SHAKE_T;
+        traffic.bump(c, { x: -p.nx * TRAFFIC_PUSH, y: -p.ny * TRAFFIC_PUSH });
+      }
+    } else {
+      // gyalogos: kitolás a test (+ a játékos sugara) széléig, a kisebb behatolás irányában; sebzés nincs
+      const pad = 10, cs = Math.cos(c.a), sn = Math.sin(c.a), dx = player.x - c.x, dy = player.y - c.y;
+      const lx = dx * cs + dy * sn, ly = -dx * sn + dy * cs, ox = hb.hl + pad - Math.abs(lx), oy = hb.hw + pad - Math.abs(ly);
+      if (ox <= 0 || oy <= 0) continue;
+      let nx = lx, ny = ly;
+      if (ox < oy) nx = Math.sign(lx || 1) * (hb.hl + pad + 0.5); else ny = Math.sign(ly || 1) * (hb.hw + pad + 0.5);
+      player.x = c.x + nx * cs - ny * sn; player.y = c.y + nx * sn + ny * cs;
+    }
+  }
+}
+
 function toggleVehicle() {
   if (player.inHouse) return;                             // házban nincs jármű
   if (player.riding) {                                    // kiszállás a jármű mellé
@@ -1000,6 +1086,10 @@ function buildDrawList() {
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
     list.push({ type: v.kind === 'lo' ? 'horse' : 'car', wx: v.x, wy: v.y, a: v.a, color: v.color, model: v.model, key: depthKey(v.x, v.y) });
+  }
+  if (traffic) {                                         // forgalmi autók (névtábla nélkül) + a képernyőn belül eltűnők elhalványulva
+    for (const c of traffic.cars) list.push({ type: 'car', wx: c.x, wy: c.y, a: c.a, color: c.color, model: c.model, key: depthKey(c.x, c.y), traffic: true });
+    for (const g of trafficGhosts) list.push({ type: 'car', wx: g.x, wy: g.y, a: g.a, color: g.color, model: g.model, key: depthKey(g.x, g.y), traffic: true, alpha: Math.max(0, g.t / TRAFFIC_FADE) });
   }
   for (const o of net.others.values()) {
     const key = depthKey(o.x, o.y);
@@ -1666,7 +1756,10 @@ function drawCity() {
     else if (e.type === 'fa') drawTree(sx, sy, e.big);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
-    else if (e.type === 'car') drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);
+    else if (e.type === 'car') {
+      if (e.alpha != null) { ctx.save(); ctx.globalAlpha = e.alpha; drawCarSprite(sx, sy, e.a, e.color, e.name, e.model); ctx.restore(); }
+      else drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);
+    }
     else if (e.type === 'horse') drawHorseSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving });
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold);   // a járművön ülő: feljebb, hogy kilátszódjon
     else {
@@ -2194,7 +2287,9 @@ function frame(now) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
+  updateTraffic(dt);                                 // a forgalom lépése (házban nem)
   checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
+  checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
   updateNet(dt);
   draw();
   requestAnimationFrame(frame);
@@ -2221,6 +2316,7 @@ if (typeof global !== 'undefined') {
     vehiclesIn,
     treesIn, collideTrees, TREE_R, treeBlocksDoor,
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
+    get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN,
     crossingAnimalsIn, checkAnimalHits, setWorldClock, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, vehicleReach,

@@ -39,6 +39,7 @@ function check(name, cond) { console.log(`${cond ? '✓' : '✗'} ${name}`); if 
 
 // --- a játék betöltése ---
 eval(fs.readFileSync(path.join(__dirname, '..', 'world.js'), 'utf8'));   // a világ-modul (global.World) a game.js előtt töltődik
+eval(fs.readFileSync(path.join(__dirname, '..', 'traffic.js'), 'utf8')); // a forgalom (global.Traffic) a world.js után, a game.js előtt (mint az index.html-ben)
 const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
 eval(src);
 const G = global.G;
@@ -1424,6 +1425,114 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
     return LT.poles.every(p => G.blockedAt(p.x, p.y, 12) === false && G.lineClear(p.x - 30, p.y, p.x + 30, p.y, 12))
       && G.lineClear(LT.x - 60, LT.y, LT.x + 60, LT.y, 12);
   })());
+}
+
+// --- Forgalom a játékban (traffic.js integráció, Task 5) ---
+{
+  const hasT = !!G.traffic && typeof G.updateTraffic === 'function' && typeof G.checkTrafficHits === 'function' && typeof G.resetTraffic === 'function';
+  check('a traffic.js betöltődik (global.Traffic), a game.js létrehozza a szimulációt (G.traffic)', !!global.Traffic && hasT);
+  // két elforgatott téglalap (120×60) metszi-e egymást (SAT, a teszt saját számolása)
+  const BODY = { auto: { hl: 60, hw: 30 }, lo: { hl: 80, hw: 20 } };
+  function overlap(a, b) {
+    const A = BODY[a.kind] || BODY.auto, B = BODY[b.kind] || BODY.auto, aa = a.a, ba = b.a;
+    const ax = [[Math.cos(aa), Math.sin(aa)], [-Math.sin(aa), Math.cos(aa)]], bx = [[Math.cos(ba), Math.sin(ba)], [-Math.sin(ba), Math.cos(ba)]];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (const n of [...ax, ...bx]) {
+      const ra = A.hl * Math.abs(ax[0][0] * n[0] + ax[0][1] * n[1]) + A.hw * Math.abs(ax[1][0] * n[0] + ax[1][1] * n[1]);
+      const rb = B.hl * Math.abs(bx[0][0] * n[0] + bx[0][1] * n[1]) + B.hw * Math.abs(bx[1][0] * n[0] + bx[1][1] * n[1]);
+      if (Math.abs(dx * n[0] + dy * n[1]) >= ra + rb - 1e-6) return false;
+    }
+    return true;
+  }
+  const screenR = () => Math.sqrt(((G.W / (2 * G.ISO_X)) ** 2 + (G.H / (2 * G.ISO_Y)) ** 2) / 2);   // a képernyő sarkának világ-távolsága
+  let tc = 1000;
+  const tick = (dt) => { tc += dt; G.updateTraffic(dt); };
+  check('forgalom: néhány lépés után a kezdőpont körül \'car\' elemek a rajzlistában (érvényes modell, névtábla nélkül), rendezett lista; nem a képernyőn belül tűnnek fel / el', (() => {
+    if (!hasT) return false;
+    G.setWorldClock(() => tc); G.resetTraffic();
+    G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+    const sr = screenR(); let seen = new Map(), popIn = 0, popOut = 0, ghosts = 0, maxN = 0;
+    for (let i = 0; i < 1200; i++) {   // 60 mp
+      tick(0.05);
+      const now = new Map(G.traffic.cars.map(c => [c.id, c]));
+      for (const [id, c] of now) if (!seen.has(id) && Math.hypot(c.x - SP.x, c.y - SP.y) < sr) popIn++;
+      for (const [id, c] of seen) if (!now.has(id) && Math.hypot(c.x - SP.x, c.y - SP.y) < sr) { if (G.trafficGhosts.some(g => g.id === id)) ghosts++; else popOut++; }
+      seen = new Map([...now].map(([id, c]) => [id, { x: c.x, y: c.y }]));
+      maxN = Math.max(maxN, now.size);
+    }
+    const list = G.buildDrawList(), tr = list.filter(e => e.type === 'car' && e.traffic);
+    let ok = true; try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+    console.log(`  (forgalom: max ${maxN} autó, a rajzlistában ${tr.length}, elhalványuló ${ghosts})`);
+    return ok && tr.length > 0 && tr.every(e => World.CAR_MODELS.includes(e.model) && typeof e.color === 'string' && !e.name && Number.isFinite(e.key))
+      && sortedByKey(list) && popIn === 0 && popOut === 0;
+  })());
+  // egy hosszú utca a kezdőpont közelében, rá egy álló forgalmi autó
+  const road = World.roadsNear(SP.x, SP.y, 800).filter(r => r.kind === 'utca' || r.kind === 'ut').map(r => {
+    let L = 0; for (let i = 1; i < r.pts.length; i++) L += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].y - r.pts[i - 1].y); return { r, L };
+  }).sort((a, b) => b.L - a.L)[0];
+  check('ütközés: a játékos autója egy forgalmi autóba hajtva 0,4×-re lassul, camShake > 0, szétlökődnek (a következő képkockán sincs átfedés), az autó megáll (bump); a cooldown alatt nincs újabb lassítás', (() => {
+    if (!hasT || !road) return false;
+    G.resetTraffic(); G.setWorldClock(() => tc);
+    const c = G.traffic.spawn(road.r, road.L / 2, 1, { speed: 0 }); if (!c) return false;
+    G.player.inHouse = null; G.player.riding = null; tick(0.016);   // egy lépés (a szimuláció órája a mostani időn)
+    const v = { id: 'teszt_tr', kind: 'auto', x: c.x - Math.cos(c.a) * 100, y: c.y - Math.sin(c.a) * 100, a: c.a, angle: c.a, speed: 300, color: '#f4a6c8', model: 'kupe' };
+    G.player.inHouse = null; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+    const pre = overlap(v, c);
+    G.checkAnimalHits(1);                                  // a korábbi rázkódás lecsengése
+    G.checkTrafficHits(0.016);
+    const s1 = v.speed, sh = G.camShake, apart1 = !overlap(v, c), synced = G.player.x === v.x && G.player.y === v.y;
+    G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.016); G.player.x = v.x; G.player.y = v.y;   // tovább nyomja
+    tick(0.016); G.checkTrafficHits(0.016);
+    const apart2 = !overlap(v, c), s2 = v.speed, stopped = c.speed === 0;
+    G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+    return pre && Math.abs(s1 - 120) < 1e-9 && sh > 0 && apart1 && synced && apart2 && s2 > s1 * 0.9 && stopped;
+  })());
+  check('ütközés: a gyalogos játékos kitolódik a forgalmi autó testéből (tömör), sebzés / rázkódás nélkül', (() => {
+    if (!hasT || !road) return false;
+    G.resetTraffic(); G.checkAnimalHits(1);
+    const c = G.traffic.spawn(road.r, road.L / 2, 1, { speed: 0 }); if (!c) return false;
+    G.player.inHouse = null; G.player.riding = null; G.player.x = c.x + Math.cos(c.a) * 20; G.player.y = c.y + Math.sin(c.a) * 20 + 5;
+    G.checkTrafficHits(0.016);
+    const out = G.vehicleReach({ kind: 'auto', x: c.x, y: c.y, a: c.a }, G.player.x, G.player.y) >= 9.5;
+    G.player.x = SP.x; G.player.y = SP.y;
+    return out && G.camShake === 0;
+  })());
+  check('házban nincs forgalom-lépés (az autók helye és száma nem változik)', (() => {
+    if (!hasT || !road) return false;
+    G.resetTraffic();
+    const c = G.traffic.spawn(road.r, road.L / 2, 1, { speed: 100 }); if (!c) return false;
+    const x0 = c.x, y0 = c.y, n0 = G.traffic.cars.length;
+    G.player.inHouse = { back: { x: SP.x, y: SP.y } }; G.player.riding = null;
+    for (let i = 0; i < 20; i++) tick(0.05);
+    const same = c.x === x0 && c.y === y0 && G.traffic.cars.length === n0;
+    G.player.inHouse = null;
+    return same;
+  })());
+  check('a forgalmi autók nem akadályok az útkeresőnek (collectObstacles / blockedAt)', (() => {
+    if (!hasT || !road) return false;
+    const c = G.traffic.cars[0]; if (!c) return false;
+    const o = G.collectObstacles(c.x, c.y, 100);
+    return Object.keys(o).every(k => ['houses', 'trees', 'circles'].includes(k)) && G.blockedAt(c.x, c.y, 12) === false;
+  })());
+  check('teljesítmény: a forgalom lépése (updateTraffic + checkTrafficHits) 1280×720-ban és 3840×2160-ban is átlag ≤ 2 ms / képkocka', (() => {
+    if (!hasT) return false;
+    const run = () => {
+      G.resetTraffic(); G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
+      for (let i = 0; i < 300; i++) tick(0.05);              // feltöltés
+      const t0 = process.hrtime.bigint();
+      for (let i = 0; i < 120; i++) { G.player.x = SP.x + i * 4; tick(1 / 60); G.checkTrafficHits(1 / 60); }
+      return Number(process.hrtime.bigint() - t0) / 1e6 / 120;
+    };
+    const a = run();
+    window.innerWidth = 3840; window.innerHeight = 2160; G.resize();
+    const b = run();
+    window.innerWidth = 1280; window.innerHeight = 720; G.resize();
+    console.log(`  (forgalom: ${a.toFixed(3)} ms, 4K ${b.toFixed(3)} ms / képkocka)`);
+    return a <= 2 && b <= 2;
+  })());
+  // a lenti teljesítmény-tesztek aktív forgalommal futnak: feltöltjük a kezdőpont körül
+  if (hasT) { G.resetTraffic(); G.player.x = SP.x; G.player.y = SP.y; for (let i = 0; i < 400; i++) tick(0.05); console.log(`  (a perf-tesztek alatt ${G.traffic.cars.length} forgalmi autó)`); }
+  G.setWorldClock(() => Date.now() / 1000);
 }
 
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {

@@ -58,6 +58,9 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   check('ismeretlen címre 404', nf.status === 404);
   const wjs = await fetch(base + '/world.js');
   check('kiszolgálja a world.js-t', wjs.status === 200 && (await wjs.text()).includes('hash32'));
+  const tjs = await fetch(base + '/traffic.js');
+  check('kiszolgálja a traffic.js-t, és az index.html a world.js után, a game.js előtt tölti be', tjs.status === 200 && (await tjs.text()).includes('Traffic')
+    && html.indexOf('world.js') < html.indexOf('traffic.js') && html.indexOf('traffic.js') < html.indexOf('game.js'));
   const mk = () => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`), c = { ws, id: 0, last: null, got: [], items: [] }; ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.t === 'hello') c.id = m.id; if (m.t === 'players') c.last = m.list; if (m.t === 'items') c.items = m.list; if (m.t === 'hit' || m.t === 'frag') c.got.push(m); }; return c; };
   const a = mk(), b = mk();
   await until(() => a.id && b.id);
