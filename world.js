@@ -2,7 +2,7 @@
 // Világgenerátor (régió-alapú, determinisztikus) – tiszta függvények, nincs rajzolás és nincs hálózat.
 // Böngészőben globális `World`, Node-ban `module.exports` (a tesztek és a szerver is ezt használja).
 // Jelenleg: hash-függvények, hangolható állandók, a régiók (típus, csomópont, gyorsítótár), az országutak, a városok (utcák,
-// sorházak, takarás-szabály: coversDoor) és a ház-paletták; a táj a következő lépésekben jön.
+// sorházak, takarás-szabály: coversDoor), a ház-paletták, a táj (tó, hegy, erdő, mező), a fák és az akadály-körök.
 (function () {
   // pozíció-alapú egész hash → 0..2^32-1, determinisztikus (ugyanaz a bemenet → ugyanaz a kimenet)
   function hash32(ix, iy) {
@@ -33,6 +33,17 @@
     PEAKS_MIN: 3, PEAKS_MAX: 6, PEAK_R_MIN: 70, PEAK_R_MAX: 150, PEAK_AREA: 450,  // hegy
     WOOD_R_MIN: 500, WOOD_R_MAX: 700, TREE_GRID_MIN: 70, TREE_GRID_MAX: 90,       // erdő
     PATCH_MAX_R: 700,                     // táj-folt legfeljebb ekkora sugarú
+    PATCH_TRIES: 6,                       // ennyi jelölt-hely a hash-ből (utána mező, végül folt nélkül)
+    PATCH_PAD: 40,                        // ráhagyás a folt és az utak folyosója / a városkorongok között
+    TOWN_PAD: 100,                        // a városkorong = a város sugara + ennyi
+    PATCH_GAP: 20,                        // két szomszéd régió foltja között legalább ennyi hely
+    PEAK_H_MIN: 120, PEAK_H_MAX: 260,     // a hegycsúcs magassága
+    FIELDS_MIN: 2, FIELDS_MAX: 4, FIELD_MIN: 180, FIELD_MAX: 420,   // mező: téglalapok száma és oldalhossza
+    TREE_R: 16,                           // a fatörzs ütközési sugara (a game.js TREE_R-ével egyező)
+    TREE_GAP: 60,                         // két fa legalább ennyire egymástól
+    DOOR_TREE_GAP: 46,                    // a fa legalább ennyire a ház ajtajától (treeBlocksDoor)
+    GARDEN_TREE_PROB: 0.4,                // a ház mögött ekkora eséllyel áll kerti fa
+    SCATTER_TREES: 10,                    // régiónként ennyi szórt fa-próbálkozás a tájon
     REGION_CACHE: 96,                     // a régió-gyorsítótár legfeljebb ennyi régiót tart
   };
 
@@ -439,9 +450,205 @@
     return out;
   }
 
+  // --- táj: tó, hegy, erdő, mező (csak nem-város régióban) ---
+  // Régiónként egy jelölt folt: a középpontja a saját régióban, legfeljebb C.PATCH_TRIES próbálkozás a hash-ből. Egy rész
+  // (kör vagy téglalap a fél átlójával) akkor érvényes, ha minden út folyosójától és minden városkorongtól (+C.TOWN_PAD)
+  // ≥ a sugara + C.PATCH_PAD távol van. Ha a régió típusa nem fér el, mező-jelöltet próbálunk; ha az sem, nincs jelölt.
+  // A végleges folt a ±1 szomszéd jelöltjeivel dönt (rang: to > hegy > erdo > mezo; azonos rangnál a kisebb (rx,ry) marad):
+  // ha egy szomszéd jelöltje felülírná, a folt elmarad, a régió mező lesz (folt nélkül). Nincs körkörös függés.
+  const RANK = { to: 4, hegy: 3, erdo: 2, mezo: 1 };
+  const minRoadClear = (x, y, reach) => {   // a legkisebb (középvonal-távolság − fél szélesség) a reach-en belüli utakra
+    let m = Infinity;
+    for (const road of roadsNear(x, y, reach)) {
+      const bx = boxOf(road), hw = road.w / 2;
+      if (Math.hypot(Math.max(bx.a - x, 0, x - bx.c), Math.max(bx.b - y, 0, y - bx.d)) - hw >= m) continue;
+      const pts = road.pts;
+      for (let i = 1; i < pts.length; i++) {
+        const ax = pts[i - 1].x, ay = pts[i - 1].y, vx = pts[i].x - ax, vy = pts[i].y - ay, l2 = vx * vx + vy * vy;
+        const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / l2)) : 0;
+        const d = Math.hypot(x - ax - vx * t, y - ay - vy * t) - hw;
+        if (d < m) m = d;
+      }
+    }
+    return m;
+  };
+  const minTownClear = (x, y) => {   // a legkisebb távolság a városkorongok (+TOWN_PAD) szélétől (±1 régió)
+    const g = regionOf(x, y); let m = Infinity;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const reg = regionAt(g.rx + dx, g.ry + dy);
+      if (reg.town) m = Math.min(m, Math.hypot(x - reg.node.x, y - reg.node.y) - reg.town.r - C.TOWN_PAD);
+    }
+    return m;
+  };
+  // a (x,y) középpontú, r sugarú rész szabad-e (út, város + ráhagyás)
+  const partFits = (x, y, r) => minTownClear(x, y) >= r + C.PATCH_PAD && minRoadClear(x, y, r + C.PATCH_PAD) >= r + C.PATCH_PAD;
+  const blobsOf = (p) => [...p.lakes, ...p.peaks, ...p.woods, ...p.fields.map((f) => ({ x: f.x, y: f.y, r: Math.hypot(f.w, f.h) / 2 }))];
+  const emptyPatch = (rx, ry, type) => ({ rx, ry, type, lakes: [], peaks: [], woods: [], fields: [] });
+
+  function placeShape(type, rx, ry, k) {   // a k-adik próbálkozás alakja (érvényességi vizsgálat nélkül)
+    const R = C.REGION, s = 200 + k * 20 + (type === 'mezo' ? 300 : 0);
+    const rnd = (i) => rand01(rx, ry, s + i);
+    const cx = (rx + rnd(0)) * R, cy = (ry + rnd(1)) * R, P = emptyPatch(rx, ry, type);
+    if (type === 'to') {
+      const n = C.LAKE_CIRCLES_MIN + Math.floor(rnd(2) * (C.LAKE_CIRCLES_MAX - C.LAKE_CIRCLES_MIN + 1));
+      const r0 = C.LAKE_R_MIN + rnd(3) * (C.LAKE_R_MAX - C.LAKE_R_MIN);
+      P.lakes.push({ x: cx, y: cy, r: r0 });
+      for (let i = 1; i < n; i++) {   // a többi kör az elsőbe ér; a folt legfeljebb PATCH_MAX_R sugarú
+        const ri = C.LAKE_R_MIN + rnd(4 + i * 3) * (C.LAKE_R_MAX - C.LAKE_R_MIN), a = rnd(5 + i * 3) * Math.PI * 2;
+        const off = Math.min((0.4 + 0.3 * rnd(6 + i * 3)) * (r0 + ri), C.PATCH_MAX_R - ri);
+        P.lakes.push({ x: cx + Math.cos(a) * off, y: cy + Math.sin(a) * off, r: ri });
+      }
+    } else if (type === 'hegy') {
+      const n = C.PEAKS_MIN + Math.floor(rnd(2) * (C.PEAKS_MAX - C.PEAKS_MIN + 1));
+      for (let i = 0; i < n; i++) {   // a csúcsok teljes alapterülete a PEAK_AREA sugarú körzetben
+        const r = C.PEAK_R_MIN + rnd(3 + i * 4) * (C.PEAK_R_MAX - C.PEAK_R_MIN), a = rnd(4 + i * 4) * Math.PI * 2;
+        const off = i === 0 ? 0 : rnd(5 + i * 4) * (C.PEAK_AREA - r);
+        P.peaks.push({ x: cx + Math.cos(a) * off, y: cy + Math.sin(a) * off, r, h: Math.round(C.PEAK_H_MIN + rnd(6 + i * 4) * (C.PEAK_H_MAX - C.PEAK_H_MIN)) });
+      }
+    } else if (type === 'erdo') {
+      // a sugár a hash-ből, de legfeljebb akkora, amekkora a helyen elfér (ha az ≥ WOOD_R_MIN)
+      const room = Math.min(minTownClear(cx, cy), minRoadClear(cx, cy, C.WOOD_R_MAX + C.PATCH_PAD)) - C.PATCH_PAD - 1;
+      P.woods.push({ x: cx, y: cy, r: Math.max(C.WOOD_R_MIN, Math.min(C.WOOD_R_MIN + rnd(2) * (C.WOOD_R_MAX - C.WOOD_R_MIN), Math.floor(room))) });
+    } else {   // mező: 2–4 tengelyirányú téglalap; a nem férő téglalap kimarad
+      const n = C.FIELDS_MIN + Math.floor(rnd(2) * (C.FIELDS_MAX - C.FIELDS_MIN + 1));
+      for (let i = 0; i < n; i++) {
+        const w = Math.round(C.FIELD_MIN + rnd(3 + i * 4) * (C.FIELD_MAX - C.FIELD_MIN)), h = Math.round(C.FIELD_MIN + rnd(4 + i * 4) * (C.FIELD_MAX - C.FIELD_MIN));
+        const half = Math.hypot(w, h) / 2, a = rnd(5 + i * 4) * Math.PI * 2;
+        const off = i === 0 ? 0 : rnd(6 + i * 4) * Math.min(0.6 * C.PATCH_MAX_R, C.PATCH_MAX_R - half);
+        const f = { x: Math.round(cx + Math.cos(a) * off), y: Math.round(cy + Math.sin(a) * off), w, h };
+        if (partFits(f.x, f.y, half)) P.fields.push(f);
+      }
+    }
+    return P;
+  }
+  function buildCandidate(rx, ry) {
+    const reg = regionAt(rx, ry);
+    if (reg.town) return null;
+    const tries = (type) => {
+      for (let k = 0; k < C.PATCH_TRIES; k++) {
+        const P = placeShape(type, rx, ry, k);
+        if (type === 'mezo') { if (P.fields.length >= C.FIELDS_MIN) return P; continue; }
+        if (blobsOf(P).every((b) => partFits(b.x, b.y, b.r))) return P;
+      }
+      return null;
+    };
+    return tries(reg.type) || (reg.type !== 'mezo' ? tries('mezo') : null);
+  }
+  const candidateOf = lru(256, buildCandidate);
+  const beats = (p, q) => RANK[p.type] > RANK[q.type] || (RANK[p.type] === RANK[q.type] && (p.rx < q.rx || (p.rx === q.rx && p.ry < q.ry)));
+  const overlaps = (p, q) => { const B = blobsOf(q); return blobsOf(p).some((a) => B.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r + C.PATCH_GAP)); };
+  function buildTerrain(rx, ry) {   // a végleges folt (a megosztott objektum – ne módosítsd)
+    const reg = regionAt(rx, ry);
+    if (reg.town) return emptyPatch(rx, ry, 'varos');
+    const J = candidateOf(rx, ry);
+    if (!J) return emptyPatch(rx, ry, 'mezo');
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      if (!dx && !dy) continue;
+      const U = candidateOf(rx + dx, ry + dy);
+      if (U && beats(U, J) && overlaps(U, J)) return emptyPatch(rx, ry, 'mezo');
+    }
+    return J;
+  }
+  const terrainOf = lru(256, buildTerrain);
+
+  // a régiók, amelyek foltja (≤ PATCH_MAX_R) belóghat a (cx,cy) körüli r sugarú négyzetbe
+  function eachPatchRegion(cx, cy, r, fn) {
+    const R = C.REGION, m = r + C.PATCH_MAX_R;
+    const x0 = Math.floor((cx - m) / R), x1 = Math.floor((cx + m) / R), y0 = Math.floor((cy - m) / R), y1 = Math.floor((cy + m) / R);
+    for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) fn(rx, ry);
+  }
+  function terrainIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körbe belógó foltrészek (megosztott objektumok)
+    const out = { lakes: [], peaks: [], woods: [], fields: [] };
+    const nearC = (c) => Math.hypot(c.x - cx, c.y - cy) <= r + c.r;
+    const nearF = (f) => Math.hypot(Math.max(Math.abs(f.x - cx) - f.w / 2, 0), Math.max(Math.abs(f.y - cy) - f.h / 2, 0)) <= r;
+    eachPatchRegion(cx, cy, r, (rx, ry) => {
+      if (regionAt(rx, ry).town) return;
+      const T = terrainOf(rx, ry);
+      for (const k of ['lakes', 'peaks', 'woods']) for (const c of T[k]) if (nearC(c)) out[k].push(c);
+      for (const f of T.fields) if (nearF(f)) out.fields.push(f);
+    });
+    return out;
+  }
+  const circlesOf = lru(256, (rx, ry) => {   // a régió akadály-körei (tó, hegy)
+    const T = terrainOf(rx, ry);
+    return [...T.lakes.map((c) => ({ x: c.x, y: c.y, r: c.r, kind: 'to' })), ...T.peaks.map((c) => ({ x: c.x, y: c.y, r: c.r, kind: 'hegy' }))];
+  });
+  function circlesIn(cx, cy, r) {   // akadály-körök [{x,y,r,kind:'to'|'hegy'}] (megosztott objektumok)
+    const out = [];
+    eachPatchRegion(cx, cy, r, (rx, ry) => {
+      if (regionAt(rx, ry).town) return;
+      for (const c of circlesOf(rx, ry)) if (Math.hypot(c.x - cx, c.y - cy) <= r + c.r) out.push(c);
+    });
+    return out;
+  }
+
+  // --- fák: erdő (eltolt rács), szórt fák a tájon, kerti fák a városokban (a házak mögött) ---
+  // Egyik sem esik útra, házra, tóba, hegybe, és egyik sincs egy ház ajtajától C.DOOR_TREE_GAP-en belül (treeBlocksDoor).
+  const treeBlocksDoor = (t, h) => Math.hypot(t.x - h.door.x, t.y - h.door.y) < C.DOOR_TREE_GAP;
+  function treeFree(x, y, houses, circles) {   // szabad-e a fa helye (út, ház, ajtó, tó/hegy)
+    const r = C.TREE_R;
+    if (circles.some((c) => Math.hypot(x - c.x, y - c.y) < c.r + r)) return false;
+    for (const h of houses) {
+      if (Math.hypot(Math.max(Math.abs(x - h.x) - h.w / 2, 0), Math.max(Math.abs(y - h.y) - h.h / 2, 0)) < r + 2) return false;
+      if (treeBlocksDoor({ x, y }, h)) return false;
+    }
+    return minRoadClear(x, y, r + 4) >= r + 4;
+  }
+  function buildTrees(rx, ry) {
+    const reg = regionAt(rx, ry), out = [], R = C.REGION, r = C.TREE_R;
+    const big = (i, salt) => rand01(rx * 977 + i, ry, salt) > 0.5;
+    const span = C.REGION + 2 * C.PATCH_MAX_R;
+    const circles = circlesIn((rx + 0.5) * R, (ry + 0.5) * R, span / 2);
+    if (reg.town) {   // kerti fák: a ház északi (hátsó) oldalán, ritkán
+      const own = townHouses(rx, ry), N = reg.node;
+      const houses = housesIn(N.x, N.y, reg.town.r + 300);
+      own.forEach((h, i) => {
+        if (rand01(h.seed, i, 401) >= C.GARDEN_TREE_PROB) return;
+        const x = h.x + (rand01(h.seed, i, 402) - 0.5) * Math.max(0, h.w - 2 * r);
+        const y = h.y - h.h / 2 - r - 8 - rand01(h.seed, i, 403) * 30;
+        if (out.some((t) => Math.hypot(t.x - x, t.y - y) < C.TREE_GAP)) return;
+        if (treeFree(x, y, houses, circles)) out.push({ x, y, r, big: big(i, 404) });
+      });
+    }
+    const T = terrainOf(rx, ry);
+    const woods = terrainIn((rx + 0.5) * R, (ry + 0.5) * R, span / 2).woods;
+    for (const w of T.woods) {   // erdő: eltolt (méhsejt) rács + kis elmozdítás; a szomszéd fák így ≥ TREE_GAP távolságra
+      const g = C.TREE_GRID_MIN + rand01(rx, ry, 410) * (C.TREE_GRID_MAX - C.TREE_GRID_MIN), dy = g * Math.sqrt(3) / 2;
+      const jit = (g - C.TREE_GAP) / 3;
+      const houses = housesIn(w.x, w.y, w.r + 200);
+      const nr = Math.floor(w.r / dy);
+      for (let j = -nr; j <= nr; j++) {
+        const shift = (j & 1) ? g / 2 : 0, nc = Math.floor(w.r / g) + 1;
+        for (let i = -nc; i <= nc; i++) {
+          const ix = i * 8191 + j, x = w.x + i * g + shift + (rand01(ix, rx * 31 + ry, 411) * 2 - 1) * jit, y = w.y + j * dy + (rand01(ix, rx * 31 + ry, 412) * 2 - 1) * jit;
+          if (Math.hypot(x - w.x, y - w.y) > w.r) continue;
+          if (treeFree(x, y, houses, circles)) out.push({ x, y, r, big: rand01(ix, rx * 31 + ry, 413) > 0.5 });
+        }
+      }
+    }
+    // szórt fák a régióban: a foltokon (erdő, mező), a városkorongokon (+TOWN_PAD) kívül
+    const houses = reg.town ? housesIn(reg.node.x, reg.node.y, reg.town.r + 300) : [];
+    for (let i = 0; i < C.SCATTER_TREES; i++) {
+      const x = (rx + rand01(rx * 977 + i, ry, 420)) * R, y = (ry + rand01(rx * 977 + i, ry, 421)) * R;
+      if (woods.some((w) => Math.hypot(x - w.x, y - w.y) < w.r + C.TREE_GAP)) continue;
+      if (T.fields.some((f) => Math.abs(x - f.x) < f.w / 2 + r && Math.abs(y - f.y) < f.h / 2 + r)) continue;
+      if (minTownClear(x, y) < r) continue;
+      if (out.some((t) => Math.hypot(t.x - x, t.y - y) < C.TREE_GAP)) continue;
+      if (treeFree(x, y, houses, circles)) out.push({ x, y, r, big: big(i, 422) });
+    }
+    return out;
+  }
+  const treesOf = lru(160, buildTrees);
+  function treesIn(cx, cy, radius) {   // a (cx,cy) körüli radius sugarú körben álló fák [{x,y,r,big}] (megosztott objektumok)
+    const out = [];
+    eachPatchRegion(cx, cy, radius, (rx, ry) => { for (const t of treesOf(rx, ry)) if (Math.hypot(t.x - cx, t.y - cy) <= radius) out.push(t); });
+    return out;
+  }
+
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
     housesIn, coversDoor, ISO_X, ISO_Y,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

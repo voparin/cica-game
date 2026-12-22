@@ -234,5 +234,146 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   console.log(`  (pásztázás: ${Date.now() - t0} ms)`);
 }
 
+// --- táj: tó, hegy, erdő, mező; fák; akadály-körök ---
+{
+  const VAN = !!(World.terrainAt && World.terrainCandidate && World.terrainIn && World.circlesIn && World.treesIn);
+  check('World.terrainAt, terrainCandidate, terrainIn, circlesIn, treesIn léteznek', VAN);
+  if (VAN) {
+    const RANG = { to: 4, hegy: 3, erdo: 2, mezo: 1 };
+    // minden út folyosójától való távolság (a középvonaltól mérve, mínusz a fél szélesség): a legkisebb
+    const utTav = (x, y, r) => { let m = Infinity; for (const rd of World.roadsNear(x, y, r + 200)) for (let i = 1; i < rd.pts.length; i++) m = Math.min(m, ptSeg(x, y, rd.pts[i - 1], rd.pts[i]) - rd.w / 2); return m; };
+    const varosTav = (x, y) => { let m = Infinity; const g = World.regionOf(x, y); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const r = World.regionAt(g.rx + a, g.ry + b); if (r.town) m = Math.min(m, Math.hypot(x - r.node.x, y - r.node.y) - r.town.r - 100); } return m; };
+    // egy régió foltjának összes része körként (téglalapnál a fél átló)
+    const korok = (T) => [...T.lakes, ...T.peaks, ...T.woods, ...T.fields.map((f) => ({ x: f.x, y: f.y, r: Math.hypot(f.w, f.h) / 2 }))];
+    const TAJ = SAMPLE.map(([a, b]) => World.terrainAt(a, b));
+    let e = '';
+    for (const T of TAJ) {
+      const g = World.regionAt(T.rx, T.ry);
+      if (g.town ? T.type !== 'varos' : !['to', 'hegy', 'erdo', 'mezo'].includes(T.type)) { e = 'típus ' + T.type; break; }
+      if (!g.town && T.type !== 'mezo' && T.type !== g.type) { e = 'a típus csak mezőre eshet vissza'; break; }
+      const n = { to: T.lakes.length, hegy: T.peaks.length, erdo: T.woods.length };
+      if (T.type === 'to' ? !(n.to >= 2 && n.to <= 3) : n.to) { e = `tó-körök száma (${T.rx},${T.ry})`; break; }
+      if (T.type === 'hegy' ? !(n.hegy >= 3 && n.hegy <= 6) : n.hegy) { e = 'hegycsúcsok száma'; break; }
+      if (T.type === 'erdo' ? n.erdo !== 1 : n.erdo) { e = 'erdő-korong'; break; }
+      if (T.type !== 'mezo' && T.fields.length) { e = 'mező-téglalap nem-mező régióban'; break; }
+      if (T.lakes.some((c) => c.r < 220 || c.r > 420)) { e = 'tó sugara'; break; }
+      if (T.lakes.length > 1 && !T.lakes.slice(1).some((c) => Math.hypot(c.x - T.lakes[0].x, c.y - T.lakes[0].y) < c.r + T.lakes[0].r)) { e = 'a tó körei nem érnek egymásba'; break; }
+      if (T.peaks.some((p) => p.r < 70 || p.r > 150 || !(p.h > 0))) { e = 'hegycsúcs sugara / magassága'; break; }
+      if (T.peaks.length && T.peaks.some((p) => T.peaks.some((q) => Math.hypot(p.x - q.x, p.y - q.y) + p.r + q.r > 2 * 450 + 1))) { e = 'a csúcsok nincsenek egy 450 px-es körzetben'; break; }
+      if (T.woods.some((w) => w.r < 500 || w.r > 700)) { e = 'erdő sugara'; break; }
+      if (T.fields.length && !(T.fields.length >= 2 && T.fields.length <= 4)) { e = 'mező-téglalapok száma'; break; }
+      const K = korok(T);
+      if (K.length) {
+        const c0 = K[0];   // a folt (első rész) középpontja a régión belül; minden rész ≤ 700 px-en belül
+        if (World.regionOf(c0.x, c0.y).rx !== T.rx || World.regionOf(c0.x, c0.y).ry !== T.ry) { e = 'a folt középpontja nem a régióban'; break; }
+      }
+      for (const c of [...T.lakes, ...T.peaks, ...T.woods]) {
+        if (!(utTav(c.x, c.y, c.r) > c.r)) { e = `kör úton (${T.type} ${Math.round(c.x)},${Math.round(c.y)})`; break; }
+        if (!(World.roadDist(c.x, c.y).d > World.roadDist(c.x, c.y).road.w / 2 + c.r)) { e = 'kör úton (roadDist)'; break; }
+        if (!(varosTav(c.x, c.y) > c.r)) { e = 'kör a városkorongban'; break; }
+      }
+      if (e) break;
+      for (const f of T.fields) {
+        for (const [px, py] of [[f.x, f.y], [f.x - f.w / 2, f.y - f.h / 2], [f.x + f.w / 2, f.y - f.h / 2], [f.x - f.w / 2, f.y + f.h / 2], [f.x + f.w / 2, f.y + f.h / 2]]) {
+          const d = World.roadDist(px, py);
+          if (!(d.d > d.road.w / 2) || !(utTav(px, py, 0) > 0)) { e = 'mező úton'; break; }
+          if (!(varosTav(px, py) > 0)) { e = 'mező a városkorongban'; break; }
+        }
+        if (e) break;
+      }
+      if (e) break;
+    }
+    check('a táj alakja és szabályai a 7×7 mintán (darabszám, sugár, nincs úton, nincs városban)' + (e ? ' – ' + e : ''), !e);
+    check('a mintán van tó, hegy, erdő és mező', ['to', 'hegy', 'erdo', 'mezo'].every((t) => TAJ.some((T) => T.type === t)));
+    check('nincs to/hegy/erdo régió a saját foltja nélkül (különben mezo)', SAMPLE.every(([a, b]) => {
+      const T = World.terrainAt(a, b);
+      return (T.type !== 'to' || T.lakes.length) && (T.type !== 'hegy' || T.peaks.length) && (T.type !== 'erdo' || T.woods.length);
+    }));
+    check('szomszédos régiók foltjai nem fedik egymást', (() => {
+      for (const T of TAJ) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+        if (!a && !b) continue;
+        const U = World.terrainAt(T.rx + a, T.ry + b);
+        for (const p of korok(T)) for (const q of korok(U)) if (Math.hypot(p.x - q.x, p.y - q.y) < p.r + q.r) return false;
+      }
+      return true;
+    })());
+    check('a rangsor (to > hegy > erdo > mezo; azonos rangnál a kisebb (rx,ry)) a szomszédok jelöltjeiből dönt', (() => {
+      const elotte = (p, q) => RANG[p.type] > RANG[q.type] || (RANG[p.type] === RANG[q.type] && (p.rx < q.rx || (p.rx === q.rx && p.ry < q.ry)));
+      const fed = (p, q) => korok(p).some((x) => korok(q).some((y) => Math.hypot(x.x - y.x, x.y - y.y) < x.r + y.r + 20));
+      let elmaradt = 0;
+      for (const T of TAJ) {
+        const J = World.terrainCandidate(T.rx, T.ry);
+        if (!J) { if (T.type !== 'varos' && (T.type !== 'mezo' || korok(T).length)) return false; continue; }
+        let veszit = false;
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { if (!a && !b) continue; const U = World.terrainCandidate(T.rx + a, T.ry + b); if (U && fed(U, J) && elotte(U, J)) veszit = true; }
+        if (veszit) { elmaradt++; if (T.type !== 'mezo' || korok(T).length) return false; }
+        else if (T.type !== J.type || JSON.stringify(korok(T)) !== JSON.stringify(korok(J))) return false;
+      }
+      return true;
+    })());
+    check('terrainAt determinista (a cache-ből kiesés után is)', (() => {
+      const a = JSON.stringify(SAMPLE.map(([x, y]) => World.terrainAt(x, y)));
+      for (let i = 0; i < 400; i++) World.terrainAt(7000 + i, -7000);
+      return a === JSON.stringify(SAMPLE.map(([x, y]) => World.terrainAt(x, y)));
+    })());
+    check('terrainIn a 7×7 minta foltjait adja (alak: lakes, peaks, woods, fields)', (() => {
+      const T = World.terrainIn(900, 900, 9000);
+      if (!['lakes', 'peaks', 'woods', 'fields'].every((k) => Array.isArray(T[k]))) return false;
+      const n = (k) => TAJ.reduce((s, U) => s + U[k].length, 0);
+      return ['lakes', 'peaks', 'woods', 'fields'].every((k) => T[k].length >= n(k)) && T.lakes.length > 0;
+    })());
+    check('terrainIn a sugárra szűr', (() => { const T = World.terrainIn(-900000, 900000, 10); const all = [...T.lakes, ...T.peaks, ...T.woods]; return all.every((c) => Math.hypot(c.x + 900000, c.y - 900000) <= 10 + c.r + 1e-6); })());
+
+    const KOR = World.circlesIn(900, 900, 9000), TI = World.terrainIn(900, 900, 9000);
+    check('circlesIn: a tó- és hegykörök, kind:to/hegy (ugyanazok, mint a terrainIn-ben)', KOR.length > 0 && KOR.every((c) => (c.kind === 'to' || c.kind === 'hegy') && c.r > 0)
+      && JSON.stringify(KOR.filter((c) => c.kind === 'to').map((c) => [c.x, c.y, c.r])) === JSON.stringify(TI.lakes.map((c) => [c.x, c.y, c.r]))
+      && JSON.stringify(KOR.filter((c) => c.kind === 'hegy').map((c) => [c.x, c.y, c.r])) === JSON.stringify(TI.peaks.map((c) => [c.x, c.y, c.r])));
+    check('a tó- és hegykörökben nincs ház', (() => { for (const h of HAZAK) for (const c of KOR) if (ptRect(c.x, c.y, rectOf(h)) < c.r) return false; return true; })());
+
+    const t0 = Date.now(), FAK = World.treesIn(900, 900, 6300), tFa = Date.now() - t0;
+    check('treesIn alakja: {x,y,r,big}, sok fa a mintán', FAK.length > 300 && FAK.every((t) => typeof t.x === 'number' && typeof t.y === 'number' && t.r === 16 && typeof t.big === 'boolean'));
+    {
+      let e2 = '';
+      for (const t of FAK) {
+        if (!(utTav(t.x, t.y, t.r) > t.r)) { e2 = `fa úton (${Math.round(t.x)},${Math.round(t.y)})`; break; }
+        const H = World.housesIn(t.x, t.y, 300);
+        if (H.some((h) => ptRect(t.x, t.y, rectOf(h)) < t.r)) { e2 = 'fa házon'; break; }
+        if (H.some((h) => Math.hypot(t.x - h.door.x, t.y - h.door.y) < 46)) { e2 = 'fa az ajtó előtt'; break; }
+        if (KOR.some((c) => Math.hypot(t.x - c.x, t.y - c.y) < c.r + t.r)) { e2 = 'fa tóban/hegyben'; break; }
+      }
+      check('fa nincs úton, házon, ajtótól 46 px-en belül, tóban, hegyben' + (e2 ? ' – ' + e2 : ''), !e2);
+    }
+    check('az erdő fái a korongon belül, ≥ 60 px-re egymástól, és sűrűek', (() => {
+      const W = TAJ.flatMap((T) => T.woods);
+      if (!W.length) return false;
+      for (const w of W) {
+        const F = FAK.filter((t) => Math.hypot(t.x - w.x, t.y - w.y) <= w.r);
+        if (F.length < (Math.PI * w.r * w.r) / (90 * 90) * 0.5) return false;   // a rács legalább fele megvan
+        const s = [...F].sort((p, q) => p.x - q.x);
+        for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length && s[j].x - s[i].x < 60; j++) if (Math.hypot(s[i].x - s[j].x, s[i].y - s[j].y) < 60) return false;
+      }
+      return true;
+    })());
+    check('kerti fák: a városokban a házak északi oldalán', (() => {
+      let kerti = 0;
+      for (const t of FAK) {
+        if (!World.townAt(t.x, t.y)) continue;
+        kerti++;
+        const H = World.housesIn(t.x, t.y, 300);
+        if (!H.some((h) => Math.abs(t.x - h.x) <= h.w / 2 && t.y < h.y - h.h / 2 && t.y > h.y - h.h / 2 - 90)) return false;
+      }
+      return kerti > 20;
+    })());
+    check('szórt fák a tájon is vannak (nem csak erdőben és kertben)', FAK.some((t) => !World.townAt(t.x, t.y) && !TAJ.some((T) => T.woods.some((w) => Math.hypot(t.x - w.x, t.y - w.y) <= w.r))));
+    check('treesIn determinista és a sugárra szűr', (() => {
+      const a = JSON.stringify(World.treesIn(-3000, 2500, 1200));
+      for (let i = 0; i < 300; i++) World.treesIn(80000 + i * 1800, -80000, 10);
+      const b = World.treesIn(-3000, 2500, 1200);
+      return a === JSON.stringify(b) && b.every((t) => Math.hypot(t.x + 3000, t.y - 2500) <= 1200);
+    })());
+    console.log(`  (táj: treesIn a 7×7 mintán ${tFa} ms, ${FAK.length} fa)`);
+  }
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
