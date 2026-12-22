@@ -394,14 +394,30 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
 
   // táblák
   const inRect = (x, y, h, m = 0) => Math.abs(x - h.x) <= h.w / 2 + m && Math.abs(y - h.y) <= h.h / 2 + m;
+  const ownSign = (s, reg) => { const m = /_(-?\d+)_(-?\d+)_(telepules|seb|vege)$/.exec(s.id); return !!m && +m[1] === reg.rx && +m[2] === reg.ry; };   // az adott város táblája
   const attached = (reg) => World.roadsNear(reg.node.x, reg.node.y, reg.town.r + 60).filter((rd) => rd.kind === 'ut' && rd.pts.some((p) => Math.hypot(p.x - reg.node.x, p.y - reg.node.y) < 1));
   check('a bejáratonként pontosan egy telepules + egy seb ("30") + egy vege tábla jár, a város nevével', towns.every((reg) => {
     const N = reg.node, R = reg.town.r, n = attached(reg).length;
-    const S = World.signsIn(N.x, N.y, R + 300).filter((s) => Math.hypot(s.x - N.x, s.y - N.y) <= R + 120);
+    const S = World.signsIn(N.x, N.y, R + 400).filter((s) => ownSign(s, reg));   // csak ennek a városnak a táblái
     const tp = S.filter((s) => s.kind === 'telepules'), sb = S.filter((s) => s.kind === 'seb'), vg = S.filter((s) => s.kind === 'vege');
     return n >= 1 && tp.length === n && sb.length === n && vg.length === n && tp.every((s) => s.text === reg.town.name) && sb.every((s) => s.text === '30')
-      && tp.every((t) => sb.filter((s) => Math.hypot(s.x - t.x, s.y - t.y) <= 60).length === 1);
+      && tp.every((t) => sb.filter((s) => Math.hypot(s.x - t.x, s.y - t.y) <= 250).length === 1);
   }));
+  check('a telepules-tábla és a sebességkorlátozó tábla a képernyőn nem fedi egymást (a 30-as nem lóg rá a névre)', (() => {
+    const X = World.ISO_X, Y = World.ISO_Y, scr = (s) => ({ sx: (s.x - s.y) * X, sy: (s.x + s.y) * Y });
+    let pairs = 0;
+    for (const reg of towns) {
+      const N = reg.node, S = World.signsIn(N.x, N.y, reg.town.r + 400).filter((s) => ownSign(s, reg));
+      for (const t of S.filter((s) => s.kind === 'telepules')) for (const o of S.filter((s) => s.kind !== 'telepules')) {
+        if (o.id.replace(/[a-z]+$/, '') !== t.id.replace(/[a-z]+$/, '')) continue;   // másik bejárat (más út)
+        pairs++;
+        const a = scr(t), b = scr(o);
+        // a névtábla ~100 px széles, 20 px magas; a korong 22 px: nem fedik, ha vízszintesen ≥ 70 vagy függőlegesen ≥ 26 px a távolság
+        if (Math.abs(a.sx - b.sx) < 70 && Math.abs(a.sy - b.sy) < 26) return false;
+      }
+    }
+    return pairs > 20;
+  })());
   check('a táblák az út szélétől 8–30 px-re vannak, nem úton, nem házban, nem tóban', (() => {
     let n = 0;
     for (const reg of towns) {

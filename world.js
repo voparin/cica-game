@@ -706,7 +706,7 @@
   // A metszéspont az út és a város-sugarú kör találkozása (a bevezető vége). A táblák a városon KÍVÜL állnak (a város házai
   // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
   const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
-  const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [6, 14, 0, 22, 30], vege: [6, 14, 22, 0, 30, 40] };   // a metszésponttól kifelé, az út mentén
+  const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
   function buildSigns(rx, ry) {
     const reg = regionAt(rx, ry);
     if (!reg.town) return [];
@@ -742,12 +742,14 @@
           }
           return null;
         };
-        const place = (kind, text, side) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
+        // a névtábla ~100 px széles, 20 px magas, a többi korong 22 px: a képernyőn nem fedik egymást, ha vízszintesen ≥ 70 vagy függőlegesen ≥ 26 px a távolság
+        const clear = (x, y, o) => !o || Math.abs((x - y) - (o.x - o.y)) * ISO_X >= 70 || Math.abs((x + y) - (o.x + o.y)) * ISO_Y >= 26;
+        const place = (kind, text, side, avoid) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
           for (const along of SIGN_ALONG[kind]) {
             const w = walk(along);
             for (const gap of SIGN_GAPS) {
               const x = w.x + w.uy * side * (road.w / 2 + gap), y = w.y - w.ux * side * (road.w / 2 + gap);
-              if (free(x, y)) return { id: `t_${road.id}_${rx}_${ry}_${kind}`, kind, x, y, text, a: Math.atan2(w.uy, w.ux) };
+              if (clear(x, y, avoid) && free(x, y)) return { id: `t_${road.id}_${rx}_${ry}_${kind}`, kind, x, y, text, a: Math.atan2(w.uy, w.ux) };
             }
           }
           return null;
@@ -755,7 +757,7 @@
         let side = 1, tp = place('telepules', reg.town.name, 1);
         if (!tp) { side = -1; tp = place('telepules', reg.town.name, -1); }   // a jobb oldal nem jó: a bal oldalra
         if (tp) out.push(tp);
-        const sb = place('seb', '30', side), vg = place('vege', 'Vége', -side) || place('vege', 'Vége', side);   // a másik oldal nem jó: ugyanarra
+        const sb = place('seb', '30', side, tp), vg = place('vege', 'Vége', -side, tp) || place('vege', 'Vége', side, tp);   // a másik oldal nem jó: ugyanarra
         if (sb) out.push(sb);
         if (vg) out.push(vg);
       }
