@@ -6,9 +6,10 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
 - Az országutakon időnként átugrik egy nyúl, őz vagy róka, a mezők mellett átballag egy
   tehén. Az átkelés előtt figyelmeztető tábla áll (vadveszély / állatok az úton, piros
-  szegélyű háromszög), mindkét irányból.
+  szegélyű háromszög), mindkét irányból; a figyelmeztető táblák nem fedik a városbejárati
+  táblákat (ritkán egy átkelőnek csak az egyik oldalán áll tábla).
 - Enyhe ütközés: ha egy járművel nekimész az átkelő állatnak, a jármű lelassul, a kamera
-  röviden megrándul, az állat megijed és elszalad (nem sérül). Gyalogosan nincs ütközés.
+  röviden megrándul, az állat megijed és elszalad, egyre távolabb az úttesttől (nem sérül). Gyalogosan nincs ütközés.
 - A városokban közlekedési lámpák állnak az egyes kereszteződésekben (zöld – sárga – piros
   ciklus); egyelőre csak látvány, nem akadály és nem hat a forgalomra.
 - Mentett adatokat és a szervert nem érinti (nincs hálózati változás, a világverzió marad,

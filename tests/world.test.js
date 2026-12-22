@@ -541,10 +541,11 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   const wsOf = (c) => WS.filter((s) => s.id.startsWith('t_' + c.id + '_'));
   const wsBy = (c, d) => WS.find((s) => s.id === 't_' + c.id + '_' + d);
   console.log(`  (átkelő-tábla: ${WS.length} az átkelőkhöz: ${LIST.length})`);
-  check('átkelő-táblák: átkelőnként pontosan 2 (t_<átkelő>_a és _b), az átkelő fajtájával, felirat nélkül', LIST.length > 0 && LIST.every((c) => {
+  // átkelőnként legfeljebb 2 tábla (a, b): ha a városi táblákat kerülve egy oldalon nincs szabad hely, az az egy elmarad (ritka), de legalább egy mindig van
+  check('átkelő-táblák: átkelőnként 1–2 (t_<átkelő>_a és _b, a legtöbbnél mindkettő), az átkelő fajtájával, felirat nélkül', LIST.length > 0 && LIST.every((c) => {
     const w = wsOf(c);
-    return w.length === 2 && !!wsBy(c, 'a') && !!wsBy(c, 'b') && w.every((s) => s.kind === c.kind && s.text === '' && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.a));
-  }) && new Set(WS.map((s) => s.id)).size === WS.length && WS.length === 2 * LIST.length);
+    return w.length >= 1 && w.length <= 2 && w.every((s) => s.kind === c.kind && s.text === '' && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.a));
+  }) && new Set(WS.map((s) => s.id)).size === WS.length && WS.length <= 2 * LIST.length && WS.length >= 1.9 * LIST.length);
   const footOf = (s) => {   // a tábla legközelebbi pontja az úton (az út-polyvonalon)
     const road = World.roadDist(s.x, s.y).road; let best = Infinity, f = null;
     for (let i = 1; i < road.pts.length; i++) {
@@ -556,7 +557,8 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   };
   check('átkelő-táblák: 150–270 px-re az átkelőtől (út mentén 150–260 + oldaleltolás), kétoldalt (a: előtte, b: utána), a közeledő forgalom jobb keze felől', LIST.every((c) => {
     const tx = Math.cos(c.a), ty = Math.sin(c.a), A = wsBy(c, 'a'), B = wsBy(c, 'b');
-    if (!A || !B) return false;
+    if (!A && !B) return false;
+    if (!A || !B) { const S = A || B, d = Math.hypot(S.x - c.x, S.y - c.y), al1 = (S.x - c.x) * tx + (S.y - c.y) * ty; return d >= 150 && d <= 270 && (A ? al1 < 0 : al1 > 0); }   // csak az egyik oldal (ritka): ugyanaz az oldal-/távolság-szabály
     const al = (s) => (s.x - c.x) * tx + (s.y - c.y) * ty;   // út menti összetevő (+: az érintő irányában)
     const dA = Math.hypot(A.x - c.x, A.y - c.y), dB = Math.hypot(B.x - c.x, B.y - c.y);
     // a tábla a közeledő forgalom felé néz (a = a haladással szemben); a haladás jobb keze: (−dy, dx) = (sin a, −cos a)
@@ -577,6 +579,20 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
   check('átkelő-táblák: nem keverednek a városi táblákkal (az id nem telepules/seb/vege végű, a városi tábla nem a_/b végű)', WS.every((s) => !/_(telepules|seb|vege)$/.test(s.id) && /_[ab]$/.test(s.id))
     && World.signsIn(0, 0, 9900).filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege').every((s) => /_(telepules|seb|vege)$/.test(s.id)));
+  check('a vadveszély-táblák a képernyőn nem fedik a települési táblákat (és világban ≥ 40 px-re vannak tőlük)', (() => {
+    const X = World.ISO_X, Y = World.ISO_Y, R0 = 9500;
+    const all = World.signsIn(0, 0, R0 + 1200);
+    const warn = all.filter((s) => (s.kind === 'vad' || s.kind === 'tehen') && Math.hypot(s.x, s.y) <= R0);
+    const town = all.filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege');
+    let pairs = 0;
+    for (const w of warn) for (const o of town) {
+      if (Math.abs(w.x - o.x) > 700 || Math.abs(w.y - o.y) > 700) continue;
+      pairs++;
+      if (Math.hypot(w.x - o.x, w.y - o.y) < 40) return false;
+      if (Math.abs((w.x - w.y) - (o.x - o.y)) * X < 70 && Math.abs((w.x + w.y) - (o.x + o.y)) * Y < 26) return false;   // a városi tábla-szabály szerinti fedés
+    }
+    return warn.length > 100 && town.length > 20 && pairs > 0;
+  })());
   check('átkelők fajtája: erdő/hegy környékén vad, barázdás mező környékén tehén (mindkettő előfordul)', (() => {
     let ok = true;
     for (const c of LIST) {

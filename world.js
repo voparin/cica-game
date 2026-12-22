@@ -844,7 +844,14 @@
   // --- figyelmeztető táblák az átkelők előtt: átkelőnként kettő (a: a +érintő irányába haladóknak, az átkelő ELŐTT; b: a másik irányból jövőknek,
   // az átkelő túloldalán), az út mentén 150–260 px-re, a haladási irány szerinti jobb kéz felől. Fajta = az átkelő fajtája ('vad'|'tehen'), felirat nélkül.
   // Az `a` szög a tábla "nézési" iránya: a közeledő forgalom felé (a haladással szemben), a városi táblák mintájára. ---
-  const CROSS_SIGN_ALONG = [200, 170, 230, 150, 260];
+  // A városbejárati táblákkal (telepules/seb/vege) nem fedhetik egymást a képernyőn (ugyanaz a szabály, mint a városi táblák közt),
+  // és világban is ≥ CROSS_SIGN_TOWN px-re állnak tőlük; ha egy jelölt ütközik, a következő jön, ha egy sem jó, az az egy tábla elmarad.
+  const CROSS_SIGN_ALONG = [200, 170, 230, 150, 260, 185, 215, 245, 160], CROSS_SIGN_TOWN = 40, CROSS_SIGN_NEAR = 700;
+  function townSignsNear(x, y, r) {   // a (x,y) körüli r sugarú négyzet városi táblái (megosztott, gyorsítótárazott objektumok – nem módosítjuk)
+    const out = [], R = C.REGION;
+    for (let rx = Math.floor((x - r) / R); rx <= Math.floor((x + r) / R); rx++) for (let ry = Math.floor((y - r) / R); ry <= Math.floor((y + r) / R); ry++) for (const s of signsOf(rx, ry)) out.push(s);
+    return out;
+  }
   function buildCrossSigns(c) {
     const road = roadsNear(c.x, c.y, 10).find((r) => r.id === c.road);
     if (!road) return [];
@@ -869,7 +876,9 @@
       }
       return null;
     };
-    const out = [];
+    const out = [], town = townSignsNear(c.x, c.y, CROSS_SIGN_NEAR);
+    const clearOf = (x, y) => town.every((o) => Math.hypot(x - o.x, y - o.y) >= CROSS_SIGN_TOWN
+      && (Math.abs((x - y) - (o.x - o.y)) * ISO_X >= 70 || Math.abs((x + y) - (o.x + o.y)) * ISO_Y >= 26));   // a városi tábla-szabály (névtábla ~100×20, korong 22 px)
     // a forgalom az átkelő felé tart, vagyis a lánccal szemben: jobb keze (uy, −ux) – a városi táblákkal azonos konvenció
     for (const [dir, chain] of [['a', back], ['b', fwd]]) {
       let found = null;
@@ -878,7 +887,7 @@
         if (!w || Math.hypot(w.x - c.x, w.y - c.y) < 150) continue;   // kanyarban se kerüljön közelebb 150 px-nél
         for (const gap of SIGN_GAPS) {
           const off = road.w / 2 + gap, x = w.x + w.uy * off, y = w.y - w.ux * off;
-          if (signFree(x, y)) { found = { id: `t_${c.id}_${dir}`, kind: c.kind, x, y, text: '', a: Math.atan2(w.uy, w.ux) }; break; }
+          if (signFree(x, y) && clearOf(x, y)) { found = { id: `t_${c.id}_${dir}`, kind: c.kind, x, y, text: '', a: Math.atan2(w.uy, w.ux) }; break; }
         }
         if (found) break;
       }

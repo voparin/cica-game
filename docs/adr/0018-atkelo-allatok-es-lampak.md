@@ -18,13 +18,16 @@ vesz részt.
   mindkét végpontjától legalább `C.CROSS_MIN` (650 px) távolságra (ez a városkorongoktól is
   ≥130 px-t ad), élenként 0–2 hely. Mező: `id`, `x`, `y`, `a`, `kind` (`'vad'`/`'tehen'`),
   `cycle`, `phase`, `w`. Fajta: erdő/hegy a közelben → `'vad'`; mező → `'tehen'`;
-  egyébként `'vad'`. Régiónként cache-elt (korlátos LRU), megosztott objektumok.
+  egyébként `'vad'`. Útazonosítónként (nem régiónként) cache-elt (korlátos LRU), megosztott objektumok.
 - **Állat az időből:** `World.crossingAnimal(c, t)` tiszta függvény: ciklusonként egy
   átkelés a `phase`-től `C.CROSS_DUR_VAD` (3,2 s) illetve `C.CROSS_DUR_TEHEN` (9 s) ideig;
   a fajta (nyúl/őz/róka) az átkelés sorszámából jön. Nincs átkelés, ha épp nem tart (`null`).
 - **Táblák:** `World.signsIn` új fajtái `'vad'` és `'tehen'` (az átkelő előtt, a haladási
-  irány szerinti jobb oldalon, mindkét irányból); a `game.js` `drawWarnSign` rajzolja
-  (piros szegélyű háromszög, sziluett).
+  irány szerinti jobb oldalon, mindkét irányból; átkelőnként is útazonosító szerint cache-elve);
+  a városbejárati táblákat (`telepules`/`seb`/`vege`) kerülik: a képernyőn nem fedhetik egymást
+  (a városi táblák szabálya) és világban ≥ 40 px-re állnak tőlük – ha egy oldalon nincs ilyen
+  hely, az az egy tábla elmarad (az átkelőnek ekkor egy táblája van). A `game.js` `drawWarnSign`
+  rajzolja (piros szegélyű háromszög, sziluett).
 - **Lámpák:** `World.lightsIn(x,y,r)` a városi kereszteződésekben (hash alapján ~50%),
   két oszloppal (`poles[i].x/y/axis`); `World.lightState(l, t)` → `{ ew, ns }`, 24 s ciklus:
   zöld 10 s → sárga 2 s → piros 10 s → sárga 2 s, az N–S fél ciklussal eltolva. Rajz:
@@ -32,6 +35,10 @@ vesz részt.
 - **Kliens:** `crossingAnimalsIn(cx,cy,r,t)` a rajzlistába teszi az állatokat (`'allat'`);
   `checkAnimalHits(dt)` az enyhe ütközés (≥60 px/s járműsebesség, 20 px-es közelség:
   sebesség ×0,4, `camShake`, az állat megijed – csak a rajzban, átkelésenként egyszer).
+  A megijedt állat tényleg elszalad: az `animalHits` bejegyzése (`{ c, n, t0 }`) tartalmazza a
+  hit idejét, a rajzolt hely az átkelő merőlegese mentén (amerre az állat ment) a hit óta
+  nő, legfeljebb 250 px-ig (220 px/s), a lábütem ×2,2; a bejegyzés az átkelés végén kiesik
+  (házban is).
   Az órát a `worldClock()` adja (`Date.now()/1000`), a tesztben a `setWorldClock` írja felül.
 - **A lámpa nem akadály:** nem kerül a `collectObstacles`-ba, az útkereső nem akad el rajta.
 - Nincs hálózati vagy szerver-változás; a `WORLD_VERSION` marad 2.

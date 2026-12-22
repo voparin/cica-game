@@ -1102,6 +1102,50 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
     G.setWorldClock(() => Date.now() / 1000);
     return foot && house;
   })());
+  // az ütött állat valóban elszalad: a rajzolt helye a hit óta eltelt idővel (korlátosan) távolodik az átkelő vonalától / az autótól
+  const hitAt = (n, spd) => {   // egy 'spd' sebességű autó pont az n-edik átkelés közepén álló állatnál; visszaadja { t, v, an }
+    const t = midT(CV, n); G.setWorldClock(() => t);
+    const an = G.crossingAnimalsIn(CV.x, CV.y, 200, t)[0].an;
+    const v = { id: 'teszt_auto_f' + n, kind: 'auto', x: an.x, y: an.y, a: 0, angle: 0, speed: spd, color: '#d42020' };
+    G.player.inHouse = null; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+    return { t, v, an };
+  };
+  const drawnNear = (x, y) => G.buildDrawList().filter(e => e.type === 'allat' && e.moving && e.kind !== 'kutya' && e.kind !== 'macska').sort((a, b) => Math.hypot(a.wx - x, a.wy - y) - Math.hypot(b.wx - x, b.wy - y))[0];   // a (x,y)-hoz legközelebbi átkelő állat (más átkelők is lehetnek a látótérben)
+  check('animalHits: a véget ért átkelés bejegyzése kiesik (házban is: nincs korlátlan növekedés)', (() => {
+    if (!hasApi || !CV) return false;
+    G.animalHits.clear();
+    const { t, v } = hitAt(7, 120);
+    G.checkAnimalHits(0.016);
+    const added = G.animalHits.size === 1;
+    G.player.inHouse = { back: { x: v.x, y: v.y } };   // házban a checkAnimalHits korán visszatér: a takarításnak ez előtt kell lennie
+    G.setWorldClock(() => t + durOf(CV) + 1);
+    G.checkAnimalHits(0.016);
+    const prunedInHouse = G.animalHits.size === 0;
+    G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; G.animalHits.clear();
+    G.setWorldClock(() => Date.now() / 1000);
+    return added && prunedInHouse;
+  })());
+  check('az ütött állat elszalad: hit után a rajzolt helye távolabb van az autótól, mint a nem ütötté ugyanabban a pillanatban (korlátosan), a \'scared\' jelző be van állítva', (() => {
+    if (!hasApi || !CV) return false;
+    G.animalHits.clear();
+    const { t, v } = hitAt(8, 120);
+    G.checkAnimalHits(0.016);
+    const hitSpeed = v.speed; v.speed = 0;
+    const dist = (e) => Math.hypot(e.wx - v.x, e.wy - v.y);
+    G.setWorldClock(() => t); const e0 = drawnNear(v.x, v.y);
+    const res = [];
+    for (const dt of [0.4, 0.8, 1.2]) {
+      G.setWorldClock(() => t + dt);
+      const base = G.crossingAnimalsIn(CV.x, CV.y, 200, t + dt)[0].an;   // a nem megijedt állat helye ugyanekkor
+      const e = drawnNear(base.x, base.y);
+      res.push({ e, far: dist(e) - Math.hypot(base.x - v.x, base.y - v.y), shift: Math.hypot(e.wx - base.x, e.wy - base.y) });
+    }
+    G.setWorldClock(() => t + durOf(CV) + 1); G.checkAnimalHits(0.016); const gone = G.animalHits.size === 0;   // az ablak után a bejegyzés kiesik
+    G.animalHits.clear(); G.setWorldClock(() => t + 1.2);
+    const unscared = drawnNear(v.x, v.y);
+    G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; G.setWorldClock(() => Date.now() / 1000);
+    return !!e0 && e0.scared === true && res.every(r => r.e && r.e.scared === true && r.far > 1 && r.shift <= 260) && res[2].shift > res[0].shift && !!unscared && unscared.scared === false && gone && hitSpeed < 120;
+  })());
 }
 
 // --- Lámpák és vadveszély-táblák rajza (Task 5) ---

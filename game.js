@@ -371,22 +371,23 @@ function lightsNear(cx, cy, r) {
 }
 // enyhe ütközés: átkelésenként egyszer (kulcs: c.id + ':' + n) lassít és megrántja a kamerát; az állat megijed (csak a rajzban)
 const HIT_SPEED = 60, HIT_REACH = 20, HIT_SLOW = 0.4, SHAKE_T = 0.25, SHAKE_AMP = 5;
-const animalHits = new Map();                            // kulcs → { c, n } – csak a még tartó átkelések (korlátos)
+const FLEE_SPEED = 220, FLEE_MAX = 250;                  // az ütött állat elszalad: a hit óta (mp) × sebesség, legfeljebb FLEE_MAX px-re (az átkelő merőlegese mentén)
+const animalHits = new Map();                            // kulcs → { c, n, t0 } – csak a még tartó átkelések (korlátos); t0 = a hit ideje (worldClock)
 let camShake = 0;
 const shake = { x: 0, y: 0 };                            // a kamera additív eltolása (képernyő-px)
 function checkAnimalHits(dt) {
   camShake = Math.max(0, camShake - (dt > 0 ? dt : 0));
   const f = camShake / SHAKE_T;                          // determinisztikus rezgés, lecsengő amplitúdóval
   shake.x = f > 0 ? Math.sin(time * 60) * SHAKE_AMP * f : 0; shake.y = f > 0 ? Math.cos(time * 47) * SHAKE_AMP * 0.5 * f : 0;
-  if (player.inHouse) return;
   const t = worldClock();
-  for (const [key, h] of animalHits) { const an = World.crossingAnimal(h.c, t); if (!an || an.n !== h.n) animalHits.delete(key); }   // a véget ért átkelések kiesnek
+  for (const [key, h] of animalHits) { const an = World.crossingAnimal(h.c, t); if (!an || an.n !== h.n) animalHits.delete(key); }   // a véget ért átkelések kiesnek (házban is: nincs korlátlan növekedés)
+  if (player.inHouse) return;
   const v = player.riding;
   if (!v || !(Math.abs(v.speed || 0) >= HIT_SPEED)) return;   // gyalogosan / lassan nincs ütközés
   for (const { c, an } of crossingAnimalsIn(player.x, player.y, viewRadius(), t)) {
     const key = c.id + ':' + an.n;
     if (animalHits.has(key) || vehicleReach(v, an.x, an.y) > HIT_REACH) continue;
-    animalHits.set(key, { c, n: an.n });
+    animalHits.set(key, { c, n: an.n, t0: t });
     v.speed *= HIT_SLOW; camShake = SHAKE_T;
     break;                                               // képkockánként legfeljebb egy ütközés
   }
@@ -987,8 +988,13 @@ function buildDrawList() {
   }
   for (const g of animalsIn(player.x, player.y, R)) list.push({ type: 'allat', wx: g.x, wy: g.y, a: g.a, kind: g.an.kind, color: g.an.color, onTree: g.onTree, barking: g.barking, key: depthKey(g.x, g.y) });
   for (const { c, an } of crossingAnimalsIn(player.x, player.y, R, worldClock())) {   // átkelő vadak / tehenek
-    const scared = animalHits.has(c.id + ':' + an.n);
-    list.push({ type: 'allat', wx: an.x, wy: an.y, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(an.x, an.y) });
+    const hit = animalHits.get(c.id + ':' + an.n), scared = !!hit;
+    let wx = an.x, wy = an.y;
+    if (hit) {   // megijedt: tovább szalad az átkelő merőlegese mentén (abba az irányba, amerre ment), a hit óta növekvő, korlátos távolságra
+      const d = Math.min(FLEE_MAX, FLEE_SPEED * Math.max(0, lt - hit.t0)), s = an.side || 1;
+      wx += -Math.sin(c.a) * s * d; wy += Math.cos(c.a) * s * d;
+    }
+    list.push({ type: 'allat', wx, wy, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(wx, wy) });
   }
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
