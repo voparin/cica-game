@@ -502,5 +502,96 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   return n >= 30 && left >= 5 && right >= 5;
 })());
 
+// --- átkelési helyek: az országutakon, vad/tehén; az átkelő állat helye az időből ---
+{
+  const CR = new Map();
+  for (const c of World.crossingsIn(0, 0, 9500)) CR.set(c.id, c);
+  const LIST = [...CR.values()];
+  const roadOfC = (c) => World.roadsNear(c.x, c.y, 10).find((r) => r.id === c.road);
+  const inRectC = (x, y, h, m = 0) => Math.abs(x - h.x) <= h.w / 2 + m && Math.abs(y - h.y) <= h.h / 2 + m;
+  console.log(`  (átkelő: ${LIST.length}, vad ${LIST.filter((c) => c.kind === 'vad').length}, tehén ${LIST.filter((c) => c.kind === 'tehen').length})`);
+  check('crossingsIn: van átkelő, alakja: id, x, y, a, kind, cycle 30–70, phase 0..cycle, road', LIST.length >= 10 && LIST.every((c) =>
+    /^c_[es]_-?\d+_-?\d+_\d+$/.test(c.id) && c.id.startsWith('c_' + c.road + '_') && Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.a)
+    && (c.kind === 'vad' || c.kind === 'tehen') && c.cycle >= 30 && c.cycle <= 70 && c.phase >= 0 && c.phase <= c.cycle));
+  check('átkelők: az országúton állnak (roadDist < 2, a legközelebbi út kind:ut), az út irányában', LIST.every((c) => {
+    const rd = World.roadDist(c.x, c.y), rr = roadOfC(c);
+    if (!(rd.d < 2 && rd.road.kind === 'ut' && rr && rr.kind === 'ut')) return false;
+    // az útirány a legközelebbi szakasz iránya (±π-re egyezik)
+    let bd = Infinity, ba = 0;
+    for (let i = 1; i < rr.pts.length; i++) { const p = rr.pts[i - 1], q = rr.pts[i], d = Math.hypot((p.x + q.x) / 2 - c.x, (p.y + q.y) / 2 - c.y); if (d < bd) { bd = d; ba = Math.atan2(q.y - p.y, q.x - p.x); } }
+    return Math.abs(Math.atan2(Math.sin(c.a - ba), Math.cos(c.a - ba))) < 1e-6;
+  }));
+  check('átkelők: ≥ CROSS_MIN az út mindkét végpontjától', LIST.every((c) => { const r = roadOfC(c), a = r.pts[0], b = r.pts[r.pts.length - 1]; return Math.hypot(c.x - a.x, c.y - a.y) >= World.C.CROSS_MIN && Math.hypot(c.x - b.x, c.y - b.y) >= World.C.CROSS_MIN; }));
+  check('átkelők: nem házban, nem tó/hegykörben', LIST.every((c) => !World.housesIn(c.x, c.y, 200).some((h) => inRectC(c.x, c.y, h, 0)) && !World.circlesIn(c.x, c.y, 600).some((k) => Math.hypot(c.x - k.x, c.y - k.y) < k.r)));
+  check('átkelők: élenként 0–2, ugyanazon úton ≥ 300 px, parkoló járműtől ≥ 120 px', (() => {
+    const by = new Map(); for (const c of LIST) { if (!by.has(c.road)) by.set(c.road, []); by.get(c.road).push(c); }
+    const own = [...by.values()].every((a) => a.length <= 2 && a.every((p, i) => a.every((q, j) => i === j || Math.hypot(p.x - q.x, p.y - q.y) >= 300)));
+    return own && by.size >= 10 && LIST.every((c) => !World.vehicleSlotsIn(c.x, c.y, 120).some((v) => Math.hypot(v.x - c.x, v.y - c.y) < 120));
+  })());
+  check('átkelők: determinista (kétszer, 700 régió bejárása után is), negatív koordinátán is', (() => {
+    const a = JSON.stringify(World.crossingsIn(-4000, -3000, 5000)), b = JSON.stringify(World.crossingsIn(-4000, -3000, 5000));
+    for (let i = 0; i < 700; i++) World.crossingsIn(120000 + i * 1800, -90000, 10);
+    const c = JSON.stringify(World.crossingsIn(-4000, -3000, 5000));
+    return a === b && a === c && JSON.parse(a).length > 0 && JSON.parse(a).some((x) => x.x < 0 && x.y < 0);
+  })());
+  check('crossingsIn a körre szűr', (() => { const l = World.crossingsIn(1200, -900, 2500); return l.length > 0 && l.every((c) => Math.hypot(c.x - 1200, c.y + 900) <= 2500); })());
+  check('átkelők fajtája: erdő/hegy környékén vad, barázdás mező környékén tehén (mindkettő előfordul)', (() => {
+    let ok = true;
+    for (const c of LIST) {
+      const T = World.terrainIn(c.x, c.y, 400), want = (T.woods.length || T.peaks.length) ? 'vad' : T.fields.length ? 'tehen' : 'vad';
+      if (c.kind !== want) ok = false;
+    }
+    return ok && LIST.some((c) => c.kind === 'vad') && LIST.some((c) => c.kind === 'tehen');
+  })());
+
+  // az átkelő állat: tiszta függvény az időből
+  const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const dur = (c) => (c.kind === 'tehen' ? World.C.CROSS_DUR_TEHEN : World.C.CROSS_DUR_VAD);
+  const VAD = LIST.filter((c) => c.kind === 'vad'), TEHEN = LIST.filter((c) => c.kind === 'tehen');
+  check('World.C: CROSS_MIN 650, CROSS_DUR_VAD 3.2, CROSS_DUR_TEHEN 9', World.C.CROSS_MIN === 650 && World.C.CROSS_DUR_VAD === 3.2 && World.C.CROSS_DUR_TEHEN === 9);
+  check('crossingAnimal: a cycle-nek csak egy CROSS_DUR hosszú részében nem null, a k folytonosan 0→1', [...VAD.slice(0, 6), ...TEHEN.slice(0, 6)].every((c) => {
+    let on = 0, prevK = -1, mono = true, steps = 0; const dt = 0.05;
+    for (let t = 1000; t < 1000 + 2 * c.cycle; t += dt, steps++) {
+      const an = World.crossingAnimal(c, t);
+      if (an) { on += dt; if (an.k < 0 || an.k > 1 || an.moving !== true) mono = false; if (prevK >= 0 && an.k < prevK - 1e-9 && prevK - an.k < 0.5) mono = false; if (prevK >= 0 && an.k - prevK > 0.1) mono = false; prevK = an.k; } else prevK = -1;
+    }
+    return Math.abs(on - 2 * dur(c)) <= 4 * dt && mono;
+  }));
+  check('crossingAnimal: a kezdő/végpont az úttest két oldalán (≥ w/2 + 30), a mozgás az útra merőleges (róka, őz)', LIST.slice(0, 40).every((c) => {
+    const w = roadOfC(c).w, nx = -Math.sin(c.a), ny = Math.cos(c.a), tx = Math.cos(c.a), ty = Math.sin(c.a);
+    for (let n = 0; n < 12; n++) {
+      const t0 = c.phase + n * c.cycle, a0 = World.crossingAnimal(c, t0 + 1e-6), a1 = World.crossingAnimal(c, t0 + dur(c) - 1e-6);
+      if (!a0 || !a1) return false;
+      const l0 = (a0.x - c.x) * nx + (a0.y - c.y) * ny, l1 = (a1.x - c.x) * nx + (a1.y - c.y) * ny;
+      if (!(Math.abs(l0) >= w / 2 + 30 && Math.abs(l1) >= w / 2 + 30 && l0 * l1 < 0 && Math.sign(l1) === a0.side)) return false;
+      if (a0.kind !== 'nyul') for (const f of [0.2, 0.5, 0.8]) { const m = World.crossingAnimal(c, t0 + f * dur(c)); if (Math.abs((m.x - c.x) * tx + (m.y - c.y) * ty) > 1e-6) return false; }
+    }
+    return true;
+  }));
+  check('crossingAnimal: vad → nyul/oz/roka kb. 40/35/25%, mindhárom előfordul; tehen csak tehén; n és side ±1', (() => {
+    const cnt = { nyul: 0, oz: 0, roka: 0, tehen: 0 }; let tot = 0, sides = new Set();
+    for (const c of VAD) for (let n = 0; n < 30; n++) { const a = World.crossingAnimal(c, c.phase + n * c.cycle + 0.1); cnt[a.kind]++; tot++; sides.add(a.side); if (a.n !== Math.floor((c.phase + n * c.cycle + 0.1 - c.phase) / c.cycle)) return false; }
+    const f = (k) => cnt[k] / tot;
+    const tehenOk = TEHEN.every((c) => [0, 1, 2, 3, 4].every((n) => World.crossingAnimal(c, c.phase + n * c.cycle + 0.1).kind === 'tehen'));
+    console.log(`  (fajok: nyúl ${f('nyul').toFixed(2)}, őz ${f('oz').toFixed(2)}, róka ${f('roka').toFixed(2)}, n=${tot})`);
+    return cnt.tehen === 0 && Math.abs(f('nyul') - 0.4) < 0.08 && Math.abs(f('oz') - 0.35) < 0.08 && Math.abs(f('roka') - 0.25) < 0.08 && tehenOk && sides.has(1) && sides.has(-1);
+  })());
+  check('crossingAnimal: ugyanaz a (c,t) → ugyanaz az eredmény; a cikluson kívül null', VAD.slice(0, 10).every((c) => {
+    const t = c.phase + 3 * c.cycle + 1;
+    return eq(World.crossingAnimal(c, t), World.crossingAnimal(Object.assign({}, c), t)) && World.crossingAnimal(c, t) !== null
+      && World.crossingAnimal(c, c.phase + 3 * c.cycle + dur(c) + 0.5) === null && World.crossingAnimal(c, c.phase + 3 * c.cycle - 0.5) === null;
+  }));
+  check('crossingAnimal: negatív időre is él (n lehet negatív)', VAD.slice(0, 5).every((c) => { const a = World.crossingAnimal(c, c.phase - 2 * c.cycle + 0.5); return a && a.n === -2; }));
+  check('crossingAnimal: a nyúl cikkcakkos (oldalirányú kitérés), az őz ugrál (hop 0..1, változik), a róka egyenes (nincs kitérés)', (() => {
+    const find = (kind) => { for (const c of VAD) for (let n = 0; n < 60; n++) { const t = c.phase + n * c.cycle; if (World.crossingAnimal(c, t + 0.1).kind === kind) return [c, t]; } return null; };
+    const [cn, tn] = find('nyul'), [co, to] = find('oz'), [cr, tr] = find('roka');
+    const alongRange = (c, t) => { let mn = Infinity, mx = -Infinity; for (let f = 0.02; f < 1; f += 0.02) { const a = World.crossingAnimal(c, t + f * World.C.CROSS_DUR_VAD); const v = (a.x - c.x) * Math.cos(c.a) + (a.y - c.y) * Math.sin(c.a); mn = Math.min(mn, v); mx = Math.max(mx, v); } return mx - mn; };
+    const hops = []; for (let f = 0.02; f < 1; f += 0.02) hops.push(World.crossingAnimal(co, to + f * World.C.CROSS_DUR_VAD).hop);
+    return alongRange(cn, tn) > 15 && alongRange(co, to) < 1e-6 && alongRange(cr, tr) < 1e-6
+      && hops.every((h) => h >= 0 && h <= 1) && Math.max(...hops) - Math.min(...hops) > 0.5 && World.crossingAnimal(cr, tr + 1).hop === 0;
+  })());
+  check('crossingAnimal: a tehén lassú (CROSS_DUR_TEHEN), a lépésköz kicsi', TEHEN.length > 0 && TEHEN.slice(0, 5).every((c) => { const a = World.crossingAnimal(c, c.phase + 0.1), b = World.crossingAnimal(c, c.phase + 0.6); return Math.hypot(a.x - b.x, a.y - b.y) < 0.5 * 80; }));
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

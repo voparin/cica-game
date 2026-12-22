@@ -3,7 +3,7 @@
 // Böngészőben globális `World`, Node-ban `module.exports` (a tesztek és a szerver is ezt használja).
 // Jelenleg: hash-függvények, hangolható állandók, a régiók (típus, csomópont, gyorsítótár), az országutak, a városok (utcák,
 // sorházak, takarás-szabály: coversDoor), a ház-paletták, a táj (tó, hegy, erdő, mező), a fák és az akadály-körök,
-// a városnevek, a táblák (település, sebesség, vége), a parkoló járművek helyei és a kezdőpont.
+// a városnevek, a táblák (település, sebesség, vége), a parkoló járművek helyei, az állat-átkelők és a kezdőpont.
 (function () {
   // pozíció-alapú egész hash → 0..2^32-1, determinisztikus (ugyanaz a bemenet → ugyanaz a kimenet)
   function hash32(ix, iy) {
@@ -46,6 +46,8 @@
     GARDEN_TREE_PROB: 0.4,                // a ház mögött ekkora eséllyel áll kerti fa
     SCATTER_TREES: 10,                    // régiónként ennyi szórt fa-próbálkozás a tájon
     REGION_CACHE: 96,                     // a régió-gyorsítótár legfeljebb ennyi régiót tart
+    CROSS_MIN: 650,                       // az átkelési hely legalább ennyire van az út mindkét végpontjától (a város-bevezető ≤ 520 + ráhagyás)
+    CROSS_DUR_VAD: 3.2, CROSS_DUR_TEHEN: 9,   // az átkelés ideje másodpercben (nyúl/őz/róka, illetve tehén)
   };
 
   // --- régiók: a világ REGION×REGION-es cellákra osztott; minden cellának típusa és egy csomópontja van ---
@@ -702,6 +704,78 @@
     return out;
   }
 
+  // --- átkelési helyek: országút-élenként 0–2 hely, ahol időnként átkel egy állat (vad vagy tehén) ---
+  // A hely az út egy szakaszának közepe (hash-ből, a járműhelyek mintájára). Érvényes, ha ≥ CROSS_MIN az út mindkét végpontjától,
+  // az úton van (saját út), nincs házban / tó- vagy hegykörben (az állat útja is: fél útszélesség + CROSS_PAD), ≥ CROSS_APART
+  // a testvér-átkelőtől és ≥ CROSS_VEH a parkoló járműtől; ha nincs szabad hely, kevesebb átkelő lesz.
+  // Fajta: erdő/hegy a közelben → 'vad'; különben barázdás mező → 'tehen'; különben 'vad'.
+  const CROSS_PAD = 60, CROSS_APART = 300, CROSS_VEH = 120, CROSS_KIND_R = 400, CROSS_MARGIN = 40;
+  function buildCrossings(road) {
+    const [kind, rx, ry] = road.id.split('_'), kx = Number(rx), ky = Number(ry), out = [];
+    const salt = kind === 'e' ? 71 : 81, nSeg = road.pts.length - 1, A = road.pts[0], B = road.pts[nSeg];
+    const want = Math.floor(rand01(kx, ky, salt) * 3);                 // 0, 1 vagy 2
+    const clear = road.w / 2 + CROSS_PAD;
+    for (let i = 0; i < want; i++) {
+      for (let k = 0; k < 8; k++) {
+        const s = kx * 131 + i * 17 + k, j = 1 + Math.floor(rand01(s, ky, salt + 1) * nSeg);
+        const p = road.pts[j - 1], q = road.pts[j];
+        if (!(Math.hypot(q.x - p.x, q.y - p.y) > 0)) continue;
+        const x = (p.x + q.x) / 2, y = (p.y + q.y) / 2;
+        if (Math.hypot(x - A.x, y - A.y) < C.CROSS_MIN || Math.hypot(x - B.x, y - B.y) < C.CROSS_MIN) continue;
+        if (out.some((o) => Math.hypot(o.x - x, o.y - y) < CROSS_APART)) continue;
+        const rd = roadDist(x, y);
+        if (!rd.road || rd.road.id !== road.id || rd.d >= 2) continue;
+        if (housesIn(x, y, 200).some((h) => Math.abs(x - h.x) <= h.w / 2 + clear && Math.abs(y - h.y) <= h.h / 2 + clear)) continue;
+        if (circlesIn(x, y, 700).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + clear)) continue;
+        if (vehicleSlotsIn(x, y, CROSS_VEH).length) continue;
+        const T = terrainIn(x, y, CROSS_KIND_R);
+        const cycle = 30 + rand01(kx * 131 + i, ky, salt + 2) * 40, phase = rand01(kx * 131 + i, ky, salt + 3) * cycle;
+        out.push({ id: `c_${road.id}_${i}`, x, y, a: Math.atan2(q.y - p.y, q.x - p.x), kind: (T.woods.length || T.peaks.length) ? 'vad' : T.fields.length ? 'tehen' : 'vad', cycle, phase, road: road.id, w: road.w });
+        break;
+      }
+    }
+    return out;
+  }
+  const crossCache = new Map();
+  const crossingsOf = (road) => {   // gyorsítótárazott (LRU), útazonosítónként
+    if (crossCache.has(road.id)) { const v = crossCache.get(road.id); crossCache.delete(road.id); crossCache.set(road.id, v); return v; }
+    const v = buildCrossings(road);
+    crossCache.set(road.id, v);
+    if (crossCache.size > ROAD_CACHE) crossCache.delete(crossCache.keys().next().value);
+    return v;
+  };
+  function crossingsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben lévő átkelők (megosztott objektumok – ne módosítsd)
+    const out = [];
+    for (const road of roadsNear(cx, cy, r + 60)) {
+      if (road.kind !== 'ut') continue;
+      for (const c of crossingsOf(road)) if (Math.hypot(c.x - cx, c.y - cy) <= r) out.push(c);
+    }
+    return out;
+  }
+  // az átkelő állat a `t` másodpercben (tiszta függvény): ciklusonként egy átkelés, a phase-től CROSS_DUR_* ideig.
+  // Faj és irány a (c.id, n) hash-éből; az állat az úttestet merőlegesen keresztezi (nyúl: cikkcakkban, őz: ugrálva).
+  const strHash = (str) => { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return h & 0xfffff; };
+  function crossingAnimal(c, t) {
+    const n = Math.floor((t - c.phase) / c.cycle), local = t - c.phase - n * c.cycle;
+    const dur = c.kind === 'tehen' ? C.CROSS_DUR_TEHEN : C.CROSS_DUR_VAD;
+    if (!(local >= 0 && local < dur)) return null;
+    const k = local / dur, sh = strHash(c.id);
+    const side = rand01(sh, n, 92) < 0.5 ? 1 : -1;
+    let kind = 'tehen';
+    if (c.kind !== 'tehen') { const u = rand01(sh, n, 91); kind = u < 0.4 ? 'nyul' : u < 0.75 ? 'oz' : 'roka'; }
+    const H = c.w / 2 + CROSS_MARGIN, lat = side * H * (2 * k - 1);
+    const tx = Math.cos(c.a), ty = Math.sin(c.a), nx = -ty, ny = tx;
+    const ZZ = 20, ZF = 6 * Math.PI, HOP_LEN = 90;   // nyúl: kitérés és ütem; őz: egy ugrás hossza
+    const along = kind === 'nyul' ? ZZ * Math.sin(ZF * k) : 0;
+    const dLat = 2 * H * side, dAlong = kind === 'nyul' ? ZZ * ZF * Math.cos(ZF * k) : 0;
+    return {
+      x: c.x + nx * lat + tx * along, y: c.y + ny * lat + ty * along,
+      a: Math.atan2(dLat * ny + dAlong * ty, dLat * nx + dAlong * tx),
+      kind, moving: true, k, side, n,
+      hop: kind === 'oz' ? Math.abs(Math.sin(Math.PI * (k * 2 * H) / HOP_LEN)) : 0,
+    };
+  }
+
   // --- táblák: minden városbejáratnál (a város korongját metsző út) telepules + seb + vege ---
   // A metszéspont az út és a város-sugarú kör találkozása (a bevezető vége). A táblák a városon KÍVÜL állnak (a város házai
   // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
@@ -792,7 +866,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint,
+    housesIn, coversDoor, ISO_X, ISO_Y, townName, vehicleSlotsIn, signsIn, spawnPoint, crossingsIn, crossingAnimal,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
