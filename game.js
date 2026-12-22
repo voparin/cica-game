@@ -457,7 +457,7 @@ function handleTap(sx, sy) {
   }
   let goal = screenToWorld(sx, sy);
   if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
-    goal = clampToWater(goal.x, goal.y);
+    goal = clampToWater(goal.x, goal.y, player.riding);
     if (goal) navSet(goal, [goal]); else navClear();
     return;
   }
@@ -545,8 +545,9 @@ function updateVehiclePhysics(v, input, dt) {
 // a vízből, a part (a legközelebbi határú tó-kör) érintője mentén csúszik, és ha az sem megy, megáll; parton a sebesség csökken.
 const BOAT_WATER = 22;           // a csónak közepe ennyire marad a víz szélén belül
 const BOAT_STEP = 6;             // részlépés (px)
-const BOAT_ENTER = 120;          // a partról ennyiről lehet beszállni (a csónak a parttól 60–110 px-re áll)
-const BOAT_EXIT = 160;           // kiszállás: ennyin belül kell szabad parti pont (a víz szélétől ~140 px + a part-ráhagyás)
+const BOAT_ENTER = 120;          // a partról ennyiről lehet beszállni (a csónak TESTÉTŐL mérve, vehicleReach)
+const BOAT_LAND = BOAT_ENTER - 10;   // kiszálláskor a partra ennél közelebb (a test szélétől) kell kerülni: így onnan mindig újra beszállhatsz
+const BOAT_EXIT = BOAT_LAND + 34;    // a part-keresés sugara a csónak közepétől (BOAT_LAND + a test fél-hossza)
 function boatEdgeCircle(x, y) {  // a pontot tartalmazó tó-körök közül az, amelyiknek a széle a legközelebb van
   let best = null, bd = Infinity;
   for (const c of World.circlesIn(x, y, 0)) {
@@ -574,12 +575,27 @@ function moveBoat(v, dx, dy, dt) {
   if (stuck) v.speed *= 0.5;                                     // szemből a partnak: megáll
   else if (hit) v.speed *= Math.max(0, 1 - 1.2 * (dt > 0 ? dt : 0));   // a part mentén csúszva lassul
 }
+// a csónak tava: a csónakot tartalmazó (vagy ahhoz legközelebbi) tó-kör és a vele (áttételesen) átfedő tó-körök
+function boatLake(from) {
+  const all = World.circlesIn(from.x, from.y, 4000).filter((c) => c.kind === 'to');
+  let seed = null, sd = Infinity;
+  for (const c of all) { const d = Math.hypot(from.x - c.x, from.y - c.y) - c.r; if (d < sd) { sd = d; seed = c; } }
+  if (!seed) return [];
+  const lake = [seed], seen = new Set([seed]);
+  for (let i = 0; i < lake.length; i++) for (const c of all) {
+    if (!seen.has(c) && Math.hypot(lake[i].x - c.x, lake[i].y - c.y) < lake[i].r + c.r) { seen.add(c); lake.push(c); }
+  }
+  return lake;
+}
 // a (x,y)-hoz legközelebbi vízbeli pont (a csónak koppintásos céljához): ha vízben van, önmaga; különben a legközelebbi
-// tó-kör felé húzva, a víz széle + BOAT_WATER-en belülre
-function clampToWater(x, y) {
-  if (World.inWater(x, y, BOAT_WATER + 2)) return { x, y };
+// tó-kör felé húzva, a víz széle + BOAT_WATER-en belülre. A `from` (a csónak helye) megadva csak a csónak SAJÁT tavának
+// körei jöhetnek szóba (a szomszéd tóba nem lehet átvinni a csónakot)
+function clampToWater(x, y, from) {
+  const lake = from ? boatLake(from) : null;
+  if (!lake && World.inWater(x, y, BOAT_WATER + 2)) return { x, y };
+  if (lake && lake.some((c) => Math.hypot(x - c.x, y - c.y) < c.r) && World.inWater(x, y, BOAT_WATER + 2)) return { x, y };
   let best = null, bd = Infinity;
-  for (const c of World.circlesIn(x, y, 4000)) {
+  for (const c of lake || World.circlesIn(x, y, 4000)) {
     if (c.kind !== 'to' || c.r <= BOAT_WATER + 4) continue;
     const dd = Math.hypot(x - c.x, y - c.y), rr = c.r - BOAT_WATER - 4, gap = dd - rr;
     if (gap < bd) { bd = gap; const k = dd > 0 ? rr / dd : 0; best = { x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k }; }
@@ -722,7 +738,8 @@ function toggleVehicle() {
   if (player.riding) {                                    // kiszállás a jármű mellé
     const v = player.riding;
     if (v.kind === 'csonak') {                            // csónakból csak a part közelében: a legközelebbi szabad parti pontra
-      const s = World.nearestShore(v.x, v.y, BOAT_EXIT);
+      // csak olyan parti pontra szállunk ki, ahonnan a csónak (a testétől mérve) újra elérhető: a vehicleReach-csel, mint a beszállás
+      const s = World.nearestShore(v.x, v.y, BOAT_EXIT, (px, py) => vehicleReach(v, px, py) < BOAT_LAND);
       if (!s) { showMsg('Menj a partra a kiszálláshoz'); return; }
       v.speed = 0; setVehicleMoved(v.id, v); saveVehicles();   // a csónak a vízben marad, ahol van
       player.x = s.x; player.y = s.y; player.riding = null; navClear();
@@ -2545,7 +2562,7 @@ if (typeof global !== 'undefined') {
     crossingAnimalsIn, checkAnimalHits, setWorldClock, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, VEH_BODY, vehicleReach,
-    moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, get hudMsg() { return hudMsg; }, showMsg,
+    moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND, get hudMsg() { return hudMsg; }, showMsg,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
     roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,

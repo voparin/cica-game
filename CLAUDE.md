@@ -38,8 +38,8 @@ követi.
 - **Nyilak:** gyalogos mozgás; járműben vezetés (fel/le gyorsít-fékez, bal/jobb forgat).
 - **E:** kontextusfüggő – ajtó közelében ház be/ki (külön belső szoba), jármű
   közelében be-/felszállás (autó / ló), járműből kiszállás. **Csónak (ADR-0022):** a partról
-  (≤ 120 px) felszállás; a csónakból a víz széléhez közel (≈ 140 px-en belül) a part legközelebbi szabad
-  pontjára kiszállás, különben „Menj a partra a kiszálláshoz” üzenet. Ha kézben tárgy van, az `E` előbb
+  (≤ 120 px) felszállás; a csónakból a víz széléhez közel (≈ 100–125 px-en belül) a part legközelebbi szabad
+  pontjára kiszállás – csak olyanra, ahonnan újra beszállhatsz (`BOAT_LAND` = `BOAT_ENTER − 10`, `vehicleReach`) –, különben „Menj a partra a kiszálláshoz” üzenet. Ha kézben tárgy van, az `E` előbb
   azt teszi le (ismert szabály).
 - **Telefon (ADR-0016):** fekvő tájolás, csak érintéssel. Koppintás = cél (`handleTap`,
   `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
@@ -116,8 +116,7 @@ követi.
   a sebesség az autó ~⅓-a; `VEH_BODY.csonak` 68×28; `vehType` → `'boat'` a rajzlistában). A csónak **mindig a
   vízben marad**: `moveBoat` 6 px-es részlépésekkel, `World.inWater(…, BOAT_WATER = 22)`, a part mentén
   csúszik/megáll (nincs `collideHouses`/`collideTrees`/`collideTerrain`, a forgalomnak nem akadály);
-  koppintásnál `clampToWater`. Beszállás `BOAT_ENTER` = 120 px, kiszállás `BOAT_EXIT` = 160 px-es szabadpont-
-  keresés; rajz `drawBoatSprite` + `boatBob`. A `kind` a szerveren változtatás nélkül átmegy (nincs
+  koppintásnál `clampToWater`. Beszállás `BOAT_ENTER` = 120 px, kiszállás: `nearestShore(…, BOAT_EXIT, accept)` a `BOAT_LAND` = 110 px-es testtávolsággal (mindig újra beszállható); koppintásnál a `clampToWater` a csónak saját tavára vág; rajz `drawBoatSprite` + `boatBob`. A `kind` a szerveren változtatás nélkül átmegy (nincs
   szerverváltozás); a régi kliens autónak rajzolja. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Átkelő állatok, táblák, lámpák (ADR-0018): a `world.js` tiszta, időparaméteres függvényei
   – `World.crossingsIn` / `crossingAnimal(c, t)` (országúti átkelők, nyúl/őz/róka/tehén),

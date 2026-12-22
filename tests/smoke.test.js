@@ -1859,6 +1859,52 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
       G.movedVehicles.delete(BOAT.id); G.saveVehicles(); resetB(); G.player.x = SP.x; G.player.y = SP.y;
       return out && saved;
     })());
+    // invariáns: ha a kiszállás sikerül, a játékos onnan, ahol landolt, mindig újra fel tud szállni (BOAT_ENTER a csónak TESTÉTŐL mérve)
+    const coastSpots = (n) => {       // valódi partú (kívül nincs víz) tó-körök szélének pontjai: { c, ang, nx, ny }
+      const out = [], lakes = World.circlesIn(BOAT.x, BOAT.y, 0).filter(c => c.kind === 'to' && c.r > 200);
+      for (const c of lakes) for (let k = 0; k < 24 && out.length < n; k++) {
+        const ang = k * Math.PI / 12, nx = Math.cos(ang), ny = Math.sin(ang);
+        if (World.inWater(c.x + nx * (c.r + 30), c.y + ny * (c.r + 30)) || World.inWater(c.x + nx * (c.r + 150), c.y + ny * (c.r + 150))) continue;
+        if (!World.inWater(c.x + nx * (c.r - 160), c.y + ny * (c.r - 160), 30)) continue;
+        out.push({ c, ang, nx, ny });
+      }
+      return out;
+    };
+    const dismountProbe = (sp, depth, heading) => {      // a csónak a víz szélétől `depth` px-re, kiszállás próba; { out, reboard }
+      const v = boatCopy(sp.c.x + sp.nx * (sp.c.r - depth), sp.c.y + sp.ny * (sp.c.r - depth), heading);
+      const far = [];                                        // a tó világ-csónakjai félre (különben az lehet közelebb a partra szálláshoz)
+      for (const b of World.boatSlotsIn(sp.c.x, sp.c.y, 3000)) { G.movedVehicles.set(b.id, { x: b.x + 1e6, y: b.y, angle: b.a, speed: 0, kind: 'csonak', color: b.color }); far.push(b.id); }
+      resetB(); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      G.onUse();
+      const out = !G.player.riding;
+      let reboard = false, dry = true;
+      if (out) {
+        dry = !World.inWater(G.player.x, G.player.y) && !G.blockedAt(G.player.x, G.player.y, 10);
+        const px = G.player.x, py = G.player.y;
+        resetB(); G.player.x = px; G.player.y = py; G.onUse();
+        reboard = !!G.player.riding && G.player.riding.kind === 'csonak' && G.player.riding.id === v.id;
+      }
+      G.movedVehicles.delete(v.id); for (const id of far) G.movedVehicles.delete(id); G.saveVehicles(); resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return { out, dry, reboard };
+    };
+    check('kiszállás oldalról ~130–140 px mélyről: vagy a csónakban marad, vagy olyan helyre száll, ahonnan újra fel lehet szállni', (() => {
+      const spots = coastSpots(6); if (!spots.length) return false;
+      for (const sp of spots) for (const depth of [130, 135, 140]) for (const side of [Math.PI / 2, -Math.PI / 2]) {
+        const r = dismountProbe(sp, depth, sp.ang + side);
+        if (r.out && !(r.dry && r.reboard)) return false;
+      }
+      return true;
+    })());
+    check('a kiszállás invariánsa: minden sikeres kiszállás után újra fel lehet szállni (mélység 100..150, több irány); sekélyen sikerül', (() => {
+      const spots = coastSpots(10); if (!spots.length) return false;
+      let outs = 0, bad = 0, shallowOut = 0, shallowN = 0;
+      for (const sp of spots) for (let depth = 100; depth <= 150; depth += 10) for (const h of [0, Math.PI / 4, Math.PI / 2, Math.PI, 3 * Math.PI / 2, -Math.PI / 4]) {
+        const r = dismountProbe(sp, depth, sp.ang + h);
+        if (r.out) { outs++; if (!(r.dry && r.reboard)) bad++; }
+        if (depth === 100) { shallowN++; if (r.out) shallowOut++; }
+      }
+      return bad === 0 && outs > 0 && shallowOut >= shallowN * 0.5;
+    })());
     check('a tó közepén nincs kiszállás: a játékos a csónakban marad, és jelzést kap („Menj a partra…”)', (() => {
       let deep = null;
       for (let r = 4000; r <= 40000 && !deep; r += 6000) {
@@ -1887,6 +1933,32 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
       const [sx, sy] = G.worldToScreen(land.x, land.y);
       G.handleTap(sx, sy);
       const g = G.nav.goal, ok = !!g && World.inWater(g.x, g.y) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inWater(p.x, p.y));
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok;
+    })());
+    check('koppintás csónakban két közeli tónál: a cél a csónak SAJÁT tavába (az összefüggő tó-körök közé) vágódik, nem a közelebbi másik tóba', (() => {
+      const all = World.circlesIn(SP.x, SP.y, 60000).filter(c => c.kind === 'to' && c.r > 100);
+      const clusterOf = (c0) => { const m = [c0], seen = new Set([c0]); for (let i = 0; i < m.length; i++) for (const b of all) if (!seen.has(b) && Math.hypot(m[i].x - b.x, m[i].y - b.y) < m[i].r + b.r) { seen.add(b); m.push(b); } return m; };
+      const done = new Set(); let pair = null;
+      for (const c0 of all) {
+        if (done.has(c0)) continue; const A = clusterOf(c0); for (const c of A) done.add(c);
+        for (const b of all) {
+          if (A.includes(b)) continue;
+          for (const a of A) {
+            const g = Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r;
+            if (g > 60 && g < 600 && (!pair || g < pair.g)) pair = { A, B: clusterOf(b), a, b, g };
+          }
+        }
+      }
+      if (!pair) return false;
+      const { A, a, b, g } = pair, ux = (b.x - a.x) / Math.hypot(b.x - a.x, b.y - a.y), uy = (b.y - a.y) / Math.hypot(b.x - a.x, b.y - a.y);
+      const inA = (x, y) => A.some(c => Math.hypot(x - c.x, y - c.y) < c.r);
+      resetB(); const v = boatCopy(a.x + ux * (a.r - 50), a.y + uy * (a.r - 50), 0); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      if (!World.inWater(v.x, v.y, 30) || !inA(v.x, v.y)) { resetB(); G.player.x = SP.x; G.player.y = SP.y; return false; }
+      const tap = { x: a.x + ux * (a.r + 0.75 * g), y: a.y + uy * (a.r + 0.75 * g) };   // a parton, a másik tóhoz közelebb
+      const [sx, sy] = G.worldToScreen(tap.x, tap.y);
+      G.handleTap(sx, sy);
+      const gl = G.nav.goal, ok = !!gl && World.inWater(gl.x, gl.y) && inA(gl.x, gl.y) && G.nav.pts.every(p => inA(p.x, p.y));
       resetB(); G.player.x = SP.x; G.player.y = SP.y;
       return ok;
     })());

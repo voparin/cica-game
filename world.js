@@ -849,9 +849,10 @@
     eachPatchRegion(cx, cy, r, (rx, ry) => { for (const b of boatsOf(rx, ry)) if (Math.hypot(b.x - cx, b.y - cy) <= r) out.push(b); });
     return out;
   }
-  // a (x,y)-hoz legközelebbi szabad szárazföldi pont (nem tó, hegy, ház, fa), `maxDist`-en belül; null, ha nincs
+  // a (x,y)-hoz legközelebbi szabad szárazföldi pont (nem tó, hegy, ház, fa), `maxDist`-en belül; null, ha nincs.
+  // Az opcionális `accept(px, py)` további feltétel (pl. a csónak testétől mért beszállási távolság): csak olyan pontot adunk vissza, amelyre igaz.
   const SHORE_PAD = 20;
-  function nearestShore(x, y, maxDist) {
+  function nearestShore(x, y, maxDist, accept) {
     const R = maxDist + 200;
     const circles = circlesIn(x, y, R), houses = housesIn(x, y, R), trees = treesIn(x, y, R);
     const free = (px, py) => {
@@ -864,7 +865,7 @@
       const n = d ? Math.max(16, Math.ceil(2 * Math.PI * d / 16)) : 1;
       for (let k = 0; k < n; k++) {
         const a = k / n * Math.PI * 2, px = x + Math.cos(a) * d, py = y + Math.sin(a) * d;
-        if (free(px, py)) return { x: px, y: py };
+        if (free(px, py) && (!accept || accept(px, py))) return { x: px, y: py };
       }
     }
     return null;

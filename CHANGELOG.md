@@ -10,8 +10,9 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   fordul. A csónak mindig a vízben marad: a part felé érve a part mentén csúszik, majd megáll, de nem
   jön ki a szárazföldre. Menet közben V-alakú hullám van a tat mögött és az evezők húznak; állva
   lágyan ring. Telefonon a koppintás célja a vízre vágódik.
-- Kiszállás: az `E` a víz széléhez közel (≈ 140 px-en belül) a part legközelebbi szabad pontjára teszi
-  a játékost, a csónak a vízben marad ott, ahol van (mentődik, mint a többi megmozgatott jármű). Ha
+- Kiszállás: az `E` a víz széléhez közel (≈ 100–125 px-en belül, a csónak irányától függően) a part
+  legközelebbi szabad pontjára teszi a játékost – de csak olyanra, ahonnan újra fel tudsz szállni a
+  csónakba (a kiszállás nem hagyhatja a csónakot elérhetetlenül); a csónak a vízben marad ott, ahol van (mentődik, mint a többi megmozgatott jármű). Ha
   a parttól messze vagy, a „Menj a partra a kiszálláshoz” üzenet jelenik meg középen felül, és a
   csónakban maradsz. Ismert: ha tárgy van a kezedben, az `E` előbb azt teszi le.
 - Világ: csónakok adódtak a tavakhoz (`World.boatSlotsIn`, `inWater`, `nearestShore`); a házak, utak,
