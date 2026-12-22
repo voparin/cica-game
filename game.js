@@ -117,12 +117,18 @@ function setVehicleMoved(id, v) { vehiclesVer++; movedVehicles.set(id, { x: v.x,
 // a (cx, cy) körüli sugárban álló járművek: a világ járműhelyei (másolatként, mert a World objektumai
 // megosztottak), a mozgatottak az új helyükön (a formula-helyükön már nem)
 function vehicleFrom(id, m) { return { x: m.x, y: m.y, a: m.angle, kind: m.kind, speed: m.speed, angle: m.angle, color: m.color, model: m.kind === 'auto' ? (m.model || 'kabrio') : undefined, id }; }
-function vehiclesIn(cx, cy, radius) {
+// a csónakok (World.boatSlotsIn, a tavakban) is ide tartoznak; noBoats → csak a szárazföldiek (pl. a forgalom akadályai)
+function vehiclesIn(cx, cy, radius, noBoats) {
   const out = [];
   for (const s of World.vehicleSlotsIn(cx, cy, radius)) {
     if (movedVehicles.has(s.id)) continue;
     out.push({ x: s.x, y: s.y, a: s.a, kind: s.kind, speed: 0, angle: s.a, color: s.color, model: s.model, id: s.id });
   }
+  if (!noBoats) for (const b of World.boatSlotsIn(cx, cy, radius)) {
+    if (movedVehicles.has(b.id)) continue;
+    out.push({ x: b.x, y: b.y, a: b.a, kind: 'csonak', speed: 0, angle: b.a, color: b.color, id: b.id });
+  }
+  if (noBoats) { for (const [id, m] of movedVehicles) if (m.kind !== 'csonak' && Math.hypot(m.x - cx, m.y - cy) <= radius) out.push(vehicleFrom(id, m)); return out; }
   for (const [id, m] of movedVehicles) if (Math.hypot(m.x - cx, m.y - cy) <= radius) out.push(vehicleFrom(id, m));
   return out;
 }
@@ -449,7 +455,12 @@ function handleTap(sx, sy) {
     navSet({ x: Math.max(16, Math.min(r.rw - 16, sx - ox)), y: Math.max(16, Math.min(r.rh - 16, sy - oy)) }, [], true);
     return;
   }
-  const goal = screenToWorld(sx, sy);
+  let goal = screenToWorld(sx, sy);
+  if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
+    goal = clampToWater(goal.x, goal.y);
+    if (goal) navSet(goal, [goal]); else navClear();
+    return;
+  }
   const clear = player.riding ? CLEAR_VEH : CLEAR_FOOT;
   navSet(goal, findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);   // nincs út / túl messze → egyenes
 }
@@ -510,6 +521,7 @@ function updatePlayer(dt) {
 const VEH = {
   auto: { accel: 420, max: 520, turn: 2.6, friction: 1.4 },
   lo:   { accel: 520, max: 380, turn: 3.4, friction: 2.2 },
+  csonak: { accel: 160, max: 170, turn: 1.9, friction: 1.0 },   // evezős csónak: az autó ~⅓-a, lomhán fordul
 };
 // input: { fwd: -1..1 (gyorsít/fékez-hátramenet), turn: -1..1 (bal/jobb) }
 function updateVehiclePhysics(v, input, dt) {
@@ -519,6 +531,7 @@ function updateVehiclePhysics(v, input, dt) {
   if (Math.abs(v.speed) < 2 && input.fwd === 0) v.speed = 0;
   v.speed = Math.max(-k.max * 0.4, Math.min(k.max, v.speed));    // hátramenet lassabb
   if (Math.abs(v.speed) > 1) v.angle += input.turn * k.turn * dt * (v.speed >= 0 ? 1 : -1);
+  if (v.kind === 'csonak') { moveBoat(v, Math.cos(v.angle) * v.speed * dt, Math.sin(v.angle) * v.speed * dt, dt); v.a = v.angle; return; }
   v.x += Math.cos(v.angle) * v.speed * dt;
   v.y += Math.sin(v.angle) * v.speed * dt;
   v.a = v.angle;
@@ -527,9 +540,58 @@ function updateVehiclePhysics(v, input, dt) {
   collideTerrain(v, 14);
 }
 
+// ===== Csónak: csak a vízben mozoghat (a tó-körök uniója, World.inWater) =====
+// A lépést BOAT_STEP-es részlépésekre bontjuk (nagy dt / sebesség mellett sem ugorhat át a parton); ha a részlépés kivinne
+// a vízből, a part (a legközelebbi határú tó-kör) érintője mentén csúszik, és ha az sem megy, megáll; parton a sebesség csökken.
+const BOAT_WATER = 22;           // a csónak közepe ennyire marad a víz szélén belül
+const BOAT_STEP = 6;             // részlépés (px)
+const BOAT_ENTER = 120;          // a partról ennyiről lehet beszállni (a csónak a parttól 60–110 px-re áll)
+const BOAT_EXIT = 160;           // kiszállás: ennyin belül kell szabad parti pont (a víz szélétől ~140 px + a part-ráhagyás)
+function boatEdgeCircle(x, y) {  // a pontot tartalmazó tó-körök közül az, amelyiknek a széle a legközelebb van
+  let best = null, bd = Infinity;
+  for (const c of World.circlesIn(x, y, 0)) {
+    if (c.kind !== 'to') continue;
+    const d = c.r - Math.hypot(x - c.x, y - c.y);
+    if (d >= 0 && d < bd) { bd = d; best = c; }
+  }
+  return best;
+}
+function moveBoat(v, dx, dy, dt) {
+  const d = Math.hypot(dx, dy); if (!(d > 0)) return;
+  const n = Math.min(400, Math.ceil(d / BOAT_STEP)), sx = dx / n, sy = dy / n;
+  let hit = false, stuck = false;
+  for (let i = 0; i < n; i++) {
+    if (World.inWater(v.x + sx, v.y + sy, BOAT_WATER)) { v.x += sx; v.y += sy; continue; }
+    hit = true;
+    const c = boatEdgeCircle(v.x, v.y); if (!c) { stuck = true; break; }
+    const cd = Math.hypot(v.x - c.x, v.y - c.y) || 1, nx = (v.x - c.x) / cd, ny = (v.y - c.y) / cd;
+    const out = sx * nx + sy * ny, tx = out > 0 ? sx - out * nx : sx, ty = out > 0 ? sy - out * ny : sy;   // a kifelé mutató rész nélkül
+    let qx = v.x + tx, qy = v.y + ty;
+    const qd = Math.hypot(qx - c.x, qy - c.y), rr = c.r - BOAT_WATER - 0.01;   // az érintő kifelé ível: vissza a kör ívére
+    if (qd > rr && qd > 0) { qx = c.x + (qx - c.x) * rr / qd; qy = c.y + (qy - c.y) * rr / qd; }
+    if ((tx || ty) && World.inWater(qx, qy, BOAT_WATER)) { v.x = qx; v.y = qy; } else { stuck = true; break; }
+  }
+  if (stuck) v.speed *= 0.5;                                     // szemből a partnak: megáll
+  else if (hit) v.speed *= Math.max(0, 1 - 1.2 * (dt > 0 ? dt : 0));   // a part mentén csúszva lassul
+}
+// a (x,y)-hoz legközelebbi vízbeli pont (a csónak koppintásos céljához): ha vízben van, önmaga; különben a legközelebbi
+// tó-kör felé húzva, a víz széle + BOAT_WATER-en belülre
+function clampToWater(x, y) {
+  if (World.inWater(x, y, BOAT_WATER + 2)) return { x, y };
+  let best = null, bd = Infinity;
+  for (const c of World.circlesIn(x, y, 4000)) {
+    if (c.kind !== 'to' || c.r <= BOAT_WATER + 4) continue;
+    const dd = Math.hypot(x - c.x, y - c.y), rr = c.r - BOAT_WATER - 4, gap = dd - rr;
+    if (gap < bd) { bd = gap; const k = dd > 0 ? rr / dd : 0; best = { x: c.x + (x - c.x) * k, y: c.y + (y - c.y) * k }; }
+  }
+  return best;
+}
+let hudMsg = { text: '', until: 0 };   // rövid szöveges jelzés a képernyő tetején (pl. „Menj a partra a kiszálláshoz”)
+function showMsg(text, secs = 2.5) { hudMsg = { text, until: time + secs }; }
+
 const ENTER_RANGE = 34;          // a jármű TESTÉNEK széléhez mért távolság, ennyin belül lehet be-/felszállni
 // a jármű alapterülete (a rajzolt test fél-hossza/fél-szélessége; a ló fejét-farkát is belefoglalja)
-const VEH_BODY = { auto: { hl: 60, hw: 30 }, lo: { hl: 80, hw: 20 } };
+const VEH_BODY = { auto: { hl: 60, hw: 30 }, lo: { hl: 80, hw: 20 }, csonak: { hl: 34, hw: 14 } };
 // a (x,y) pont távolsága a jármű (elforgatott) téglalap-testétől; a testen belül 0.
 // A középponttól mérni nem jó: a ló 104 px hosszú, a feje a középtől ~94 px-re van.
 function vehicleReach(v, x, y) {
@@ -574,7 +636,7 @@ function trafficObstacles(rr, dt) {
   o.age += dt;
   if (o.age < TRAFFIC_OBS_EVERY && o.ver === vehiclesVer && o.rid === rid && o.r === rr && Math.hypot(player.x - o.x, player.y - o.y) < rr * 0.1) return o.list;
   const R = rr * Traffic.C.DESPAWN_R_FACTOR + Traffic.C.LOOK + 150, list = [];
-  for (const v of vehiclesIn(player.x, player.y, R)) {
+  for (const v of vehiclesIn(player.x, player.y, R, true)) {   // a csónakok a vízben: a forgalomnak nem akadályok
     if (rid != null && v.id === rid) continue;
     const b = VEH_BODY[v.kind] || VEH_BODY.auto;
     list.push({ id: v.id, x: v.x, y: v.y, a: v.a, hl: b.hl, hw: b.hw });
@@ -619,6 +681,7 @@ function checkTrafficHits(dt) {
   for (const [id, t0] of trafficHits) if (trafficClock - t0 > TRAFFIC_COOLDOWN) trafficHits.delete(id);   // korlátos
   if (!traffic || player.inHouse) return;
   const hb = VEH_BODY.auto, v = player.riding;
+  if (v && v.kind === 'csonak') return;                  // a csónak a vízben: a forgalom nem éri el
   for (const c of traffic.cars) {
     if (Math.abs(c.x - player.x) > 220 || Math.abs(c.y - player.y) > 220) continue;
     if (v) {
@@ -658,16 +721,23 @@ function toggleVehicle() {
   if (player.inHouse) return;                             // házban nincs jármű
   if (player.riding) {                                    // kiszállás a jármű mellé
     const v = player.riding;
+    if (v.kind === 'csonak') {                            // csónakból csak a part közelében: a legközelebbi szabad parti pontra
+      const s = World.nearestShore(v.x, v.y, BOAT_EXIT);
+      if (!s) { showMsg('Menj a partra a kiszálláshoz'); return; }
+      v.speed = 0; setVehicleMoved(v.id, v); saveVehicles();   // a csónak a vízben marad, ahol van
+      player.x = s.x; player.y = s.y; player.riding = null; navClear();
+      return;
+    }
     setVehicleMoved(v.id, v); saveVehicles();             // a jármű az aktuális helyén marad (mentve)
     player.x = v.x + Math.cos(v.angle + Math.PI / 2) * 24;
     player.y = v.y + Math.sin(v.angle + Math.PI / 2) * 24;
     player.riding = null; navClear();
     return;
   }
-  let best = null, bestD = ENTER_RANGE;                   // a legközelebbi jármű a sugáron belül
+  let best = null, bestD = Infinity;                      // a legközelebbi jármű a (fajtája szerinti) sugáron belül
   for (const v of vehiclesIn(player.x, player.y, 200)) {
     const d = vehicleReach(v, player.x, player.y);
-    if (d < bestD) { bestD = d; best = v; }
+    if (d < bestD && d < (v.kind === 'csonak' ? BOAT_ENTER : ENTER_RANGE)) { bestD = d; best = v; }
   }
   if (best) { best.speed = 0; best.angle = best.a; player.riding = best; navClear(); }
 }
@@ -1091,6 +1161,8 @@ function screenToWorldDir(dx, dy) {
 
 // mélység-kulcs a takaráshoz: a vetített y (wx+wy) szerint – kisebb = távolabb = előbb rajzolva
 function depthKey(wx, wy) { return (wx + wy) * ISO_Y; }
+// a jármű fajtájából a rajzlista-típus (a régi / ismeretlen fajta autó)
+function vehType(kind) { return kind === 'lo' ? 'horse' : kind === 'csonak' ? 'boat' : 'car'; }
 // a kamera körüli rajzolandók listája (ház/jármű/másik/saját), mélység szerint rendezve
 function buildDrawList() {
   const R = viewRadius();                               // izo-látótér sugara világban (a lábrész VIEW_PAD)
@@ -1117,7 +1189,7 @@ function buildDrawList() {
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
-    list.push({ type: v.kind === 'lo' ? 'horse' : 'car', wx: v.x, wy: v.y, a: v.a, color: v.color, model: v.model, key: depthKey(v.x, v.y) });
+    list.push({ type: vehType(v.kind), wx: v.x, wy: v.y, a: v.a, color: v.color, model: v.model, key: depthKey(v.x, v.y) });
   }
   if (traffic) {                                         // forgalmi autók (névtábla nélkül) + a képernyőn belül eltűnők elhalványulva
     for (const c of traffic.cars) list.push({ type: 'car', wx: c.x, wy: c.y, a: c.a, color: c.color, model: c.model, key: depthKey(c.x, c.y), traffic: true });
@@ -1126,17 +1198,17 @@ function buildDrawList() {
   for (const o of net.others.values()) {
     const key = depthKey(o.x, o.y);
     if (o.car) {                                         // jármű + a rajta ülő másik játékos
-      list.push({ type: o.kind === 'lo' ? 'horse' : 'car', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', model: o.model || 'kabrio', key, moving: true });
-      list.push({ type: 'person', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', name: o.name, key, rider: true, hold: o.hold || '' });
+      list.push({ type: vehType(o.kind), wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', model: o.model || 'kabrio', key, moving: true });
+      list.push({ type: 'person', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', name: o.name, key, rider: true, boat: o.kind === 'csonak', hold: o.hold || '' });
     } else {
       list.push({ type: 'person', wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', name: o.name, key, hold: o.hold || '', bed: !!o.bed });
     }
   }
   const pkey = depthKey(player.x, player.y);
   if (player.riding) {                                   // a saját jármű + rajta mi magunk
-    const vt = player.riding.kind === 'lo' ? 'horse' : 'car';
+    const vt = vehType(player.riding.kind);
     list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
-    list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, hold: player.holding });
+    list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, boat: vt === 'boat', hold: player.holding });
   } else {
     list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding });
   }
@@ -1858,6 +1930,8 @@ function drawCity() {
       else drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);
     }
     else if (e.type === 'horse') drawHorseSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving });
+    else if (e.type === 'boat') drawBoatSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving, seed: e.wx * 0.013 + e.wy * 0.007 });
+    else if (e.rider && e.boat) drawPerson(sx, sy - 6 + boatBob(e.wx * 0.013 + e.wy * 0.007), e.a, e.color, e.name, e.hold);   // a csónakban ülő: a padon, ringva
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold);   // a járművön ülő: feljebb, hogy kilátszódjon
     else {
       drawPerson(sx, sy, e.a, e.color, e.name, e.hold);
@@ -2261,6 +2335,51 @@ function drawHorseSprite(sx, sy, a, color, name, flags) {
   ctx.strokeStyle = mane; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(t0[0], t0[1]); ctx.quadraticCurveTo((t0[0] + t1[0]) / 2 - 6, (t0[1] + t1[1]) / 2, t1[0], t1[1]); ctx.stroke(); ctx.lineCap = 'butt';
   nameTag(sx, sy, name);
 }
+// fa evezős csónak (VEH_BODY.csonak: 68×28): halvány vízgyűrű árnyék helyett, hullám mögötte menet közben, test (palánk +
+// belső), ülőpad, két evező; lágy ringás az időből (seed: a hely szerinti fáziseltolás, hogy ne egyszerre ringjanak)
+function boatBob(seed) { return Math.sin(time * 2.1 + (seed || 0)) * 1.6; }
+function drawBoatSprite(sx, sy, a, color, name, flags) {
+  flags = flags || {};
+  const LEN = 68, WID = 28, Z = 9, wood = '#9a6a3c', trim = color || '#e07aa8', seed = flags.seed || 0;
+  const bob = boatBob(seed), roll = Math.sin(time * 1.7 + seed * 1.3) * 1.2;
+  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz + bob + (ly > 0 ? roll : -roll) * 0.5);
+  const W0 = (lx, ly) => vehPt(sx, sy, a, lx, ly, 0);
+  ctx.save(); ctx.globalAlpha = 0.35; ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 2;   // vízgyűrű
+  ctx.beginPath(); ctx.ellipse(sx, sy + 2, 40 + bob, 20 + bob * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  if (flags.moving) {                                                  // hullám (V alakú nyom) a tat mögött
+    ctx.save(); ctx.globalAlpha = 0.5; ctx.strokeStyle = '#f4fbff'; ctx.lineWidth = 2;
+    const ph = (time * 3) % 1;
+    for (let k = 0; k < 3; k++) {
+      const u = (k + ph) / 3, back = -LEN / 2 - 8 - u * 46, spread = WID / 2 + u * 22;
+      const p0 = W0(back, -spread), p1 = W0(back + 14, 0), p2 = W0(back, spread);
+      ctx.globalAlpha = 0.5 * (1 - u);
+      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // a hajótest: alul keskenyebb (a vízvonal), felül a perem; orr hegyes, tat lapos
+  const hull = (z, k) => [P(LEN / 2, 0, z), P(LEN * 0.3, WID / 2 * k, z), P(-LEN * 0.4, WID / 2 * k, z), P(-LEN / 2, WID * 0.32 * k, z), P(-LEN / 2, -WID * 0.32 * k, z), P(-LEN * 0.4, -WID / 2 * k, z), P(LEN * 0.3, -WID / 2 * k, z)];
+  const lo = hull(0, 0.8), hi = hull(Z, 1);
+  for (let i = 0; i < hi.length; i++) {                                // oldalpalánkok (a hátsók előbb, sötétebben)
+    const j = (i + 1) % hi.length;
+    fillPoly([lo[i], lo[j], hi[j], hi[i]], shade(wood, 0.18 + 0.1 * (i % 2)));
+  }
+  fillPoly(hi, shade(wood, 0.32));                                     // a belső (fenék a perem alatt)
+  fillPoly(hull(Z - 4, 0.82), shade(wood, 0.05));
+  ctx.strokeStyle = trim; ctx.lineWidth = 2.5; ctx.beginPath();         // színes perem
+  hi.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke();
+  fillPoly([P(4, -WID / 2 + 2, Z - 1), P(4, WID / 2 - 2, Z - 1), P(-6, WID / 2 - 2, Z - 1), P(-6, -WID / 2 + 2, Z - 1)], '#c89a62');   // ülőpad
+  // két evező: a peremtől kifelé-hátra, a lapát a vízen; menet közben lassan húznak
+  const pull = flags.moving ? Math.sin(time * 4 + seed) * 10 : 0;
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const lock = P(0, side * WID / 2, Z), tip = W0(-10 + pull, side * (WID / 2 + 26));
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(lock[0], lock[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+    ctx.fillStyle = '#c89a62'; ctx.beginPath(); ctx.ellipse(tip[0], tip[1], 6, 3, 0, 0, Math.PI * 2); ctx.fill();   // lapát
+  }
+  ctx.lineCap = 'butt';
+  nameTag(sx, sy, name);
+}
 // visszafelé kompatibilis: a régi drawPlayer most embert rajzol
 function drawPlayer(x, y, a, color, name) { const [sx, sy] = worldToScreen(x, y); drawPerson(sx, sy, a, color, name); }
 
@@ -2281,6 +2400,12 @@ function drawHud() {
   ctx.fillText(lines[0], 12, 22);
   ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
+  if (hudMsg.text && time < hudMsg.until) {               // rövid jelzés középen felül
+    ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
+    const w = ctx.measureText(hudMsg.text).width + 24;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(W / 2 - w / 2, 14, w, 30);
+    ctx.fillStyle = '#fff'; ctx.fillText(hudMsg.text, W / 2, 35); ctx.textAlign = 'left';
+  }
 }
 
 // ===== Többjátékos mód (ADR-0002) =====
@@ -2299,10 +2424,12 @@ function netState() {                                 // amit a többiek látnak
     return { name: player.name, x: Math.round(b.x), y: Math.round(b.y), a: 0, car: false, kind: '', model: '', shirt: player.color, hold: player.holding || '', bed: !!player.inBed };
   }
   const riding = player.riding;
-  return {
+  const s = {
     name: player.name, x: Math.round(player.x), y: Math.round(player.y), a: player.a,
     car: !!riding, kind: riding ? riding.kind : '', model: riding && riding.kind === 'auto' ? (riding.model || 'kabrio') : '', shirt: player.color, hold: player.holding || '', bed: false,
   };
+  if (riding && riding.kind === 'csonak') { s.len = VEH_BODY.csonak.hl * 2; s.wid = VEH_BODY.csonak.hw * 2; }   // kisebb test (a régi kliens autónak rajzolja)
+  return s;
 }
 
 // letett tárgyak hálózati rétege: a szerver megosztott listájához
@@ -2417,7 +2544,8 @@ if (typeof global !== 'undefined') {
     get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN,
     crossingAnimalsIn, checkAnimalHits, setWorldClock, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
-    updateVehiclePhysics, VEH, vehicleReach,
+    updateVehiclePhysics, VEH, VEH_BODY, vehicleReach,
+    moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, get hudMsg() { return hudMsg; }, showMsg,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
     roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,

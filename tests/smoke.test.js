@@ -1779,6 +1779,147 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
   }
 }
 
+// --- Csónak a tóban: beszállás a partról, vízi vezetés (a vízben marad), kiszállás a part közelében, rajz, hálózat ---
+{
+  let BOAT = null;                                       // a kezdőponthoz legközelebbi csónak
+  for (let r = 4000; r <= 40000 && !BOAT; r += 6000) {
+    const bs = World.boatSlotsIn(SP.x, SP.y, r).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
+    if (bs.length) BOAT = bs[0];
+  }
+  const resetB = () => { G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.holding = ''; for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) G.keys[k] = false; };
+  const boatCopy = (x, y, a) => ({ id: 'teszt_csonak', kind: 'csonak', x, y, a, angle: a, speed: 0, color: '#e07aa8' });
+  check('van csónak a kezdőpont környékén (a csónak-tesztek alapja)', !!BOAT);
+  if (BOAT) {
+    check('a csónak megjelenik a vehiclesIn-ben (kind csonak), és van VEH_BODY.csonak / VEH.csonak (csúcssebesség az autóé ~⅓-a)', (() => {
+      const v = G.vehiclesIn(BOAT.x, BOAT.y, 300).find(q => q.id === BOAT.id);
+      const k = G.VEH.csonak, b = G.VEH_BODY && G.VEH_BODY.csonak;
+      return !!v && v.kind === 'csonak' && !!k && !!b && k.max <= G.VEH.auto.max * 0.4 && k.max >= G.VEH.auto.max * 0.25 && b.hl < G.VEH_BODY.auto.hl;
+    })());
+    const SHORE = World.nearestShore(BOAT.x, BOAT.y, 220);
+    check('a partról az E (onUse) beszállít a csónakba', (() => {
+      if (!SHORE) return false;
+      resetB(); G.player.x = SHORE.x; G.player.y = SHORE.y;
+      const dry = !World.inWater(SHORE.x, SHORE.y);
+      G.onUse();
+      const r = G.player.riding, ok = dry && !!r && r.kind === 'csonak' && r.id === BOAT.id;
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok;
+    })());
+    check('az autó / ló beszállása változatlan: a csónak nem „lopja el” a közeli autót', (() => {
+      const car = G.vehiclesIn(SP.x, SP.y, 4000).find(q => q.kind === 'auto');
+      if (!car) return false;
+      resetB(); const c = Math.cos(car.a), sn = Math.sin(car.a); G.player.x = car.x - sn * 40; G.player.y = car.y + c * 40;
+      G.toggleVehicle(); const ok = !!G.player.riding && G.player.riding.kind === 'auto';
+      resetB(); G.player.x = SP.x; G.player.y = SP.y; return ok;
+    })());
+    // vezetés: dt-nként updateDriving a megadott nyilakkal; igaz, ha végig a vízben maradt
+    const sail = (v, secs, dt, keysOn, onStep) => {
+      resetB(); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      for (const k of keysOn) G.keys[k] = true;
+      let wet = true, maxV = 0, path = 0, px = v.x, py = v.y;
+      for (let t = 0; t < secs; t += dt) {
+        G.updateDriving(dt);
+        if (!World.inWater(v.x, v.y) || !Number.isFinite(v.x) || !Number.isFinite(v.y)) wet = false;
+        maxV = Math.max(maxV, Math.abs(v.speed)); path += Math.hypot(v.x - px, v.y - py); px = v.x; py = v.y;
+        if (onStep) onStep(t);
+      }
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return { wet, maxV, path };
+    };
+    check('extrém sebességgel / nagy dt-vel hajtva a csónak 10 mp-ig sem hagyja el a vizet, és a csúcssebesség alatt marad', (() => {
+      const runs = [
+        [boatCopy(BOAT.x, BOAT.y, BOAT.a), 0.016, ['ArrowUp']],
+        [boatCopy(BOAT.x, BOAT.y, BOAT.a + 1), 0.05, ['ArrowUp']],
+        [boatCopy(BOAT.x, BOAT.y, BOAT.a + 2), 0.5, ['ArrowUp']],
+        [boatCopy(BOAT.x, BOAT.y, BOAT.a + 3), 0.2, ['ArrowUp', 'ArrowRight']],
+        [boatCopy(BOAT.x, BOAT.y, BOAT.a + 4), 0.3, ['ArrowDown', 'ArrowLeft']],
+      ];
+      let ok = true;
+      for (const [v, dt, ks] of runs) { v.speed = 5000; const r = sail(v, 10, dt, ks); if (!r.wet || r.maxV > G.VEH.csonak.max + 1e-6) ok = false; }
+      return ok;
+    })());
+    check('a part felé tartva a csónak a part mentén csúszik (nem ragad be), és közben a vízben marad', (() => {
+      // a csónak tavának egy köre, amelynek a széle valódi part (kívül nincs víz); a szélétől 40 px-re, ferdén a part felé
+      const lakes = World.circlesIn(BOAT.x, BOAT.y, 0).filter(c => c.kind === 'to');
+      for (const c of lakes) for (let k = 0; k < 24; k++) {
+        const ang = k * Math.PI / 12, nx = Math.cos(ang), ny = Math.sin(ang);
+        if (World.inWater(c.x + nx * (c.r + 30), c.y + ny * (c.r + 30)) || !World.inWater(c.x + nx * (c.r - 40), c.y + ny * (c.r - 40), 30)) continue;
+        if (World.inWater(c.x + Math.cos(ang + 0.3) * (c.r + 30), c.y + Math.sin(ang + 0.3) * (c.r + 30))) continue;
+        const v = boatCopy(c.x + nx * (c.r - 40), c.y + ny * (c.r - 40), ang + 0.7), sx = v.x, sy = v.y;
+        const r = sail(v, 3, 0.05, ['ArrowUp']);
+        return r.wet && Math.hypot(v.x - sx, v.y - sy) > 70;   // a parthoz ~1 mp alatt ér (≈ 20 px), utána csúszik
+      }
+      return false;
+    })());
+    check('kiszállás a part közelében: a játékos szabad szárazföldi pontra kerül, a csónak a vízben marad (mentve)', (() => {
+      resetB(); const v = boatCopy(BOAT.x, BOAT.y, BOAT.a); v.id = BOAT.id; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      G.onUse();
+      const out = !G.player.riding && !World.inWater(G.player.x, G.player.y) && !G.blockedAt(G.player.x, G.player.y, 10) && Math.hypot(G.player.x - v.x, G.player.y - v.y) < 260;
+      const m = G.movedVehicles.get(BOAT.id), saved = !!m && m.kind === 'csonak' && World.inWater(m.x, m.y);
+      G.movedVehicles.delete(BOAT.id); G.saveVehicles(); resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return out && saved;
+    })());
+    check('a tó közepén nincs kiszállás: a játékos a csónakban marad, és jelzést kap („Menj a partra…”)', (() => {
+      let deep = null;
+      for (let r = 4000; r <= 40000 && !deep; r += 6000) {
+        for (const c of World.circlesIn(SP.x, SP.y, r)) if (c.kind === 'to' && c.r > 200 && World.inWater(c.x, c.y, 150) && !World.nearestShore(c.x, c.y, 170)) { deep = c; break; }
+      }
+      if (!deep) return false;
+      resetB(); const v = boatCopy(deep.x, deep.y, 0); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      G.onUse();
+      const ok = G.player.riding === v && G.player.x === v.x && /partra/i.test((G.hudMsg && G.hudMsg.text) || '');
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok;
+    })());
+    check('a mozgatott csónak mentése / visszatöltése: az új helyén jelenik meg, a formula-helyén nem', (() => {
+      resetB(); const v = boatCopy(BOAT.x, BOAT.y, BOAT.a); v.id = BOAT.id;
+      sail(v, 2, 0.05, ['ArrowUp', 'ArrowLeft']);
+      G.setVehicleMoved(v.id, v); G.saveVehicles(); G.movedVehicles.clear(); G.loadVehicles();
+      const list = G.vehiclesIn(BOAT.x, BOAT.y, 2000).filter(q => q.id === BOAT.id);
+      const ok = list.length === 1 && Math.abs(list[0].x - v.x) < 1e-6 && Math.abs(list[0].y - v.y) < 1e-6 && list[0].kind === 'csonak' && Math.hypot(v.x - BOAT.x, v.y - BOAT.y) > 20;
+      G.movedVehicles.delete(BOAT.id); G.saveVehicles(); resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok;
+    })());
+    check('koppintás csónakban: a cél (és minden útpont) a vízre vágódik, szárazföldi koppintásnál is', (() => {
+      if (!SHORE) return false;
+      resetB(); const v = boatCopy(BOAT.x, BOAT.y, BOAT.a); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      const land = { x: SHORE.x + (SHORE.x - BOAT.x) * 2, y: SHORE.y + (SHORE.y - BOAT.y) * 2 };
+      const [sx, sy] = G.worldToScreen(land.x, land.y);
+      G.handleTap(sx, sy);
+      const g = G.nav.goal, ok = !!g && World.inWater(g.x, g.y) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inWater(p.x, p.y));
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok;
+    })());
+    check('drawBoatSprite nem dob és nincs NaN; a rajzlistában a csónak „boat”, csónakban a saját is', (() => {
+      if (typeof G.drawBoatSprite !== 'function') return false;
+      const calls = { n: 0, bad: 0 }, names = ['moveTo', 'lineTo', 'ellipse', 'quadraticCurveTo', 'fillRect', 'arc'];
+      for (const n of names) ctxStub[n] = (...a) => { calls.n++; if (a.some(q => typeof q === 'number' && !Number.isFinite(q))) calls.bad++; };
+      let ok = true;
+      try { G.drawBoatSprite(300, 200, 0.7, '#e07aa8', 'Szofi', { moving: true }); G.drawBoatSprite(300, 200, -2, undefined, '', {}); } catch (e) { console.error(e); ok = false; }
+      resetB(); G.player.x = SHORE ? SHORE.x : BOAT.x; G.player.y = SHORE ? SHORE.y : BOAT.y;
+      const parked = G.buildDrawList().some(e => e.type === 'boat' && Math.abs(e.wx - BOAT.x) < 1e-6);
+      const v = boatCopy(BOAT.x, BOAT.y, BOAT.a); v.speed = 100; G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      const self = G.buildDrawList().some(e => e.type === 'boat' && e.self);
+      try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+      for (const n of names) delete ctxStub[n];
+      resetB(); G.player.x = SP.x; G.player.y = SP.y;
+      return ok && calls.n > 10 && calls.bad === 0 && parked && self;
+    })());
+    check('hálózat: csónakban a netState car:true, kind csonak, kisebb len/wid; a távoli csónakos „boat”-ként rajzolódik', (() => {
+      resetB(); const v = boatCopy(BOAT.x, BOAT.y, BOAT.a); G.player.riding = v; G.player.x = v.x; G.player.y = v.y;
+      const s = G.netState(); resetB();
+      const netOk = s.car === true && s.kind === 'csonak' && s.model === '' && s.len > 0 && s.len < 120 && s.wid > 0 && s.wid < 60;
+      G.player.x = BOAT.x + 500; G.player.y = BOAT.y;
+      G.netReceive(JSON.stringify({ t: 'players', list: [{ id: 777, name: 'Evező', x: BOAT.x + 520, y: BOAT.y, a: 1, car: true, kind: 'csonak', shirt: '#ff66aa' }] }));
+      const L = G.buildDrawList();
+      const drawn = L.some(e => e.type === 'boat' && e.wx === BOAT.x + 520) && L.some(e => e.type === 'person' && e.rider && e.wx === BOAT.x + 520);
+      let ok = true; try { G.drawCity(); } catch (e) { console.error(e); ok = false; }
+      G.netReceive(JSON.stringify({ t: 'players', list: [] })); G.player.x = SP.x; G.player.y = SP.y;
+      return netOk && drawn && ok;
+    })());
+  }
+}
+
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
   G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
   G.buildDrawList(); G.drawGround(); G.drawRoads();                     // bemelegítés
