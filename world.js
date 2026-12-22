@@ -292,8 +292,8 @@
   }
   const HOUSE_H_MIN = 34, SPECIAL_H_MIN = 70;          // a legkisebb magasság (lakóház / speciális)
   const houseHeight = (seed, special) => (special ? SPECIAL_H_MIN + ((seed >>> 9) % 3) * 16 : HOUSE_H_MIN + ((seed >>> 9) % 3) * 12);
-  function makeHouse(cx, cy, w, h, seed, rx, ry) {
-    const type = houseType(seed), special = type !== 'lakohaz';
+  function makeHouse(cx, cy, w, h, seed, rx, ry, forceType) {   // forceType: a településenkénti kiosztás (átsorsolt típus); alapból a seedből
+    const type = forceType || houseType(seed), special = type !== 'lakohaz';
     return {
       x: cx, y: cy, w, h, door: { x: cx, y: cy + h / 2 + 16 }, seed, type,
       wall: special ? SPECIAL_WALLS[seed % SPECIAL_WALLS.length] : HOUSE_WALLS[seed % HOUSE_WALLS.length],
@@ -462,7 +462,57 @@
     });
     return out;
   }
-  const townHouses1 = lru(160, buildTownHouses);
+  const townHouses0 = lru(160, buildTownHouses);
+
+  // 1,5. kör: településenkénti kiosztás – minden városban legalább min(3, házszám) speciális ház, a típusok szórva.
+  // A hiányzó speciálisokat a központhoz legközelebbi lakóházakból sorsoljuk át (a seed, méret és ajtó marad; a típus és a típusfüggő
+  // wall/roofType/height változik). Az átsorsolás ELŐTT dől el a takarás: egy jelölt csak akkor kap felépítményeket, ha a város
+  // többi házával és a szomszéd városok (még át nem sorsolt) házaival mindkét irányban takarásmentes – a magasabb (70+) magasság
+  // sért, a legkisebbet (70) próbáljuk, ha az is, a jelölt kimarad. Determinisztikus: a sorrend (központtól való távolság, seed) rögzített.
+  const SPECIAL_TYPES = HOUSE_TYPES.slice(1);
+  const MIN_SPECIAL = 3;
+  function buildTownHouses1(rx, ry) {
+    const raw = townHouses0(rx, ry);
+    if (!raw.length) return raw;
+    const g = regionAt(rx, ry), N = g.node;
+    const near = (o, h) => Math.abs(o.x - h.x) < 900 && Math.abs(o.y - h.y) < 900;
+    const others = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) for (const h of townHouses0(rx + dx, ry + dy)) others.push(h);
+    const out = raw.slice();
+    const fits = (H, skip) => !out.some((o) => o !== skip && near(o, H) && (coversDoor(o, H) || coversDoor(H, o)))
+      && !others.some((o) => near(o, H) && (coversDoor(o, H) || coversDoor(H, o)));
+    const swap = (i, type) => {   // az i. ház típusának cseréje; igaz, ha sikerült (különben a ház marad)
+      const o = out[i];
+      for (const hh of [null, SPECIAL_H_MIN]) {   // először a seedből adódó magasság, aztán a legkisebb
+        const H = makeHouse(o.x, o.y, o.w, o.h, o.seed, rx, ry, type);
+        if (hh !== null) H.height = hh;
+        if (fits(H, o)) { out[i] = H; return true; }
+      }
+      return false;
+    };
+    const want = Math.min(MIN_SPECIAL, out.length);
+    const typesOf = () => { const t = new Set(); for (const h of out) if (h.type !== 'lakohaz') t.add(h.type); return t; };
+    const specials = () => out.reduce((n, h) => n + (h.type !== 'lakohaz' ? 1 : 0), 0);
+    if (specials() < want) {
+      const order = out.map((h, i) => i).filter((i) => out[i].type === 'lakohaz')
+        .sort((a, b) => (Math.hypot(out[a].x - N.x, out[a].y - N.y) - Math.hypot(out[b].x - N.x, out[b].y - N.y)) || (out[a].seed - out[b].seed));
+      for (const i of order) {
+        if (specials() >= want) break;
+        const used = typesOf(), pool = SPECIAL_TYPES.filter((t) => !used.has(t));
+        const list = pool.length ? pool : SPECIAL_TYPES, k = out[i].seed % list.length;
+        for (let j = 0; j < list.length; j++) if (swap(i, list[(k + j) % list.length])) break;   // a seedből választott típus, ha nem fér, a következő
+      }
+    }
+    if (specials() >= MIN_SPECIAL && typesOf().size < 2) {   // ≥ 3 speciális, de mind ugyanaz a típus: az egyik (a legtávolabbi) más típust kap
+      const only = [...typesOf()][0];
+      const order = out.map((h, i) => i).filter((i) => out[i].type !== 'lakohaz')
+        .sort((a, b) => (Math.hypot(out[b].x - N.x, out[b].y - N.y) - Math.hypot(out[a].x - N.x, out[a].y - N.y)) || (out[a].seed - out[b].seed));
+      const alt = SPECIAL_TYPES.filter((t) => t !== only);
+      done: for (const i of order) for (let j = 0; j < alt.length; j++) if (swap(i, alt[(out[i].seed + j) % alt.length])) break done;
+    }
+    return out;
+  }
+  const townHouses1 = lru(160, buildTownHouses1);
 
   // 2. kör: a szomszéd (±1 régió) városok 1. körös házaival is egyeztet – a saját ház alacsonyabb lesz, vagy a telek üres,
   // ha egy szomszéd ajtaját takarná. (A szomszéd a saját köréből ugyanezt teszi; a kisebb/hiányzó ház csak csökkenti a takarást.)

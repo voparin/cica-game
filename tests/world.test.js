@@ -190,7 +190,7 @@ function hazHibak(H) {
   for (const h of H) {
     if (!fields.every((k) => k in h)) return 'hiányzó mező';
     if (h.door.x !== h.x || h.door.y !== h.y + h.h / 2 + 16) return 'ajtó-képlet';
-    if (h.type !== World.houseType(h.seed)) return 'típus';
+    if (h.type !== World.houseType(h.seed) && (World.houseType(h.seed) !== 'lakohaz' || h.type === 'lakohaz')) return 'típus';   // az átsorsolt ház: a seed szerint lakóház, de speciális
     const sp = h.type !== 'lakohaz';
     if (sp ? !World.SPECIAL_WALLS.includes(h.wall) : !World.HOUSE_WALLS.includes(h.wall)) return 'fal-szín';
     if (!World.HOUSE_ROOFS.includes(h.roof) || !World.ROOF_TYPES.includes(h.roofType) || (sp && h.roofType !== 'lapos')) return 'tető';
@@ -227,6 +227,39 @@ check('van speciális ház a központ körül és lakóház kívül', (() => {
   for (const h of HAZAK) { const g = World.regionAt(h.town.rx, h.town.ry), d = Math.hypot(h.x - g.node.x, h.y - g.node.y) / g.town.r; if (h.type !== 'lakohaz' && d < 0.5) sp++; if (h.type === 'lakohaz' && d > 0.5) lak++; }
   return sp >= 1 && lak >= 1;
 })());
+// --- településenként legalább 3 speciális ház (ha ≥ 3 háza van; különben mind speciális) ---
+const townHousesOf = (a, b) => { const g = World.regionAt(a, b); return World.housesIn(g.node.x, g.node.y, g.town.r + 400).filter((h) => h.town.rx === a && h.town.ry === b); };
+const TOWN_STATS = (() => {
+  const out = [];
+  for (let a = -12; a <= 12; a++) for (let b = -12; b <= 12; b++) {
+    if (!World.regionAt(a, b).town) continue;
+    const H = townHousesOf(a, b), sp = H.filter((h) => h.type !== 'lakohaz');
+    out.push({ a, b, n: H.length, sp: sp.length, types: new Set(sp.map((h) => h.type)).size });
+  }
+  return out;
+})();
+check('minden településen legalább min(3, házszám) speciális ház van (±12 régió, a (0,0) is)' + (() => { const r = TOWN_STATS.filter((t) => t.sp < Math.min(3, t.n)); return r.length ? ` – ${r.length} város, pl. ${r[0].a},${r[0].b}: ${r[0].sp}/${r[0].n}` : ''; })(),
+  TOWN_STATS.length > 100 && TOWN_STATS.every((t) => t.sp >= Math.min(3, t.n)));
+check('a (0,0) városban legalább 3 speciális ház van', (() => { const t = TOWN_STATS.find((x) => x.a === 0 && x.b === 0); return t && t.sp >= 3; })());
+check('3 vagy több speciális háznál a típusok szórtak (≥ 2 különböző)', TOWN_STATS.every((t) => t.sp < 3 || t.types >= 2));
+check('a településenkénti kiosztás determinisztikus (a gyorsítótárakból kiesés után is)', (() => {
+  const snap = (a, b) => JSON.stringify(townHousesOf(a, b).map((h) => [h.x, h.y, h.seed, h.type, h.wall, h.roofType, h.height]));
+  const pts = [[0, 0], [2, 0], [-3, 1], [5, -4]].filter(([a, b]) => World.regionAt(a, b).town);
+  const s1 = pts.map(([a, b]) => snap(a, b));
+  for (let i = 0; i < 300; i++) World.housesIn(90000 + i * 1800, 90000, 10);
+  return pts.length >= 3 && pts.every(([a, b], i) => snap(a, b) === s1[i]);
+})());
+check('az átsorsolt házaknál csak a típus és a típusfüggő mezők térnek el a seed-alapú alaptól (a seed, méret, ajtó marad)', (() => {
+  let atsorsolt = 0;
+  for (const h of HAZAK) {
+    if (h.type === World.houseType(h.seed)) continue;
+    atsorsolt++;
+    if (World.houseType(h.seed) !== 'lakohaz' || h.type === 'lakohaz') return false;   // csak lakóházból lesz speciális
+    if (!World.SPECIAL_WALLS.includes(h.wall) || h.roofType !== 'lapos' || h.height < 70) return false;
+  }
+  return atsorsolt > 20;
+})());
+
 check('housesIn determinista (a cache-ből kiesés után is)', (() => {
   const a = JSON.stringify(World.housesIn(-2000, 3000, 2500));
   for (let i = 0; i < 300; i++) World.housesIn(90000 + i * 1800, 90000, 10);   // kiszorítja a gyorsítótárakat
