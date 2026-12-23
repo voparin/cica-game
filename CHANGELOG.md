@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.24.1 – 2026-12-23
+
+- Új: minden lakóházban feldíszített karácsonyfa áll a bal felső sarokban, pislogó fényfüzérrel és csillaggal a csúcsán
+  (`homeLayout().tree`, `drawXmasTree`; csak látvány, nem akadály).
+
 ## 0.24.0 – 2026-12-23
 
 - Új: napszak. Egy nap 240 mp; éjjel besötétedik a világ, a fények kivilágítanak: a városi lámpák, a házak

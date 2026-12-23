@@ -2533,7 +2533,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const sizes = [[620, 440], [720, 520], [620, 520], [720, 440]];
     for (const s of seeds) { enter(s); sizes.push([E.player.inHouse.rw, E.player.inHouse.rh]); }
     return sizes.every(([rw, rh]) => {
-      const L = E.homeLayout(rw, rh), zs = [L.bed, L.rug, L.wardrobe, L.fridge, L.kitchenTable, L.chair, { ...L.exit, w: 52, h: 20 }];
+      const L = E.homeLayout(rw, rh), zs = [L.bed, L.rug, L.wardrobe, L.fridge, L.kitchenTable, L.chair, L.tree, { ...L.exit, w: 52, h: 20 }];
       for (const z of zs) { const b = box(z); if (![b.l, b.r, b.t, b.b].every(Number.isFinite) || b.l < 0 || b.t < 0 || b.r > rw || b.b > rh) return false; }
       for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) if (ov(zs[i], zs[j])) return false;
       return L.items.length === 4 && L.items.every(it => ov({ ...it, w: 2, h: 2 }, L.wardrobe)) && L.exit.x === rw / 2 && L.exit.y === rh - 10

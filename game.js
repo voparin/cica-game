@@ -1395,6 +1395,7 @@ function homeLayout(rw, rh) {
       { name: 'maci', x: w.x + 22, y: shelfY[1] },
     ],
     fridge: { x: rw - 44, y: 60, w: 56, h: 92 },         // magas, kétajtós
+    tree: { x: 70, y: 84, w: 64, h: 76 },                 // karácsonyfa a bal felső sarokban (a talpa alul)
     kitchenTable: table,
     chair: { x: table.x, y: table.y - table.h / 2 - SEAT_GAP, w: 24, h: 16 },   // az É-i szék (a többi oldalé: seatsOf)
     exit: { x: rw / 2, y: rh - 10 },
@@ -1603,6 +1604,31 @@ function drawBedroom(ox, oy, rw, rh) {
   ctx.fillStyle = '#6d7881'; ctx.fillRect(fx + 8, fy + split - 14, 4, 10); ctx.fillRect(fx + 8, fy + split + 6, 4, 20);   // fogantyúk
   drawStools(ox, oy, L.kitchenTable);
   drawKitchenTable(ox, oy, L);
+  drawXmasTree(ox + L.tree.x, oy + L.tree.y, L.tree.w, L.tree.h, worldClock());
+}
+// feldíszített karácsonyfa: három lombréteg, világító girland (izzók pislognak), gömbök, csillag a tetején; cx/cy a doboz közepe
+function drawXmasTree(cx, cy, w, h, tm) {
+  const bot = cy + h / 2, top = cy - h / 2, hw = w / 2;
+  ctx.fillStyle = '#6b4a2c'; ctx.fillRect(cx - 5, bot - 8, 10, 8);                                  // törzs
+  const tiers = [[bot - 8, hw, 30], [bot - 30, hw * 0.78, 28], [bot - 50, hw * 0.55, 26]];            // [alap-y, fél-szélesség, magasság]
+  tiers.forEach(([by, bw, th], i) => {
+    ctx.fillStyle = i === 1 ? '#2f7d44' : '#256b3a';
+    ctx.beginPath(); ctx.moveTo(cx - bw, by); ctx.lineTo(cx + bw, by); ctx.lineTo(cx, by - th); ctx.closePath(); ctx.fill();
+  });
+  // girland: cikcakk fényfüzér, az izzók színe váltakozik és pislog
+  const cols = ['#ff5a5a', '#ffd95a', '#6ec6ff', '#ff9bd2'];
+  for (let i = 0; i < 9; i++) {
+    const f = (i + 0.5) / 9, y = bot - 14 - f * (h - 34), half = hw * (1 - f * 0.85) * 0.8, x = cx + (i % 2 ? 1 : -1) * half * (0.35 + 0.5 * ((i * 37) % 10) / 10);
+    const on = 0.55 + 0.45 * Math.sin(tm * 3 + i * 1.7);
+    ctx.fillStyle = 'rgba(255,240,170,' + (0.18 * on).toFixed(3) + ')'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill();   // fénykör
+    ctx.fillStyle = cols[i % 4]; ctx.globalAlpha = 0.6 + 0.4 * on; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // csillag a csúcson
+  const sx = cx, sy = top + 2, pulse = 0.85 + 0.15 * Math.sin(tm * 2);
+  ctx.fillStyle = 'rgba(255,230,120,0.28)'; ctx.beginPath(); ctx.arc(sx, sy, 9 * pulse, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffd84a'; ctx.beginPath();
+  for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = (k % 2 ? 2.8 : 6.2); (k ? ctx.lineTo : ctx.moveTo).call(ctx, sx + Math.cos(a) * r, sy + Math.sin(a) * r); }
+  ctx.closePath(); ctx.fill();
 }
 // székek az asztal ülőhelyein
 function drawStools(ox, oy, t) {
