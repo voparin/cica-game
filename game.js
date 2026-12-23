@@ -35,7 +35,7 @@ setTouchMode(touchMode);
 // a vezérlés-súgó szövege: asztalon nyilak + E, telefonon koppintás + E-gomb
 function controlsHint() {
   const act = isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy';
-  return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act;
+  return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
 // az E-gomb (DOM) az onUse()-t hívja; az első érintésre teljes képernyő (ahol a böngésző engedi)
 {
@@ -155,8 +155,6 @@ function collideTerrain(p, pad) {
 // snowmen: [{x, y, s (1..3 szint), year (a tél éve), t0 (csak futásidejű: a legfelső szint növekedésének kezdete)}]
 let snowmen = [];
 const SNOWMAN_R = 14, SNOWMAN_MAX = 40, SNOWMAN_KEY = 'cica.snowmen', SNOWMAN_GROW = 0.6, SNOWMAN_REACH = 60, SNOWMAN_AHEAD = 36, SNOWMAN_GAP = 30, SNOWMAN_LIM = 1e7;
-// A hóember az évszak-órán jár; a segéd egy helyen van, hogy később az idő megállítása (cycleClock) ide kapcsolódhasson.
-function seasonClock() { return worldClock(); }
 function snowYear(t) { return Math.floor(t / (4 * World.C.SEASON_LEN)); }
 // a hóember olvadása 0..1: télen 0; a tavasz elején a hótakaróval együtt nő (a hótakaró 0,5 → 0)
 function snowmanMelt(t) { return World.seasonInfo(t).id === 0 ? Math.max(0, Math.min(1, 1 - 2 * snowCover(t))) : 0; }
@@ -167,7 +165,7 @@ function snowmanAlive(m, t) {
 }
 function snowmenLive() {                              // az elavultak (más év, elolvadt) kiesnek; üres lista → nincs óra-számítás
   if (!snowmen.length) return snowmen;
-  const t = seasonClock(), n = snowmen.length;
+  const t = cycleClock(), n = snowmen.length;
   snowmen = snowmen.filter(m => snowmanAlive(m, t));
   if (snowmen.length !== n) saveSnowmen();
   return snowmen;
@@ -181,7 +179,7 @@ function loadSnowmen() {                              // hibatűrő: bármi gyan
   let list = null;
   try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SNOWMAN_KEY); if (raw) list = JSON.parse(raw); } catch (e) { return; }
   if (!Array.isArray(list)) return;
-  const t = seasonClock();
+  const t = cycleClock();
   for (const m of list) {
     if (!m || typeof m !== 'object') continue;
     const { x, y, s, year } = m;
@@ -198,7 +196,7 @@ function unfinishedSnowman() {
 }
 function snowmanSpot() { return { x: player.x + Math.cos(player.a) * SNOWMAN_AHEAD, y: player.y + Math.sin(player.a) * SNOWMAN_AHEAD }; }
 function canBuildSnowman() {
-  if (World.seasonInfo(seasonClock()).id !== 3) return false;
+  if (World.seasonInfo(cycleClock()).id !== 3) return false;
   if (player.inHouse || player.riding || player.holding) return false;
   if (onRoad(player.x, player.y) || World.inWater(player.x, player.y, 20)) return false;
   if (unfinishedSnowman()) return true;               // a félkész hóember folytatható (a szabad hely már akkor megvolt)
@@ -211,7 +209,7 @@ function buildSnowman() {
   if (m) m.s++;
   else {
     const p = snowmanSpot();
-    m = { x: Math.round(p.x), y: Math.round(p.y), s: 1, year: snowYear(seasonClock()) };
+    m = { x: Math.round(p.x), y: Math.round(p.y), s: 1, year: snowYear(cycleClock()) };
     snowmen.push(m);
     if (snowmen.length > SNOWMAN_MAX) snowmen.splice(0, snowmen.length - SNOWMAN_MAX);   // a legrégebbi eltűnik
   }
@@ -444,8 +442,36 @@ function clockFromSearch(search) {                       // → óra-függvény,
   const start = Date.now() / 1000, t0 = Number(m[1]);
   return () => t0 + Date.now() / 1000 - start;
 }
-let worldClock = clockFromSearch(typeof window !== 'undefined' && window.location ? window.location.search : '') || (() => Date.now() / 1000);
+const urlClock = clockFromSearch(typeof window !== 'undefined' && window.location ? window.location.search : '');
+let worldClock = urlClock || (() => Date.now() / 1000);
 function setWorldClock(fn) { worldClock = fn; }
+
+// ===== Az idő megállítása: a nap- és évszak-ciklus saját órája =====
+// A cycleClock() a napszak (sötétítés, HUD) és az évszak (lombozat, hó, levelek, hóember) órája: szabadon a worldClock()
+// + eltolás, megállítva a rögzített érték. Minden más (lámpák, állatok, forgalom, szél) a worldClock()-on megy tovább.
+// Helyi, a többi játékost nem érinti. A ?ido= hibakereső munkamenet nem olvassa és nem írja a mentést.
+const FREEZE_KEY = 'cica.idofagy', FREEZE_LIM = 1e12;
+let timeFrozen = false, frozenT = 0, cycleOffset = 0;
+function cycleClock() { return timeFrozen ? frozenT : worldClock() + cycleOffset; }
+function toggleTimeFreeze() {
+  if (timeFrozen) { cycleOffset = frozenT - worldClock(); timeFrozen = false; }   // onnan folytatódik, ahol megállt
+  else { frozenT = cycleClock(); timeFrozen = true; }
+  saveTimeFreeze();
+  showMsg(timeFrozen ? 'Az idő megállt' : 'Újra telik az idő');
+}
+function saveTimeFreeze() {
+  if (urlClock) return;
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(FREEZE_KEY, JSON.stringify({ frozen: timeFrozen, t: frozenT, off: cycleOffset })); } catch (e) { /* nem kritikus */ }
+}
+function loadTimeFreeze() {                              // hibatűrő: bármi gyanús → szabadon futó idő, eltolás nélkül
+  timeFrozen = false; frozenT = 0; cycleOffset = 0;
+  if (urlClock) return;
+  let o = null;
+  try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(FREEZE_KEY); if (raw) o = JSON.parse(raw); } catch (e) { return; }
+  const ok = v => Number.isFinite(v) && Math.abs(v) <= FREEZE_LIM;
+  if (!o || typeof o.frozen !== 'boolean' || !ok(o.t) || !ok(o.off)) return;
+  timeFrozen = o.frozen; frozenT = o.t; cycleOffset = o.off;
+}
 // az átkelők listáját helyenként memoizáljuk (megosztott World-objektumok, nem módosítjuk); az állatok helye időfüggő, azt nem
 const crossMemo = { x: NaN, y: NaN, r: 0, list: [] };
 function crossingAnimalsIn(cx, cy, r, t) {               // [{ c, an }] – az adott időben épp átkelő állatok
@@ -725,6 +751,7 @@ function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].labe
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
+  if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
      menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
   keys[e.key] = true;
@@ -775,6 +802,7 @@ function handleTap(sx, sy) {
     navSet({ x: Math.max(16, Math.min(r.rw - 16, lx - ox)), y: Math.max(16, Math.min(r.rh - 16, ly - oy)) }, [], true);
     return;
   }
+  if (timeButtonHit(sx, sy)) { toggleTimeFreeze(); return; }   // a HUD-gomb koppintása nem mozgás
   let goal = screenToWorld(sx, sy);
   if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
     goal = clampToWater(goal.x, goal.y, player.riding);
@@ -1942,7 +1970,7 @@ function buildDrawList() {
     }
     list.push({ type: 'allat', wx, wy, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(wx, wy) });
   }
-  { const sm = seasonClock();
+  { const sm = cycleClock();
     for (const m of snowmenNear(player.x, player.y, R)) list.push({ type: 'hoember', wx: m.x, wy: m.y, s: m.s, melt: snowmanMelt(sm), grow: m.t0 == null ? 1 : Math.max(0, Math.min(1, (time - m.t0) / SNOWMAN_GROW)), key: depthKey(m.x, m.y) }); }
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
@@ -2008,7 +2036,7 @@ function seasonMix(t) {
   const leaves = s.id === 2 ? (late ? 1 : 1 - 2 * s.blend) : s.id === 3 && !late ? 2 * s.blend : 0;
   const flakes = s.id === 3 ? (late ? 1 - 2 * s.blend : 1 - s.blend) : s.id === 2 && late ? s.blend : 0;
   const thin = 1 - 0.45 * (s.id === 2 ? s.p : s.id === 3 ? 1 : 0);              // az őszi lomb sűrűsége: az évszak alatt ritkul
-  return seasonMemo = { t, id: s.id, w, leaves, flakes, density: w[0] + w[1] + w[2] * thin, sway: w[2] + 0.5 * w[3], tints: [], wind: null };
+  return seasonMemo = { t, id: s.id, w, leaves, flakes, density: w[0] + w[1] + w[2] * thin, sway: w[2] + 0.5 * w[3], tints: [] };
 }
 function snowCover(t) { return seasonMix(t).w[3]; }     // a hótakaró erőssége (0..1)
 // szél: dir = a sodrás KÉPERNYŐ-szöge (0 = jobbra, π/2 = lefelé, π = balra), többnyire oldalirányú; gust = erősség (0,25..1) széllökésekkel
@@ -2017,7 +2045,8 @@ function windInfo(t) {
   const v = Math.sin(t / 53) + 0.4 * Math.sin(t / 23.7), b = Math.max(0, 0.6 * Math.sin(t / 2.9) + 0.4 * Math.sin(t / 5.3 + 1));
   return { dir: Math.PI / 2 - 1.35 * v / Math.sqrt(v * v + 0.15), gust: 0.25 + 0.75 * b * b };
 }
-function windAt(t) { const S = seasonMix(t); return S.wind || (S.wind = windInfo(t)); }
+const windMemo = { t: NaN, w: null };                    // a szél a világórán fúj (megállított évszakban is), az utolsó időre memoizálva
+function windAt(t) { if (windMemo.t !== t) { windMemo.w = windInfo(t); windMemo.t = t; } return windMemo.w; }
 // egy fa kinézete a seedjéből és az időből (megosztott objektum, ne módosítsd): main/hi = lombszínek, density = a lomb
 // sűrűsége (0 = kopasz), blossom / snow = a virágok / a hó átlátszósága
 function treeTint(seed, t) {
@@ -2030,11 +2059,11 @@ function treeTint(seed, t) {
   const col = i => leafy > 0 ? mixHex(pal[a][i], pal[b][i], b > a ? S.w[b] / leafy : 0) : BARK;
   return S.tints[v] = { main: col(0), hi: col(1), density: S.density, blossom: S.w[0], snow: S.w[3] };
 }
-// a korona vízszintes kitérése (px) a szélben: csak ősszel és (gyengébben) télen
-function treeSway(seed, t) {
+// a korona vízszintes kitérése (px) a szélben: csak ősszel és (gyengébben) télen; t = az évszak ideje, wt = a szélé (világóra)
+function treeSway(seed, t, wt = t) {
   const S = seasonMix(t); if (!(S.sway > 0)) return 0;
-  const w = windAt(t);
-  return S.sway * w.gust * (2.8 * Math.cos(w.dir) + 1.6 * Math.sin((Number.isFinite(t) ? t : 0) * 2.6 + (seed || 0) % 63));
+  const w = windAt(wt);
+  return S.sway * w.gust * (2.8 * Math.cos(w.dir) + 1.6 * Math.sin((Number.isFinite(wt) ? wt : 0) * 2.6 + (seed || 0) % 63));
 }
 
 // ===== Talaj, utak, tavak, hegyek, táblák (a World-ből; a színek hangolhatók) =====
@@ -2085,7 +2114,7 @@ const discOff = (c, extra) => boxOffScreen(c.x - c.r - extra, c.y - c.r - extra,
 // talaj: zöld alap + erdő-korongok + barázdás mezők; télen hótakaró (a színekbe keverve, így az utána rajzolt út és víz hómentes)
 function drawGround() {
   camUpdate();
-  const snow = snowCover(worldClock());
+  const snow = snowCover(cycleClock());
   ctx.fillStyle = mixHex(GROUND_COLOR, SNOW_GROUND, snow); ctx.fillRect(0, 0, W, H);
   const T = viewQuery().terrain;
   ctx.fillStyle = mixHex(WOOD_COLOR, SNOW_WOOD, snow); ctx.beginPath();
@@ -2850,7 +2879,7 @@ function paintLights(g, lights, sc, hole, mul, fillOf) {
 }
 function drawNight(list) {
   if (player.inHouse) return;                            // a szobában nincs sötétítés
-  const dark = nightState(worldClock()).dark;
+  const dark = nightState(cycleClock()).dark;
   if (!(dark > 0)) return;                               // nappal: nincs rajz, nincs réteg
   if (!list) list = buildDrawList();
   const lights = nightLights(list, dark), L = getNightLayer(), g = L.g;
@@ -2876,9 +2905,9 @@ function drawNight(list) {
 }
 
 function drawCity() {
-  windowGlow = Math.min(1, nightState(worldClock()).dark * 1.5);
+  windowGlow = Math.min(1, nightState(cycleClock()).dark * 1.5);
   drawGround(); drawLakes(); drawRoads(); drawTracks();   // talaj → tavak → utak → keréknyom → rajzlista
-  const list = buildDrawList(), clock = worldClock();
+  const list = buildDrawList(), clock = cycleClock(), windT = worldClock();
   for (const e of list) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
@@ -2886,7 +2915,7 @@ function drawCity() {
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
     else if (e.type === 'lampa') drawLight(sx, sy, e.state);
     else if (e.type === 'fa') {
-      if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 90) drawTree(sx, sy, e.big, treeTint(e.seed, clock), treeSway(e.seed, clock));   // a képernyőn kívüli kimarad
+      if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 90) drawTree(sx, sy, e.big, treeTint(e.seed, clock), treeSway(e.seed, clock, windT));   // a képernyőn kívüli kimarad
     }
     else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
@@ -2952,7 +2981,7 @@ function drawSnowman(sx, sy, s, melt = 0, grow = 1) {
   ctx.restore();
 }
 function drawTree(sx, sy, big, tint, sway) {
-  const T = tint || treeTint(0, worldClock()), rx = big ? 26 : 20, ry = big ? 30 : 24, cx = sx + (sway || 0), cy = sy - 34, bare = T.density < 0.98;
+  const T = tint || treeTint(0, cycleClock()), rx = big ? 26 : 20, ry = big ? 30 : 24, cx = sx + (sway || 0), cy = sy - 34, bare = T.density < 0.98;
   drawShadow(sx, sy, big ? 20 : 15, big ? 9 : 7);
   ctx.fillStyle = BARK; ctx.fillRect(sx - 4, sy - 22, 8, 22);         // törzs
   if (bare) { ctx.strokeStyle = BARK; ctx.lineWidth = 3; treeLimbs(sx, sy, big ? 1 : 0.84, sway || 0, 0); ctx.stroke(); }   // a ritkuló lomb alól kilátszó ágak
@@ -2997,13 +3026,13 @@ function spawnLeaf(kind, anywhere, dx, dy) {
   return { id, kind, x, y, k: 0, sp: 0.75 + 0.5 * q(3), size: q(4), rot: q(5) * 6.283, spin: (q(6) - 0.5) * 5, ph: q(7) * 6.283, col: Math.floor(q(8) * LEAF_AUTUMN.length) };
 }
 function updateLeaves(dt) {
-  const t = worldClock(), S = seasonMix(t);
+  const S = seasonMix(cycleClock());                     // az évszak a ciklus-órán, a szél a világórán
   if (player.inHouse || !(S.leaves > 0 || S.flakes > 0)) { if (particles.length) resetLeaves(); return; }
   dt = dt > 0 ? Math.min(dt, 0.05) : 0;
   const c = iso(player.x, player.y, 0); let mx = c.x - leafCam.x, my = c.y - leafCam.y;   // a kamera elmozdulása
   if (!(Math.abs(mx) < W / 2 && Math.abs(my) < H / 2)) { mx = my = 0; particles.length = 0; }   // első lépés vagy ugrás: új feltöltés
   leafCam.x = c.x; leafCam.y = c.y;
-  const w = windAt(t), cs = Math.cos(w.dir), sn = Math.sin(w.dir), big = Math.min(2, Math.max(1, H / 720));
+  const w = windAt(worldClock()), cs = Math.cos(w.dir), sn = Math.sin(w.dir), big = Math.min(2, Math.max(1, H / 720));
   const flow = kind => kind === 'level' ? [cs * (50 + 190 * w.gust), 28 + sn * (30 + 90 * w.gust)] : [cs * (20 + 80 * w.gust), 60 * big];   // px/s
   for (const [kind, max] of [['level', Math.round(LEAF_MAX * S.leaves)], ['pehely', Math.round(FLAKE_MAX * S.flakes)]]) {
     const [vx, vy] = flow(kind); let n = 0, had = 0;
@@ -3508,10 +3537,22 @@ function skyHudText(t) {
   return `${daylight >= 0.5 ? '☀️' : '🌙'} ${two(Math.floor(m / 60))}:${two(m % 60)} · ${SEASON_LABEL[World.seasonInfo(t).id]}`;
 }
 function drawSkyHud() {
-  const text = skyHudText(worldClock());
+  const text = (timeFrozen ? '⏸ ' : '') + skyHudText(cycleClock());
   ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(6, H - 32, ctx.measureText(text).width + 14, 26);
   ctx.fillStyle = '#fff'; ctx.fillText(text, 12, H - 14);
+  if (!touchMode) return;
+  const b = timeButton();                                // érintős gomb: ⏸ megállít, ▶ elindít
+  ctx.fillStyle = 'rgba(30,40,60,.55)'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+  ctx.fillStyle = '#fff'; ctx.font = '22px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(timeFrozen ? '▶' : '⏸', b.x + b.w / 2, b.y + b.h / 2 + 8); ctx.textAlign = 'left';
+}
+// az idő-gomb helye: a napszak-jelző fölött, bal alul (az E-gomb jobb alul van); csak érintős módban, szabadban él
+function timeButton() { return { x: 6, y: H - 84, w: 48, h: 46 }; }
+function timeButtonHit(sx, sy) {
+  const b = timeButton();
+  return touchMode && !player.inHouse && sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h;
 }
 // jobb felül a pénz/szatyor/kosár, középen felül a rövid üzenet (a házban is ezt rajzoljuk)
 function drawEconomyHud() {
@@ -3654,6 +3695,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 loadEconomy();                                        // pénztárca, szatyor, hűtők
+loadTimeFreeze();                                     // a megállított idő (a hóemberek előtt: azok érvényessége ettől függ)
 loadSnowmen();                                        // a téli hóemberek (csak az érvényesek)
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék
@@ -3678,6 +3720,7 @@ if (typeof global !== 'undefined') {
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
     get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN,
     crossingAnimalsIn, checkAnimalHits, setWorldClock, clockFromSearch, get worldClock() { return worldClock; },
+    cycleClock, toggleTimeFreeze, loadTimeFreeze, saveTimeFreeze, timeButton, get timeFrozen() { return timeFrozen; },
     nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, drawSkyHud, draw, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, VEH_BODY, vehicleReach,
@@ -3688,7 +3731,7 @@ if (typeof global !== 'undefined') {
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
-    get snowmen() { return snowmen; }, SNOWMAN_R, SNOWMAN_MAX, seasonClock, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen, drawSnowman, collideSnowmen,
+    get snowmen() { return snowmen; }, SNOWMAN_R, SNOWMAN_MAX, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen, drawSnowman, collideSnowmen,
     drawTree, treeTint, treeSway, snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR,
     drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,

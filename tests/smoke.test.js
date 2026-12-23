@@ -3343,6 +3343,131 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   clock(Date.now() / 1000); G.snowmen.length = 0; G.saveSnowmen(); G.player.holding = ''; G.player.inHouse = null; G.player.x = SP.x; G.player.y = SP.y; G.showMsg('');
 })();
 
+// --- Az idő megállítása (Task 5): a nap-/évszak-ciklus befagy, a világ többi része megy tovább ---
+(() => {
+  const test = (name, fn) => check('idő megállítása: ' + name, (() => { try { reset(); return !!fn(); } catch (e) { console.error(e.message); return false; } })());
+  const KEY = 'cica.idofagy', DAY = 120, NIGHT = 1450, WINTER = 1680, YEAR = 1920;
+  const at = t => G.setWorldClock(() => t);
+  const key = (k, extra) => { listeners.keydown({ key: k, preventDefault() {}, ...extra }); listeners.keyup({ key: k }); };
+  const saved = () => JSON.parse(localStorage.getItem(KEY));
+  function reset() {
+    localStorage.removeItem(KEY); G.loadTimeFreeze(); at(DAY); G.setTouchMode(false); G.navClear(); G.showMsg(''); G.resetLeaves();
+    G.player.inHouse = null; G.player.riding = null; G.player.holding = ''; G.player.x = SP.x; G.player.y = SP.y;
+  }
+  function record(names, fn) {
+    const log = [];
+    for (const n of names) ctxStub[n] = (...args) => { log.push({ n, args, fill: ctxStub.fillStyle }); };
+    try { fn(); } finally { for (const n of names) delete ctxStub[n]; }
+    return log;
+  }
+  const texts = () => record(['fillText'], () => G.drawHud()).map(c => c.args[0]);
+  const ground = () => record(['fillRect'], () => G.drawGround())[0].fill;
+  const button = () => { const b = G.timeButton(); return [b.x + b.w / 2, b.y + b.h / 2]; };
+
+  test('szabadon a cycleClock a világóra', () => !G.timeFrozen && G.cycleClock() === DAY && (at(DAY + 7), G.cycleClock() === DAY + 7));
+  test('befagyasztva a ciklus áll (HUD, talaj), a világóra halad', () => {
+    const g0 = ground(); G.toggleTimeFreeze(); at(WINTER);
+    const ok = G.timeFrozen && G.cycleClock() === DAY && G.worldClock() === WINTER && texts().includes('⏸ ☀️ 12:00 · 🌸 tavasz') && ground() === g0;
+    G.toggleTimeFreeze(); at(WINTER + WINTER - DAY); return ok && ground() !== g0;
+  });
+  test('az éjszaka is áll: délben megállítva éjfélkor sincs sötétítés, éjjel megállítva délben is van', () => {
+    const dark = () => record(['fillRect', 'drawImage'], () => G.drawNight([])).length > 0;
+    G.resetNight(); G.toggleTimeFreeze(); at(NIGHT); const a = !dark();
+    reset(); at(NIGHT); G.toggleTimeFreeze(); at(DAY); return a && dark();
+  });
+  test('feloldáskor nincs ugrás, a ciklus onnan folytatódik; ismételten is', () => {
+    G.toggleTimeFreeze(); at(DAY + 500); G.toggleTimeFreeze();
+    const a = G.cycleClock() === DAY; at(DAY + 510); const b = G.cycleClock() === DAY + 10;
+    G.toggleTimeFreeze(); const c = G.cycleClock() === DAY + 10; at(DAY + 900); const d = G.cycleClock() === DAY + 10;
+    G.toggleTimeFreeze(); at(DAY + 903); return a && b && c && d && G.cycleClock() === DAY + 13;
+  });
+  test('a lámpák, az átkelő állatok és a forgalom befagyasztva is haladnak', () => {
+    const seen = () => { const out = new Set(), l = World.lightsIn(SP.x, SP.y, 6000)[0]; G.player.x = l.x; G.player.y = l.y;
+      for (let k = 0; k < 24; k += 2) { at(DAY + k); out.add(G.buildDrawList().filter(e => e.type === 'lampa').map(e => e.state).join()); } return [...out].join('|'); };
+    const free = seen(); reset(); G.toggleTimeFreeze(); const frozen = seen();
+    const c = World.crossingsIn(SP.x, SP.y, 20000)[0], an = () => JSON.stringify(G.crossingAnimalsIn(c.x, c.y, 400, G.worldClock()).map(q => q.an));
+    const moves = new Set(); for (let k = 0; k < 200; k += 2) { at(DAY + k); moves.add(an()); }
+    G.player.x = SP.x; G.player.y = SP.y; G.resetTraffic(); for (let i = 0; i < 30; i++) { at(DAY + i * 0.05); G.updateTraffic(0.05); }
+    const p0 = G.traffic.cars.map(q => q.x + ',' + q.y).join(); for (let i = 30; i < 60; i++) { at(DAY + i * 0.05); G.updateTraffic(0.05); }
+    const p1 = G.traffic.cars.map(q => q.x + ',' + q.y).join(); G.resetTraffic();
+    return free === frozen && free.includes('|') && moves.size > 1 && p0 !== '' && p0 !== p1;
+  });
+  test('a szél fúj tovább: ősszel megállítva a levelek és a lombok mozognak, az évszak marad', () => {
+    at(1080); G.toggleTimeFreeze(); at(1080 + 700); G.updateLeaves(0.05); const x0 = G.particles.map(p => p.x);
+    G.updateLeaves(0.05);
+    const leaves = G.particles.length > 0 && G.particles.every(p => p.kind === 'level') && G.particles.some((p, i) => p.x !== x0[i]);
+    const ts = [0, 0.4, 0.8, 1.2].map(d => G.treeSway(5, 1080, 1780 + d));
+    return leaves && new Set(ts).size > 1 && G.treeSway(5, 600, 1780) === 0;
+  });
+  test('a hóember télen megállítva nem olvad el, feloldás után viszont igen', () => {
+    at(WINTER); G.toggleTimeFreeze(); G.snowmen.push({ x: SP.x + 60, y: SP.y + 60, s: 3, year: 0 });
+    const has = () => G.buildDrawList().some(e => e.type === 'hoember' && e.melt === 0);
+    at(WINTER + YEAR); const a = has(); G.toggleTimeFreeze(); const b = has(); at(WINTER + YEAR + 700); return a && b && !has() && G.snowmen.length === 0;
+  });
+  test('T kapcsol (kis/nagybetű), üzenettel; a nyomva tartás és a Cmd/Ctrl+T nem', () => {
+    key('t'); const a = G.timeFrozen && G.hudMsg.text === 'Az idő megállt';
+    listeners.keydown({ key: 't', repeat: true }); key('t', { metaKey: true }); key('t', { ctrlKey: true }); const b = G.timeFrozen;
+    key('T'); return a && b && !G.timeFrozen && G.hudMsg.text === 'Újra telik az idő';
+  });
+  test('T a házban is működik, az üzenet látszik', () => {
+    G.enterHouse(NEAR[0]); key('t'); const log = record(['fillText'], () => G.draw()); const ok = G.timeFrozen && !!G.player.inHouse && log.some(c => c.args[0] === 'Az idő megállt');
+    G.leaveHouse(); return ok;
+  });
+  test('érintős gomb: kapcsol, nem indít mozgást, a meglévő célt sem bántja', () => {
+    G.setTouchMode(true); G.handleTap(...button()); const a = G.timeFrozen && !G.nav.goal;
+    const goal = { x: SP.x + 50, y: SP.y }; G.navSet(goal, [goal]); G.handleTap(...button());
+    const b = !G.timeFrozen && G.nav.goal === goal; G.navClear();
+    const q = G.timeButton(); G.handleTap(q.x + q.w + 20, q.y); return a && b && !G.timeFrozen && !!G.nav.goal;
+  });
+  test('a gomb csak érintős módban, szabadban él (különben a koppintás mozgás)', () => {
+    const [x, y] = button(); G.handleTap(x, y); const a = !G.timeFrozen && !!G.nav.goal; G.navClear();
+    G.setTouchMode(true); G.enterHouse(NEAR[0]); G.handleTap(x, y); const b = !G.timeFrozen; G.leaveHouse(); return a && b;
+  });
+  test('a gomb kis telefonon is a képernyőn van, ≥ 44 px, nem ér az E-gombhoz és a kijelzőhöz', () => {
+    const ok = [[480, 320], [568, 320], [667, 375], [320, 568]].every(([w, h]) => {
+      window.innerWidth = w; window.innerHeight = h; G.resize(); const b = G.timeButton();
+      return b.w >= 44 && b.h >= 44 && b.x >= 0 && b.y >= 80 && b.x + b.w < w - 100 - 8 && b.y + b.h <= h - 32;
+    });
+    window.innerWidth = 1280; window.innerHeight = 720; G.resize(); return ok;
+  });
+  test('a gomb rajza: érintős módban ⏸ / ▶, asztalin nincs', () => {
+    const has = s => texts().includes(s); const a = !has('⏸') && !has('▶');
+    G.setTouchMode(true); const b = has('⏸') && !has('▶'); G.toggleTimeFreeze(); return a && b && has('▶') && !has('⏸');
+  });
+  test('a súgó asztali módban említi a T-t', () => /T: idő megállítása/.test(G.controlsHint()) && (G.toggleTimeFreeze(), /T: idő indítása/.test(G.controlsHint())));
+  test('mentés/betöltés: a megállítás és az eltolás is megmarad', () => {
+    G.toggleTimeFreeze(); const s = saved(); at(DAY + 300); G.loadTimeFreeze(); const a = s.frozen === true && s.t === DAY && s.off === 0 && G.timeFrozen && G.cycleClock() === DAY;
+    G.toggleTimeFreeze(); const u = saved(); at(DAY + 400); G.loadTimeFreeze(); return a && u.frozen === false && u.off === -300 && !G.timeFrozen && G.cycleClock() === DAY + 100;
+  });
+  test('sérült mentés → nem fagyasztott, eltolás nélkül', () => ['{', 'null', '5', '[]', '"x"', '{}', '{"frozen":true}', '{"frozen":"true","t":1,"off":0}', '{"frozen":true,"t":"1","off":0}',
+    '{"frozen":true,"t":1e999,"off":0}', '{"frozen":true,"t":1,"off":null}', '{"frozen":false,"t":0,"off":1e300}', '{"frozen":1,"t":1,"off":5}'].every(b => {
+    localStorage.setItem(KEY, '{"frozen":true,"t":50,"off":3}'); G.loadTimeFreeze(); if (!G.timeFrozen || G.cycleClock() !== 50) return false;
+    localStorage.setItem(KEY, b); G.loadTimeFreeze(); return !G.timeFrozen && G.cycleClock() === DAY;
+  }));
+  test('hibát dobó localStorage mellett is kapcsol', () => {
+    const { getItem, setItem } = localStorage; localStorage.getItem = localStorage.setItem = () => { throw new Error('tiltva'); };
+    try { G.toggleTimeFreeze(); const a = G.timeFrozen; G.loadTimeFreeze(); return a && !G.timeFrozen; } finally { Object.assign(localStorage, { getItem, setItem }); }
+  });
+  test('?ido=: a mentett megállítás nem írja felül, de ott is megállítható; a mentés érintetlen marad', () => {
+    const g0 = global.G, raf0 = rafCb, L0 = { ...listeners }, raw = '{"frozen":true,"t":50,"off":3}'; let ok = false;
+    localStorage.setItem(KEY, raw); window.location.search = '?ido=1450';
+    try {
+      eval(src); const g = global.G, c = g.cycleClock(); ok = !g.timeFrozen && c >= 1450 && c < 1452;
+      g.toggleTimeFreeze(); g.setWorldClock(() => 9000); ok = ok && g.timeFrozen && g.cycleClock() < 1452 && localStorage.getItem(KEY) === raw;
+    } finally { delete window.location.search; global.G = g0; rafCb = raf0; Object.assign(listeners, L0); }
+    return ok;
+  });
+  test('betöltéskor a mentett megállítás a hóemberek előtt áll helyre (nem vesznek el)', () => {
+    const g0 = global.G, raf0 = rafCb, L0 = { ...listeners }; let ok = false;
+    localStorage.setItem(KEY, `{"frozen":true,"t":${WINTER},"off":0}`); localStorage.setItem('cica.snowmen', '[{"x":1,"y":2,"s":3,"year":0}]');
+    try { eval(src); ok = global.G.timeFrozen && global.G.cycleClock() === WINTER && global.G.snowmen.length === 1; }
+    finally { global.G = g0; rafCb = raf0; Object.assign(listeners, L0); localStorage.removeItem('cica.snowmen'); }
+    return ok;
+  });
+  if (typeof G.loadTimeFreeze === 'function') reset();
+  G.resetNight(); G.setWorldClock(() => Date.now() / 1000);
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

@@ -43,6 +43,9 @@ követi.
   azt teszi le (ismert szabály). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
   erősíti meg (rendel / szövést indít / „Felállok” = áll fel), a fel/le nyíl a menüben lép (ülve nem mozgat);
   az iskolában, irodában és otthon az `E` feláll. Koppintás: a menüsorra = kijelöl + megerősít.
+- **T:** a napszak- és évszakváltás megállítása / elindítása (házban is); érintős módban a bal alsó
+  HUD-gomb (`timeButton`, csak szabadban). Helyi, mentett (`cica.idofagy`). A napszaktól vagy évszaktól
+  függő kód a `cycleClock()`-ot használja, minden más (lámpák, állatok, forgalom, szél) a `worldClock()`-ot.
 - **Telefon (ADR-0016):** fekvő tájolás, csak érintéssel. Koppintás = cél (`handleTap`,
   `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
   (jobb alul, DOM) az `onUse()`-t hívja. A nyíl mindig felülírja a célt; az egér
