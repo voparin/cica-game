@@ -681,8 +681,8 @@ check('roomFor az iskolát school jelzővel adja (nem furnished)', (() => {
   return r.school === true && r.furnished === false && r.label === 'Iskola';
 })());
 check('schoolLayout 4-6 padot, táblát és kijáratot ad, mind a szobán belül', (() => {
-  const L = G.schoolLayout(360, 260);
-  const inside = z => z.x >= 0 && z.y >= 0 && z.x <= 360 && z.y <= 260;
+  const L = G.schoolLayout(520, 380);
+  const inside = z => z.x >= 0 && z.y >= 0 && z.x <= 520 && z.y <= 380;
   return Array.isArray(L.desks) && L.desks.length >= 4 && L.desks.length <= 6 && L.desks.every(inside) && L.board && inside(L.board) && L.exit && inside(L.exit);
 })());
 check('SCHOOL_WORDS minden szava csak a tanult betűkből áll (a,o,i,m,e + ékezetesek)', (() => {
@@ -708,10 +708,10 @@ check('roomFor az éttermet dining jelzővel adja (nem furnished/school)', (() =
   const r = G.roomFor('etterem');
   return r.dining === true && r.furnished === false && !r.school && r.label === 'Étterem';
 })());
-check('restaurantLayout 3-4 asztalt és kijáratot ad, mind a szobán belül', (() => {
-  const L = G.restaurantLayout(360, 260);
-  const inside = z => z.x >= 0 && z.y >= 0 && z.x <= 360 && z.y <= 260;
-  return Array.isArray(L.tables) && L.tables.length >= 3 && L.tables.length <= 4 && L.tables.every(inside) && L.exit && inside(L.exit);
+check('restaurantLayout 4 vagy 6 asztalt és kijáratot ad, mind a szobán belül', (() => {
+  const L = G.restaurantLayout(520, 380);
+  const inside = z => z.x >= 0 && z.y >= 0 && z.x <= 520 && z.y <= 380;
+  return Array.isArray(L.tables) && L.tables.length === 4 && G.restaurantLayout(600, 380).tables.length === 6 && G.restaurantLayout(599, 380).tables.length === 4 && L.tables.every(inside) && L.exit && inside(L.exit);
 })());
 check('roomFor a boltot shop, az irodát és a gyárat work jelzővel adja', (() => {
   const b = G.roomFor('bolt'), ir = G.roomFor('iroda'), gy = G.roomFor('gyar');
@@ -724,8 +724,8 @@ check('shopLayout polcokat és a megadott árut adja (répa, 3 paradicsom, 3 vir
   return Array.isArray(L.goods) && L.goods.every(inside) && count('repa') >= 1 && count('paradicsom') === 3 && count('virsli') === 3 && count('uborka') === 2 && L.exit && inside(L.exit);
 })());
 check('workLayout (iroda/gyár) 2-4 asztalt és kijáratot ad, a szobán belül', (() => {
-  const inside360 = z => z.x >= 0 && z.y >= 0 && z.x <= 360 && z.y <= 260;
-  const a = G.workLayout(360, 260);
+  const inside360 = z => z.x >= 0 && z.y >= 0 && z.x <= 520 && z.y <= 380;
+  const a = G.workLayout(520, 380);
   return Array.isArray(a.tables) && a.tables.length >= 2 && a.tables.length <= 4 && a.tables.every(inside360) && a.exit && inside360(a.exit);
 })());
 check('belépéskor a szoba megkapja a ház típusát', (() => {
@@ -740,7 +740,7 @@ check('a belső szoba mérete mindig elég nagy (a seed előjeles eltolása nem 
   return G.housesIn(SP.x, SP.y, 4000).every(h => {
     G.enterHouse(h); const r = G.player.inHouse; G.leaveHouse();
     return r.type === 'lakohaz' ? r.rw >= 620 && r.rw <= 720 && r.rh >= 440 && r.rh <= 520
-      : r.rw >= 300 && r.rw <= 480 && r.rh >= 240 && r.rh <= 380;
+      : r.rw >= 520 && r.rw <= 640 && r.rh >= 380 && r.rh <= 480;
   });
 })());
 check('egyetlen háztípus berendezése sem lóg ki a szobából', (() => {
@@ -752,7 +752,7 @@ check('egyetlen háztípus berendezése sem lóg ki a szobából', (() => {
       : type === 'iskola' ? (() => { const L = G.schoolLayout(rw, rh); return [...L.desks, L.board]; })()
       : type === 'etterem' ? G.restaurantLayout(rw, rh).tables
       : type === 'bolt' ? (() => { const L = G.shopLayout(rw, rh); return [...L.shelves, ...L.goods]; })()
-      : G.workLayout(rw, rh).tables;
+      : G.workLayout(rw, rh, type).tables;
     if (!zones.every(z => inside(z, rw, rh))) return false;
   }
   return true;
@@ -2125,7 +2125,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   check('bolt: a zónák nem fedik egymást (pult/polcok/kosárzóna/kijárat/áru), minden szobaméretre', (() => {
     const box = z => ({ l: z.x - (z.w || 0) / 2, r: z.x + (z.w || 0) / 2, t: z.y - (z.h || 0) / 2, b: z.y + (z.h || 0) / 2 });
     const ov = (a, b) => { const p = box(a), q = box(b); return p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b; };
-    for (const [rw, rh] of [[340, 260], [480, 380], [360, 260], [420, 320]]) {
+    for (const [rw, rh] of [[340, 260], [520, 380], [640, 480], [520, 480], [640, 380]]) {
       const L = E.shopLayout(rw, rh);
       const bs = { ...L.basketSpot, w: L.basketSpot.w || 40, h: L.basketSpot.h || 30 };
       const ex = { x: L.exit.x, y: L.exit.y, w: 52, h: 20 };
@@ -2205,11 +2205,11 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const run = secs => { for (let i = 0; i < Math.round(secs / 0.05); i++) E.updateInterior(0.05); };
   const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32 ? World.hash32(i, 77) >>> 0 : (i * 2654435761) >>> 0);
 
-  test('a szoba 620–720 × 440–520, determinisztikus; a többi típus mérete a régi', () => seeds.every(seed => {
+  test('a szoba 620–720 × 440–520, determinisztikus; a többi típus 520–640 × 380–480', () => seeds.every(seed => {
     enter(seed); const a = E.player.inHouse; enter(seed); const b = E.player.inHouse;
     E.enterHouse({ ...base, seed, type: 'bolt' }); const c = E.player.inHouse;
     return a.rw >= 620 && a.rw <= 720 && a.rh >= 440 && a.rh <= 520 && a.rw === b.rw && a.rh === b.rh
-      && c.rw === 340 + ((seed >>> 3) % 140) && c.rh === 260 + ((seed >>> 11) % 120);
+      && c.rw === 520 + ((seed >>> 3) % 121) && c.rh === 380 + ((seed >>> 11) % 101);
   }));
   test('minden bútor a falakon belül, átfedés nélkül (300 seed + a szélső méretek)', () => {
     const box = z => ({ l: z.x - z.w / 2, r: z.x + z.w / 2, t: z.y - z.h / 2, b: z.y + z.h / 2 });
@@ -2450,6 +2450,143 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     return !texts.some(t => /^Kosár:/.test(t));
   });
   clearLS(); reset();
+})();
+
+// --- Oldal-helyes ülés, nagyobb asztalok és szobák (ülés-étterem-szövés, 1. feladat) ---
+(() => {
+  const E = G, P = E.player;
+  const reset = () => { P.holding = ''; P.sitting = null; P.seat = null; P.eating = null; P.inBed = false; P.inHouse = null; P.riding = null; P.money = 500; E.showMsg(''); E.navClear(); };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('ülés: ' + name, ok); };
+  const base = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz');
+  const TYPES = ['iskola', 'etterem', 'iroda', 'gyar', 'lakohaz'], SIZE = { iskola: [76, 40], etterem: [112, 64], iroda: [104, 56], gyar: [110, 70], lakohaz: [130, 73] };
+  const layout = (type, rw, rh) => type === 'iskola' ? E.schoolLayout(rw, rh) : type === 'etterem' ? E.restaurantLayout(rw, rh) : type === 'lakohaz' ? E.homeLayout(rw, rh) : E.workLayout(rw, rh, type);
+  const tables = (type, L) => type === 'iskola' ? L.desks : type === 'lakohaz' ? [L.kitchenTable] : L.tables;
+  const enter = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type }); const r = P.inHouse, L = layout(type, r.rw, r.rh); return { r, L, T: tables(type, L) }; };
+  const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32(i, 78) >>> 0);
+  const corners = type => type === 'lakohaz' ? [[620, 440], [720, 440], [620, 520], [720, 520]] : [[520, 380], [599, 380], [600, 380], [640, 380], [520, 480], [640, 480]];
+  const sizes = type => corners(type).concat(seeds.map(s => { const { r } = enter(type, s); return [r.rw, r.rh]; }));
+  const edge = (t, x, y) => Math.hypot(Math.max(0, Math.abs(x - t.x) - t.w / 2), Math.max(0, Math.abs(y - t.y) - t.h / 2));
+  const at = (t, side, d) => side === 'n' ? [t.x, t.y - t.h / 2 - d] : side === 's' ? [t.x, t.y + t.h / 2 + d] : side === 'w' ? [t.x - t.w / 2 - d, t.y] : [t.x + t.w / 2 + d, t.y];
+  const ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const SIDES = ['n', 's', 'w', 'e'];
+
+  test('nem-lakóházi szoba 520–640 × 380–480 (a teljes tartomány előfordul), a lakóház változatlan', () => ['iskola', 'etterem', 'iroda', 'gyar', 'bolt', 'lakohaz'].every(type => seeds.every(seed => {
+    E.enterHouse({ ...base, seed, type }); const r = P.inHouse;
+    return type === 'lakohaz' ? r.rw === 620 + ((seed >>> 3) % 101) && r.rh === 440 + ((seed >>> 11) % 81) : r.rw === 520 + ((seed >>> 3) % 121) && r.rh === 380 + ((seed >>> 11) % 101);
+  })));
+  test('az asztalok a spec szerinti méretűek; a gyár szövőszékei looms/tables/kind néven', () => {
+    const g = E.workLayout(560, 400, 'gyar'), i = E.workLayout(560, 400, 'iroda');
+    return TYPES.every(t => tables(t, layout(t, 640, 460)).every(z => z.w === SIZE[t][0] && z.h === SIZE[t][1])) && g.kind === 'gyar' && g.looms === g.tables && i.kind === 'iroda' && !i.looms;
+  });
+  test('minden asztal és minden ülőhely a falakon belül, átfedés nélkül, minden helyre le lehet ülni (300 seed + szélső méretek)', () => TYPES.every(type => sizes(type).every(([rw, rh]) => {
+    const L = layout(type, rw, rh), T = tables(type, L), free = E.freeSeats(type, L, rw, rh, []);
+    const solid = T.concat(type === 'iskola' ? [L.board] : type === 'lakohaz' ? [L.fridge, L.wardrobe, L.bed] : [], [{ ...L.exit, w: 52, h: 20 }]);
+    for (let i = 0; i < solid.length; i++) {
+      const z = solid[i]; if (z.x - z.w / 2 < 0 || z.y - z.h / 2 < 0 || z.x + z.w / 2 > rw || z.y + z.h / 2 > rh) return false;
+      for (let j = i + 1; j < solid.length; j++) if (ov(z, solid[j])) return false;
+    }
+    if (free.length !== T.length * 4) return false;
+    for (let i = 0; i < free.length; i++) {
+      const s = free[i];
+      if (s.x < 14 || s.y < 14 || s.x > rw - 14 || s.y > rh - 14 || solid.some(z => ov({ x: s.x, y: s.y, w: 20, h: 12 }, z))) return false;
+      for (let j = i + 1; j < free.length; j++) if (Math.hypot(s.x - free[j].x, s.y - free[j].y) < 22) return false;
+    }
+    return true;
+  })));
+  test('seatsOf: négy oldal, az asztal szélétől 20 px, az asztal felé néz', () => {
+    const t = { x: 200, y: 150, w: 112, h: 64 }, S = E.seatsOf(t);
+    return S.map(s => s.side).join() === 'n,s,w,e' && S.every(s => Math.abs(edge(t, s.x, s.y) - 20) < 1e-9
+      && Math.abs(Math.cos(s.face) - Math.sign(t.x - s.x)) < 1e-9 && Math.abs(Math.sin(s.face) - Math.sign(t.y - s.y)) < 1e-9);
+  });
+  test('placeAt: az asztalon belül, a saját oldalon; a megadott doboz sem lóg le', () => {
+    const t = { x: 200, y: 150, w: 112, h: 64 };
+    return SIDES.every(side => {
+      const p = E.placeAt(t, side), q = E.placeAt(t, side, 43, 13), [sx, sy] = at(t, side, 20);
+      return edge(t, p.x, p.y) === 0 && Math.hypot(p.x - sx, p.y - sy) < Math.hypot(t.x - sx, t.y - sy)
+        && Math.abs(q.x - t.x) + 43 <= t.w / 2 && Math.abs(q.y - t.y) + 13 <= t.h / 2;
+    });
+  });
+  test('pickSeat: a játékos oldalát adja; foglaltat kihagy; tele → null; 44 px-en túl → null', () => {
+    const t = { x: 260, y: 190, w: 112, h: 64 }, pick = (x, y, occ) => E.pickSeat([t], 520, 380, x, y, occ);
+    for (const side of SIDES) {
+      for (const d of [2, 20, 43]) { const p = pick(...at(t, side, d), []); if (!p || p.table !== 0 || p.seat.side !== side) return false; }
+      if (!pick(...at(t, side, 44)) || pick(...at(t, side, 44.5), [])) return false;
+      const p = pick(...at(t, side, 20), [{ table: 0, side }]); if (!p || p.seat.side === side) return false;
+      if (!pick(...at(t, side, 20), [{ table: 1, side }]) || pick(...at(t, side, 20), [{ table: 1, side }]).seat.side !== side) return false;
+    }
+    return pick(...at(t, 'n', 5), SIDES.map(side => ({ table: 0, side }))) === null && pick(NaN, 5) === null && E.pickSeat([], 520, 380, 1, 1, []) === null;
+  });
+  test('pickSeat: falon kívüli, falhoz közeli és másik asztalba lógó hely nem választható; másik asztal szabad helye igen', () => {
+    const wall = { x: 60, y: 45, w: 76, h: 40 }, a = { x: 200, y: 190, w: 100, h: 60 }, b = { x: 310, y: 190, w: 100, h: 60 };
+    const p = E.pickSeat([wall], 520, 380, 60, 20, []); if (!p || p.seat.side === 'n' || p.seat.side === 'w') return false;
+    const f = E.freeSeats('etterem', { tables: [a, b] }, 520, 380, []);
+    if (f.some(s => (s.table === 0 && s.side === 'e') || (s.table === 1 && s.side === 'w')) || f.length !== 6) return false;
+    const q = E.pickSeat([a, b], 520, 380, 255, 150, SIDES.map(side => ({ table: 0, side })));
+    return !!q && q.table === 1 && q.seat.side === 'n';
+  });
+  test('leülés: minden szobában, minden asztalnál a közeli oldalra ül; E felállít, a hely törlődik', () => TYPES.every(type => {
+    const { r, T } = enter(type);
+    return T.every((t, i) => SIDES.every(side => {
+      const [x, y] = at(t, side, 12);
+      P.ix = x; P.iy = y; P.holding = type === 'lakohaz' ? 'kifli' : ''; E.onUse();
+      if (P.inHouse !== r || P.sitting !== (type === 'lakohaz' ? 'konyha' : i) || !P.seat || P.seat.side !== side) return false;
+      if (P.ix !== P.seat.x || P.iy !== P.seat.y) return false;             // a játékos tényleg az ülőhelyen van
+      if (type === 'lakohaz') { for (let k = 0; k < 70; k++) E.updateInterior(0.05); } else E.onUse();
+      return P.sitting === null && P.seat === null && !P.eating;
+    }));
+  }));
+  test('minden hely foglalt → „Foglalt”, állva marad; távol az asztaltól nincs üzenet; ki-/belépés törli a helyet', () => TYPES.every(type => {
+    const { r, T } = enter(type); r.occupied = T.flatMap((t, table) => SIDES.map(side => ({ table, side })));
+    [P.ix, P.iy] = at(T[0], 'w', 10); P.holding = type === 'lakohaz' ? 'kifli' : ''; E.showMsg(''); E.onUse();
+    if (P.sitting !== null || P.seat || P.eating || E.hudMsg.text !== 'Foglalt') return false;
+    P.ix = 16; P.iy = r.rh / 2; E.showMsg(''); if (T.every(t => edge(t, P.ix, P.iy) > 44)) { E.onUse(); if (E.hudMsg.text === 'Foglalt') return false; }
+    r.occupied = []; [P.ix, P.iy] = at(T[0], 'w', 10); E.onUse(); if (!P.seat) return false;
+    E.leaveHouse(); if (P.seat || P.sitting !== null) return false;
+    P.seat = E.seatsOf(T[0])[0]; enter(type); return P.seat === null;
+  }));
+  // rajzfigyelő: a transzformált (translate) pontok és a hibás számok
+  const watch = f => {
+    let bad = 0, n = 0; const tr = [], ops = ['fillRect', 'arc', 'ellipse', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText', 'strokeRect'];
+    for (const o of ops) ctxStub[o] = (...a) => { n++; if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) bad++; if (o === 'translate') tr.push(a); };
+    try { f(); } finally { for (const o of ops) delete ctxStub[o]; }
+    return { bad, n, tr };
+  };
+  test('ülve minden szobatípus minden oldala NaN nélkül rajzolódik, a játékos az ülőhelyen', () => TYPES.every(type => {
+    const { r, T } = enter(type), ox = E.W / 2 - r.rw / 2, oy = E.H / 2 - r.rh / 2;
+    return T.every((t, i) => SIDES.every(side => {
+      [P.ix, P.iy] = at(t, side, 12); P.holding = type === 'lakohaz' ? 'kifli' : ''; E.onUse(); const s = P.seat;
+      const w = watch(() => E.drawInterior());
+      P.sitting = null; P.seat = null; P.eating = null;
+      return s.side === side && w.bad === 0 && w.n > 20 && w.tr.some(([x, y]) => Math.abs(x - ox - s.x) < 1e-6 && Math.abs(y - oy - s.y) < 1e-6);
+    }));
+  }));
+  test('drawMeal minden oldalon a 112×64-es asztalon belül marad', () => {
+    const t = { x: 200, y: 150, w: 112, h: 64 }; let ok = true, n = 0;
+    const pt = (x, y) => { n++; if (Math.abs(x - t.x) > t.w / 2 || Math.abs(y - t.y) > t.h / 2) ok = false; };
+    ctxStub.fillRect = ctxStub.strokeRect = (x, y, w, h) => { pt(x, y); pt(x + w, y + h); };
+    ctxStub.moveTo = ctxStub.lineTo = pt; ctxStub.ellipse = (x, y, a, b) => { pt(x - a, y - b); pt(x + a, y + b); };
+    try { for (const side of SIDES) { const p = E.placeAt(t, side, E.MEAL_BOX.hw, E.MEAL_BOX.hh); E.drawMeal(p.x, p.y); } }
+    finally { for (const o of ['fillRect', 'strokeRect', 'moveTo', 'lineTo', 'ellipse']) delete ctxStub[o]; }
+    return ok && n > 20;
+  });
+  test('kis képernyőn minden szoba kifér (fejléccel), a koppintás a látott pontra visz', () => {
+    try {
+      for (const [w, h] of [[800, 360], [667, 375], [480, 320], [1280, 720]]) {
+        window.innerWidth = w; window.innerHeight = h; E.resize();
+        for (const type of [...TYPES, 'bolt']) for (const seed of seeds.slice(0, 20)) {
+          E.enterHouse({ ...base, seed, type }); const r = P.inHouse, k = E.roomScale(r);
+          if (!(k > 0 && k <= 1 && r.rw * k <= E.W && r.rh * k <= E.H)) return false;
+          if (type !== 'lakohaz' && E.H / 2 - (r.rh / 2 + 30) * k < 0) return false;    // a szoba neve sem lóg ki
+          const w0 = watch(() => E.drawInterior()); if (w0.bad) return false;
+          const gx = r.rw * 0.3, gy = r.rh * 0.7;
+          E.handleTap(E.W / 2 + (gx - r.rw / 2) * k, E.H / 2 + (gy - r.rh / 2) * k);
+          if (Math.hypot(E.nav.goal.x - gx, E.nav.goal.y - gy) > 0.01) return false;
+        }
+      }
+      return true;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  reset(); E.showMsg('');
 })();
 
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
