@@ -141,6 +141,7 @@ követi.
   világban álló elem, a `buildDrawList`-be és a `collectObstacles`/`isBlocked`-ba is felvéve** (`collideSnowmen`
   a gyalogos ütközéshez). Helyi, nem hálózati, a szerver változatlan. Perf-őr: a smoke teszt a `drawCity` 4K
   kimenetét éjjel és mind a négy évszakban méri.
+  **Karácsonyfa + dísz-szekrény (otthon):** `homeLayout` `tree`/`treeSlots`/`cabinet`/`ornSlots`; a `holding` `'disz0'..'disz2'`, a fán lévők `xmas[houseSeed]` (`cica.xmas`, `loadEconomy`/`saveEconomy`); `takeOrnament`/`hangOrnament`; `leaveHouse` a kézben lévő díszt a szekrénybe teszi vissza (a szerver `ITEM_NAMES` nem fogadná el). Szerverváltozás nincs.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró

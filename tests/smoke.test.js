@@ -2511,7 +2511,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const E = G;
   const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
   const clear = o => { for (const k of Object.keys(o)) delete o[k]; };
-  const reset = () => { E.player.money = 500; clear(E.player.bag); clear(E.player.basket); clear(E.fridges); E.player.holding = ''; E.player.sitting = null; E.player.eating = null; E.player.inBed = false; E.player.inHouse = null; E.player.riding = null; E.player.ate = 0; E.navClear(); };
+  const reset = () => { E.player.money = 500; clear(E.player.bag); clear(E.player.basket); clear(E.fridges); clear(E.xmas); E.player.holding = ''; E.player.sitting = null; E.player.eating = null; E.player.inBed = false; E.player.inHouse = null; E.player.riding = null; E.player.ate = 0; E.navClear(); };
   // a hibát dobó ellenőrzés bukás, nem a tesztfutás vége
   const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('otthon: ' + name, ok); };
   const base = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz');
@@ -2533,7 +2533,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const sizes = [[620, 440], [720, 520], [620, 520], [720, 440]];
     for (const s of seeds) { enter(s); sizes.push([E.player.inHouse.rw, E.player.inHouse.rh]); }
     return sizes.every(([rw, rh]) => {
-      const L = E.homeLayout(rw, rh), zs = [L.bed, L.rug, L.wardrobe, L.fridge, L.kitchenTable, L.chair, L.tree, { ...L.exit, w: 52, h: 20 }];
+      const L = E.homeLayout(rw, rh), zs = [L.bed, L.rug, L.wardrobe, L.fridge, L.kitchenTable, L.chair, L.tree, L.cabinet, { ...L.exit, w: 52, h: 20 }];
       for (const z of zs) { const b = box(z); if (![b.l, b.r, b.t, b.b].every(Number.isFinite) || b.l < 0 || b.t < 0 || b.r > rw || b.b > rh) return false; }
       for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) if (ov(zs[i], zs[j])) return false;
       return L.items.length === 4 && L.items.every(it => ov({ ...it, w: 2, h: 2 }, L.wardrobe)) && L.exit.x === rw / 2 && L.exit.y === rh - 10
@@ -2543,6 +2543,38 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   test('az ágy szabványos arányú (190:90), a hossza az y-tengely mentén; a hűtő magas', () => {
     const L = E.homeLayout(660, 480);
     return Math.abs(L.bed.h / L.bed.w - 190 / 90) < 0.05 && L.bed.h >= 110 && L.bed.h <= 150 && L.fridge.h > L.fridge.w;
+  });
+  test('dísz-szekrény: 3 hely a szekrényen belül, 3 akasztóhely a fán belül, a fa mellett', () => {
+    const L = enter(), inside = (pt, z) => Math.abs(pt.x - z.x) <= z.w / 2 && Math.abs(pt.y - z.y) <= z.h / 2;
+    return L.ornSlots.length === 3 && L.ornSlots.every(o => inside(o, L.cabinet)) && L.treeSlots.length === 3 && L.treeSlots.every(o => inside(o, L.tree))
+      && Math.abs(L.cabinet.y - L.tree.y) < 30 && L.cabinet.x > L.tree.x && L.cabinet.x - L.tree.x < 120;
+  });
+  test('dísz: a szekrényből egyesével kiveszed (E), a fánál felrakod (E); 3 után a szekrény üres', () => {
+    const L = enter(), seed = E.player.inHouse.house ? E.player.inHouse.house.seed : base.seed, hung = () => (E.xmas[seed] || []).length;
+    for (let i = 0; i < 3; i++) {
+      useAt(L.cabinet); if (!/^disz[0-2]$/.test(E.player.holding)) return false;
+      useAt(L.tree); if (E.player.holding !== '' || hung() !== i + 1) return false;
+    }
+    useAt(L.cabinet); return E.player.holding === '' && new Set(E.xmas[seed]).size === 3;
+  });
+  test('dísz: kézben díszzel a szekrénynél az E visszateszi; a fánál üres kézzel nem történik semmi; más tárgy mellett nem vehető ki', () => {
+    const L = enter(); useAt(L.cabinet); const d = E.player.holding; useAt(L.cabinet);
+    if (d === '' || E.player.holding !== '') return false;
+    useAt(L.tree); if (E.player.holding !== '') return false;
+    E.player.holding = 'maci'; useAt(L.cabinet); return E.player.holding === 'maci';
+  });
+  test('dísz: házból kilépve a kézben lévő dísz visszakerül a szekrénybe (nem vész el, nem kerül ki a szerverre)', () => {
+    const L = enter(); useAt(L.cabinet); if (!E.player.holding) return false;
+    E.leaveHouse(); if (E.player.holding !== '') return false;
+    const L2 = enter(); useAt(L2.cabinet); useAt(L2.cabinet); useAt(L2.cabinet); return /^disz/.test(E.player.holding);
+  });
+  test('dísz: a felrakott dísz mentődik, betöltéskor korlátos (nincs __proto__, ismeretlen/dupla id, túl hosszú)', () => {
+    const L = enter(), seed = base.seed; useAt(L.cabinet); useAt(L.tree);
+    const mine = (E.xmas[seed] || []).slice(); if (mine.length !== 1) return false;
+    E.saveEconomy(); delete E.xmas[seed]; E.loadEconomy(); if ((E.xmas[seed] || []).join() !== mine.join()) return false;
+    global.localStorage.setItem('cica.xmas', JSON.stringify({ __proto__: [0], '5': [0, 0, 1, 7, -1, 'x', 2, 1], 'a': [0] })); E.loadEconomy();
+    const ok = Object.keys(E.xmas).every(k => /^\d+$/.test(k)) && E.xmas[5].join() === '0,1,2' && E.xmas.a === undefined;
+    global.localStorage.setItem('cica.xmas', '{rossz'); E.loadEconomy(); return ok && Object.keys(E.xmas).length === 0;
   });
   test('hűtő: E a szatyorból egyet betesz, a fajtákat sorban váltogatva; a darabszám megmarad', () => {
     const L = enter(); Object.assign(E.player.bag, { kifli: 3, tojas: 2, virsli: 1 });

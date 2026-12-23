@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.24.2 – 2026-12-23
+
+- Új: dísz-szekrény a karácsonyfa mellett, polcán 3 fadísszel (piros, kék, arany gömb). Az `E` egyesével kiveszi
+  a díszt a kézbe, a fánál az `E` felakasztja; a szekrénynél kézben díszzel az `E` visszateszi. A felakasztott
+  díszek házanként mentődnek (`cica.xmas`); házból kilépve a kézben lévő dísz visszakerül a szekrénybe.
+
 ## 0.24.1 – 2026-12-23
 
 - Új: minden lakóházban feldíszített karácsonyfa áll a bal felső sarokban, pislogó fényfüzérrel és csillaggal a csúcsán

@@ -532,6 +532,8 @@ const FOODS = {
   repa: { price: 50, label: 'répa' }, paradicsom: { price: 70, label: 'paradicsom' }, virsli: { price: 120, label: 'virsli' }, uborka: { price: 60, label: 'uborka' },
 };
 const START_MONEY = 500, BASKET_MAX = 9, FRIDGE_MAX = 24, EARN_EVERY = 5, EARN_AMOUNT = 10;
+const XMAS_KEY = 'cica.xmas', ORN_COUNT = 3;
+const xmas = {};   // házseed → a fára akasztott díszek azonosítói (0..2), helyi, mentett
 const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand';
 const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött értékek korlátai (sérült/kézzel írt mentés ellen)
 const fridges = {};                                  // houseSeed → { fajta: db }
@@ -742,6 +744,18 @@ function loadEconomy() {
     }
   } catch (e) { /* sérült: üres */ }
   try { const h = JSON.parse(get(HAND_KEY)); if (isFood(h)) player.holding = h; } catch (e) { /* sérült: üres kéz */ }
+  for (const k of Object.keys(xmas)) delete xmas[k];
+  try {
+    const o = JSON.parse(get(XMAS_KEY));
+    if (o && typeof o === 'object' && !Array.isArray(o)) {
+      let n = 0;
+      for (const id of Object.keys(o)) {
+        if (!/^\d+$/.test(id) || n >= FRIDGES_MAX || !Array.isArray(o[id])) continue;
+        const ids = [...new Set(o[id].filter(v => Number.isInteger(v) && v >= 0 && v < ORN_COUNT))].sort();
+        if (ids.length) { xmas[id] = ids; n++; }
+      }
+    }
+  } catch (e) { /* sérült: üres fa */ }
 }
 function saveEconomy() {
   try {
@@ -749,6 +763,7 @@ function saveEconomy() {
     localStorage.setItem(WALLET_KEY, JSON.stringify(player.money));
     localStorage.setItem(BAG_KEY, JSON.stringify(player.bag));
     localStorage.setItem(FRIDGE_KEY, JSON.stringify(fridges));
+    localStorage.setItem(XMAS_KEY, JSON.stringify(xmas));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
   } catch (e) { /* a mentés nem kritikus */ }
 }
@@ -1185,8 +1200,27 @@ function leaveHouse() {
   navClear();
   const b = player.inHouse.back;
   for (const k of Object.keys(player.basket)) delete player.basket[k];   // kilépéskor a kosár törlődik (nincs lopás)
+  if (isOrn(player.holding)) player.holding = '';          // a kézben lévő dísz visszakerül a szekrénybe (a szerver nem fogadná el a földön)
   player.inHouse = null; player.eating = null; standUp();
   player.x = b.x; player.y = b.y + 18;                   // az ajtó elé, kifelé
+}
+// karácsonyfa-díszek (3 db): a szekrényben van, ami nincs a fán és nem a kézben; kézben: holding = 'disz0'..'disz2'
+const isOrn = n => typeof n === 'string' && /^disz[0-2]$/.test(n);
+const ornHung = seed => xmas[seed] || [];
+function ornInCabinet(seed) { const h = ornHung(seed); return [0, 1, 2].filter(i => !h.includes(i) && player.holding !== 'disz' + i); }
+function takeOrnament(seed) {
+  if (player.holding && !isOrn(player.holding)) { showMsg('Előbb tedd le, amit a kezedben tartasz'); return; }
+  if (isOrn(player.holding)) { player.holding = ''; return; }          // a szekrénynél a kézben lévő dísz visszakerül
+  const left = ornInCabinet(seed);
+  if (!left.length) { showMsg('Minden dísz a fán van'); return; }
+  player.holding = 'disz' + left[0];
+}
+function hangOrnament(seed) {
+  if (!isOrn(player.holding)) { showMsg(ornInCabinet(seed).length ? 'Vegyél ki díszt a szekrényből' : 'Minden dísz a fán van'); return; }
+  const i = +player.holding.slice(4);
+  if (!xmas[seed]) xmas[seed] = [];
+  if (!xmas[seed].includes(i)) xmas[seed].push(i);
+  xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
   if (player.inHouse) {
@@ -1227,6 +1261,11 @@ function onUse() {
       if (edgeDist(L.kitchenTable, player.ix, player.iy) <= SIT_RANGE) {   // étellel a kézben leül (a közeli oldalra) és megeszi
         if (isFood(player.holding)) { if (trySit(r, [L.kitchenTable]) && player.sitting != null) { player.sitting = 'konyha'; player.eating = { t: 0 }; } }
         else showMsg('Hozz ennivalót a hűtőből');
+        return;
+      }
+      const dCab = edgeDist(L.cabinet, player.ix, player.iy), dTree = edgeDist(L.tree, player.ix, player.iy);
+      if (Math.min(dCab, dTree) <= 40) {                  // dísz-szekrény / karácsonyfa (a közelebbi nyer)
+        if (dCab <= dTree) takeOrnament(r.house.seed); else hangOrnament(r.house.seed);
         return;
       }
       let best = null, bd = 42;                          // a legközelebbi tárgy a szekrény körül
@@ -1396,6 +1435,9 @@ function homeLayout(rw, rh) {
     ],
     fridge: { x: rw - 44, y: 60, w: 56, h: 92 },         // magas, kétajtós
     tree: { x: 70, y: 84, w: 64, h: 76 },                 // karácsonyfa a bal felső sarokban (a talpa alul)
+    treeSlots: [{ x: 70 - 13, y: 84 + 12 }, { x: 70 + 14, y: 84 - 2 }, { x: 70 - 5, y: 84 - 20 }],   // a díszek akasztóhelyei a fán
+    cabinet: { x: 164, y: 84, w: 84, h: 66 },             // dísz-szekrény a fa mellett (három polchellyel)
+    ornSlots: [{ x: 164 - 26, y: 84 + 4 }, { x: 164, y: 84 + 4 }, { x: 164 + 26, y: 84 + 4 }],
     kitchenTable: table,
     chair: { x: table.x, y: table.y - table.h / 2 - SEAT_GAP, w: 24, h: 16 },   // az É-i szék (a többi oldalé: seatsOf)
     exit: { x: rw / 2, y: rh - 10 },
@@ -1575,7 +1617,14 @@ function drawItem(sx, sy, name) {
   else if (name === 'tojas') { ctx.fillStyle = '#f4ecd8'; ctx.beginPath(); ctx.ellipse(sx, sy, 5, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b9a98a'; ctx.lineWidth = 1; ctx.stroke(); }
   else if (name === 'croissant') { ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(sx, sy + 4, 8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.strokeStyle = '#8a5a1f'; ctx.lineWidth = 1; for (let i = 0; i < 3; i++) { const a = Math.PI * (1.3 + i * 0.2); ctx.beginPath(); ctx.moveTo(sx + Math.cos(a) * 5, sy + 4 + Math.sin(a) * 5); ctx.lineTo(sx + Math.cos(a) * 11, sy + 4 + Math.sin(a) * 11); ctx.stroke(); } ctx.lineCap = 'butt'; }
   else if (isFood(name)) drawGood(sx, sy, name);        // répa / paradicsom / virsli / uborka: a bolti ikon a kézben is
+  else if (isOrn(name)) drawOrnament(sx, sy, +name.slice(4), 7);
   else if (name === 'maci') { ctx.fillStyle = '#9a6b3f'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - 13, 7, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx - 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.arc(sx + 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.fill(); }
+}
+const ORN_COLORS = ['#e0453f', '#4a8fe0', '#f0c53a'];
+function drawOrnament(x, y, i, r) {              // fénylő gömb kis kupakkal és csillanással
+  ctx.fillStyle = ORN_COLORS[i] || '#e0453f'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d9d9d9'; ctx.fillRect(x - 2, y - r - 3, 4, 3);
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.28, 0, Math.PI * 2); ctx.fill();
 }
 // a berendezett lakószoba (felülnézet): ox/oy a szoba bal-felső sarka a képernyőn, rw/rh a mérete
 function drawBedroom(ox, oy, rw, rh) {
@@ -1605,6 +1654,13 @@ function drawBedroom(ox, oy, rw, rh) {
   drawStools(ox, oy, L.kitchenTable);
   drawKitchenTable(ox, oy, L);
   drawXmasTree(ox + L.tree.x, oy + L.tree.y, L.tree.w, L.tree.h, worldClock());
+  const seed = player.inHouse && player.inHouse.house ? player.inHouse.house.seed : 0;
+  for (const i of ornHung(seed)) { const sl = L.treeSlots[i]; if (sl) drawOrnament(ox + sl.x, oy + sl.y, i, 5); }   // a fára akasztott díszek
+  const c = L.cabinet, cx = ox + c.x - c.w / 2, cy = oy + c.y - c.h / 2;                      // szekrény: keret, belső, polc
+  ctx.fillStyle = '#5a4026'; ctx.fillRect(cx, cy, c.w, c.h);
+  ctx.fillStyle = '#8a6a47'; ctx.fillRect(cx + 4, cy + 4, c.w - 8, c.h - 8);
+  ctx.fillStyle = '#5a4026'; ctx.fillRect(cx + 4, oy + c.y + 18, c.w - 8, 4);
+  for (const i of ornInCabinet(seed)) drawOrnament(ox + L.ornSlots[i].x, oy + L.ornSlots[i].y, i, 8);
 }
 // feldíszített karácsonyfa: három lombréteg, világító girland (izzók pislognak), gömbök, csillag a tetején; cx/cy a doboz közepe
 function drawXmasTree(cx, cy, w, h, tm) {
@@ -3733,7 +3789,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
+  global.G = { xmas, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
