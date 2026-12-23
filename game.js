@@ -34,7 +34,8 @@ function setTouchMode(on) {
 setTouchMode(touchMode);
 // a vezérlés-súgó szövege: asztalon nyilak + E, telefonon koppintás + E-gomb
 function controlsHint() {
-  const act = isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy';
+  const snow = World.seasonInfo(cycleClock()).id === 3 && !player.inHouse && !player.riding && !player.holding;
+  const act = isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
 // az E-gomb (DOM) az onUse()-t hívja; az első érintésre teljes képernyő (ahol a böngésző engedi)
@@ -172,10 +173,12 @@ function snowmenLive() {                              // az elavultak (más év,
 }
 function snowmenNear(x, y, r) { return snowmenLive().filter(m => Math.abs(m.x - x) <= r && Math.abs(m.y - y) <= r); }
 function saveSnowmen() {
+  if (urlClock) return;                               // a ?ido= kipróbáló munkamenet nem írja felül a valódi mentést
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(SNOWMAN_KEY, JSON.stringify(snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year })))); } catch (e) { /* nem kritikus */ }
 }
 function loadSnowmen() {                              // hibatűrő: bármi gyanús elem kiesik; csak az érvényes (idei / tavalyi tavaszi) hóemberek maradnak
   snowmen = [];
+  if (urlClock) return;                               // ?ido=: nem olvassa a valódi mentést (mint a loadTimeFreeze)
   let list = null;
   try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SNOWMAN_KEY); if (raw) list = JSON.parse(raw); } catch (e) { return; }
   if (!Array.isArray(list)) return;
@@ -201,7 +204,9 @@ function canBuildSnowman() {
   if (onRoad(player.x, player.y) || World.inWater(player.x, player.y, 20)) return false;
   if (unfinishedSnowman()) return true;               // a félkész hóember folytatható (a szabad hely már akkor megvolt)
   const p = snowmanSpot();
-  return !onRoad(p.x, p.y) && !World.inWater(p.x, p.y, 20) && !blockedAt(p.x, p.y, SNOWMAN_GAP);   // a hóember is akadály (SNOWMAN_GAP-en belül nincs másik)
+  if (onRoad(p.x, p.y) || World.inWater(p.x, p.y, 20) || blockedAt(p.x, p.y, SNOWMAN_GAP)) return false;
+  for (const v of vehiclesIn(p.x, p.y, 200)) if (vehicleReach(v, p.x, p.y) < SNOWMAN_R + 4) return false;   // nem épül jármű testére / mellé
+  return true;   // a hóember is akadály (SNOWMAN_GAP-en belül nincs másik)
 }
 function buildSnowman() {
   if (!canBuildSnowman()) return false;
@@ -2951,7 +2956,6 @@ function treeLimbs(sx, sy, k, sway, up) {               // az ágak útvonala; a
   ctx.beginPath();
   for (const [x0, y0, x1, y1] of TREE_LIMBS) { ctx.moveTo(sx + x0 * k - sway * y0 / 40, sy + y0 * k - up); ctx.lineTo(sx + x1 * k - sway * y1 / 40, sy + y1 * k - up); }
 }
-// tint: treeTint (évszakos színek, sűrűség, virág, hó); sway: a korona kitérése px-ben (treeSway)
 // hóember: s = szintek száma (1..3), melt = olvadás 0..1 (kisebb, halványabb), grow = a legfelső szint növekedése 0..1
 function drawSnowman(sx, sy, s, melt = 0, grow = 1) {
   const k = 1 - 0.7 * (melt || 0), gr = Math.max(0, Math.min(1, grow == null ? 1 : grow));
@@ -2959,7 +2963,7 @@ function drawSnowman(sx, sy, s, melt = 0, grow = 1) {
   const lv = Math.max(1, Math.min(3, s | 0));
   ctx.save();
   ctx.globalAlpha = 1 - 0.5 * (melt || 0);
-  drawShadow(sx, sy, 15 * k);
+  drawShadow(sx, sy, 15 * k, 7 * k);
   let y = sy, top = 0;
   for (let i = 0; i < lv; i++) {
     const r = R[i] * (i === lv - 1 ? 0.35 + 0.65 * gr : 1);
@@ -2980,6 +2984,7 @@ function drawSnowman(sx, sy, s, melt = 0, grow = 1) {
   }
   ctx.restore();
 }
+// tint: treeTint (évszakos színek, sűrűség, virág, hó); sway: a korona kitérése px-ben (treeSway)
 function drawTree(sx, sy, big, tint, sway) {
   const T = tint || treeTint(0, cycleClock()), rx = big ? 26 : 20, ry = big ? 30 : 24, cx = sx + (sway || 0), cy = sy - 34, bare = T.density < 0.98;
   drawShadow(sx, sy, big ? 20 : 15, big ? 9 : 7);

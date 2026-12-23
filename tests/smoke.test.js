@@ -3325,7 +3325,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const e = G.buildDrawList().find(q => q.type === 'hoember');
     if (!e || e.s !== 2) return false;
     const bad = []; const names = ['arc', 'ellipse', 'moveTo', 'lineTo', 'fillRect', 'addColorStop', 'createRadialGradient'];
-    for (const n of names) ctxStub[n] = (...a) => { if (a.some(v => typeof v === 'number' && !isFinite(v))) bad.push(n); return { addColorStop() {} }; };
+    for (const n of names) ctxStub[n] = (...a) => { if (a.some(v => typeof v === 'number' && !isFinite(v)) || (['arc', 'ellipse'].includes(n) && a.slice(0, n === 'arc' ? 3 : 4).some(v => typeof v !== 'number' || !isFinite(v)))) bad.push(n); return { addColorStop() {} }; };
     for (const s of [1, 2, 3]) for (const melt of [0, 0.5, 0.99]) for (const grow of [0, 0.5, 1]) G.drawSnowman(300, 300, s, melt, grow);
     for (const n of names) delete ctxStub[n];
     return bad.length === 0;
@@ -3339,6 +3339,27 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const door = G.nearestDoor(G.player.x, G.player.y, 52);
     if (door) { G.onUse(); const entered = !!G.player.inHouse && G.snowmen.length === 0; G.leaveHouse(); G.player.inHouse = null; return dropped && tookBack && entered; }
     return dropped && tookBack;
+  })());
+  check('hóember: nem épül parkoló autó testére / mellé (jármű-szabad hely)', (() => {
+    reset(WINTER); const p = { x: F.x + 36, y: F.y };   // a hóember helye (a=0 → +36 px)
+    G.setVehicleMoved('snowtest', { x: p.x + 10, y: p.y, angle: 0, speed: 0, kind: 'auto' });
+    const blocked = G.canBuildSnowman() === false;
+    G.movedVehicles.delete('snowtest');
+    return blocked && G.canBuildSnowman() === true;
+  })());
+  check('hóember: E-súgó télen, gyalog, üres kézzel említi a hóembert; máskor nem', (() => {
+    G.setTouchMode(false); reset(WINTER); const a = /hóember/.test(G.controlsHint());
+    reset(SUMMER); const b = !/hóember/.test(G.controlsHint());
+    reset(WINTER); G.player.holding = 'konyv'; const c = !/hóember/.test(G.controlsHint()); G.player.holding = '';
+    return a && b && c;
+  })());
+  check('hóember: a rajz árnyéka (drawShadow) véges ellipszis-sugarakkal készül', (() => {
+    reset(WINTER); const bad = []; const old = ctxStub.ellipse;
+    ctxStub.ellipse = (...a) => { if (a.slice(0, 4).some(v => !Number.isFinite(v))) bad.push(a); };
+    const grad = ctxStub.createRadialGradient; ctxStub.createRadialGradient = () => ({ addColorStop() {} });
+    G.drawSnowman(300, 300, 2, 0, 1); ctxStub.ellipse = old; if (!old) delete ctxStub.ellipse;
+    ctxStub.createRadialGradient = grad; if (!grad) delete ctxStub.createRadialGradient;
+    return bad.length === 0;
   })());
   clock(Date.now() / 1000); G.snowmen.length = 0; G.saveSnowmen(); G.player.holding = ''; G.player.inHouse = null; G.player.x = SP.x; G.player.y = SP.y; G.showMsg('');
 })();
@@ -3455,6 +3476,16 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       eval(src); const g = global.G, c = g.cycleClock(); ok = !g.timeFrozen && c >= 1450 && c < 1452;
       g.toggleTimeFreeze(); g.setWorldClock(() => 9000); ok = ok && g.timeFrozen && g.cycleClock() < 1452 && localStorage.getItem(KEY) === raw;
     } finally { delete window.location.search; global.G = g0; rafCb = raf0; Object.assign(listeners, L0); }
+    return ok;
+  });
+  test('?ido=: a valódi hóember-mentés érintetlen marad (építés + mentés után is)', () => {
+    const g0 = global.G, raf0 = rafCb, L0 = { ...listeners }, raw = '[{"x":1,"y":2,"s":3,"year":7}]'; let ok = false;
+    localStorage.setItem('cica.snowmen', raw); window.location.search = '?ido=1450';
+    try {
+      eval(src); const g = global.G;
+      g.snowmen.push({ x: 5, y: 5, s: 1, year: 0 }); g.saveSnowmen(); g.loadSnowmen();
+      ok = localStorage.getItem('cica.snowmen') === raw && g.snowmen.length === 0;
+    } finally { delete window.location.search; global.G = g0; rafCb = raf0; Object.assign(listeners, L0); localStorage.removeItem('cica.snowmen'); }
     return ok;
   });
   test('betöltéskor a mentett megállítás a hóemberek előtt áll helyre (nem vesznek el)', () => {

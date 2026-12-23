@@ -39,7 +39,10 @@ mentett adatok kompatibilisek, a smoke perf-határok érvényesek. Terv:
   `worldClock() + cycleOffset` – feloldáskor ugrás nélkül folytatódik. Csak a napszak/évszak fogyasztói
   használják (sötétítés, ablakfény, HUD, hótakaró, lombszín, részecskék évszaka, ringás évszaka, hóember); a
   `worldClock()`-on maradnak a lámpák, átkelő állatok, forgalom és a szél. A HUD szünet-jelet mutat. A `?ido=`
-  munkamenet nem olvassa/írja a mentést.
+  munkamenet nem olvassa/írja a mentést (a hóember-mentést sem).
+  **Ismert korlát:** az első megállítás+feloldás után a `cycleOffset` tartósan tárolódik, így az adott játékos
+  napszaka/évszaka eltolva marad a többiekétől, amíg a localStorage-t nem törlik (egy későbbi „újraszinkron”
+  művelet visszaállíthatja).
 - **Perf-őr:** a smoke teszt a `drawCity` 4K kimenetét éjjel és mind a négy évszakban méri (kamu ctx),
   a nappal a réteg kimarad (nulla költség); az éjszakai fények számát `NIGHT_MAX` korlátozza.
 - **Hálózat – nincs változás:** nincs szerver-kiadás, nincs új hálózati mező.

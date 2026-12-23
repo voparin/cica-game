@@ -22,6 +22,8 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   (eső, köd); a házak belseje nem változik; megállított időben a szél tovább fúj; a fények nem vetnek
   árnyékot; a játékos névfelirata havas talajon nappal nehezen olvasható; az érintős megállító gomb házban
   nincs (ott a `T`); valódi telefonon a teljesítmény nincs kimérve. Szerver-, hálózati és világváltozás nincs.
+- Ismert korlát: az első megállítás+feloldás után a napszak/évszak eltolása (`cycleOffset`) tartósan mentődik, így az adott játékos ideje eltolva marad a többiekétől, amíg a localStorage-t nem törlik (később jöhet „újraszinkron”).
+- Javítás: a hóember árnyéka (hiányzó sugár), a `?ido=` munkamenet nem írja felül a hóember-mentést, nem épül hóember járműre, a súgó említi a hóembert télen.
 
 ## 0.23.0 – 2026-12-23
 
