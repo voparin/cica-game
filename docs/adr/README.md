@@ -28,3 +28,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0021](0021-kerekynom.md) | Keréknyom a mezőn: a játékos autójának letért szakaszai (kliens-oldali, nem mentett) | Elfogadva | 2026-12-22 |
 | [0022](0022-csonak.md) | Csónak a tóban: a víz a tó-körök uniója, a csónak a vízben marad (nincs szerverváltozás) | Elfogadva | 2026-12-22 |
 | [0023](0023-bolt-es-konyha.md) | Bolt kosárral és pénztárral, pénztárca, nagyobb otthon konyhával (kliens-oldali gazdaság, localStorage, nincs szerverváltozás) | Elfogadva | 2026-12-23 |
+| [0024](0024-ules-menu-szoves-npc.md) | Oldal-helyes ülés, étterem-menü, szövés a gyárban, NPC-k a szobákban (kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-23 |

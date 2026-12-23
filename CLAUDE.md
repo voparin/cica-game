@@ -40,7 +40,9 @@ követi.
   közelében be-/felszállás (autó / ló), járműből kiszállás. **Csónak (ADR-0022):** a partról
   (≤ 120 px) felszállás; a csónakból a víz széléhez közel (≈ 100–125 px-en belül) a part legközelebbi szabad
   pontjára kiszállás – csak olyanra, ahonnan újra beszállhatsz (`BOAT_LAND` = `BOAT_ENTER − 10`, `vehicleReach`) –, különben „Menj a partra a kiszálláshoz” üzenet. Ha kézben tárgy van, az `E` előbb
-  azt teszi le (ismert szabály).
+  azt teszi le (ismert szabály). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
+  erősíti meg (rendel / szövést indít / „Felállok” = áll fel), a fel/le nyíl a menüben lép (ülve nem mozgat);
+  az iskolában, irodában és otthon az `E` feláll. Koppintás: a menüsorra = kijelöl + megerősít.
 - **Telefon (ADR-0016):** fekvő tájolás, csak érintéssel. Koppintás = cél (`handleTap`,
   `nav`): a játékos/jármű az útkereső (`findPath`) útpontjain odamegy; az `E`-gomb
   (jobb alul, DOM) az `onUse()`-t hívja. A nyíl mindig felülírja a célt; az egér
@@ -90,10 +92,25 @@ követi.
   az `onUse` a szobában: ágy (E → alvás, `inBed`), szekrény (E → `holding`, egy
   tárgy a kézben), kijárat (E). A `hold`/`bed` a hálózaton is megy (a szerver
   `cleanState`-je átengedi), így a többiek is látják.
-- Gazdaság és szobák (ADR-0023): a `game.js` kliens-oldali gazdasági egysége: `FOODS` (ár/címke), `player.money`
+- Ülés, menü, szövés, NPC-k (ADR-0024): oldal-helyes ülés – `seatsOf(t)` (É/D/Ny/K, az asztal szélétől `SEAT_GAP` = 20 px),
+  `pickSeat(tables, rw, rh, px, py, occupied)` (a legközelebbi **szabad** hely, az asztal SZÉLÉTŐL ≤ `SIT_RANGE` = 44 px; nincs → „Foglalt”),
+  `placeAt(t, side, hw, hh)` (a tétel helye az asztalon, a játékos oldalán), `occupiedSeats(r)` (az NPC-k helyei; a `r.occupied`
+  felülírja, tesztre); leüléskor a játékos az ülőhelyre kerül (`player.seat`), felálláskor onnan indul. A nem-lakóházi szobák
+  nagyobbak (520–640 × 380–480), az asztalok is (pad 76×40, étterem 112×64, iroda 104×56, szövőszék 110×70, konyhaasztal 130×73);
+  a `roomScale(r)` minden szobát kicsinyít, ha nem fér (a koppintás is ezzel számol). Étterem: `MENU` (6 tétel), `player.meal`
+  (`sel`, `dishes`, `eating`), `orderDish` (levonja az árat, `ORDER_TIME` 2,5 mp múlva kész, ≤ `MENU_MAX` = 4 tétel), `eatDish`,
+  `drawDish`/`drawDishes`; a `drawMeal` megszűnt. Gyár: `WEAVE` (zokni 12 s +30, pulóver 24 s +70, szvetter 30 s +90 Ft),
+  `player.weave`, `startWeave`/`weaveTick`, `drawLoom(cx, cy, w, h, kind, p, tm)`; `earnTick` csak az irodában fizet. A menü
+  vezérlése közös (`menuKind`/`menuActive`/`menuNav`/`menuConfirm`/`menuLayout`/`menuTap`), a billentyű, az `onUse` és a koppintás
+  ugyanazt hívja. A `standUp()` törli az étel-/szövésállapotot (a félkész darab elvész). NPC-k: `roomNpcs(r, t)` tiszta függvény
+  (ház seed + idő, nincs `Math.random`; iskola 3–5 diák + tanár, étterem 2–4 vendég + pincér, bolt 2–3 vásárló + eladó
+  (`shopLayout.cashier`), iroda/gyár 2–3 dolgozó; lakóházban nincs); kliens-oldali, nem szilárdak, a hálózaton nem mennek.
+  **Egy elrendezés-forrás:** a rajz, az `onUse`, a koppintás, az NPC-k és az ülés is ugyanabból a `*Layout`/`roomTables` függvényből
+  olvas – új bútor/asztal oda kerüljön. **Perf-őr:** a `drawInterior` NPC-kkel egy teljes szobára ≤ 4 ms a smoke tesztben (kamu ctx).
+- Gazdaság és szobák (ADR-0023, bővítve: ADR-0024): a `game.js` kliens-oldali gazdasági egysége: `FOODS` (ár/címke), `player.money`
   (induló 500 Ft), `player.basket` (kosár) / `player.bag` (szatyor), `fridges[houseSeed]` (hűtő, ≤ 24 db);
-  `checkout`, `fridgeStash`/`fridgeTake`/`useFridge`, `eatHeld`, `earnTick` (iroda/gyár asztalánál ülve 5 mp-enként
-  +10 Ft). Mentés localStorage-ban: `cica.wallet`, `cica.bag`, `cica.fridge`, `cica.hand` (a kézben tartott étel; `loadEconomy`/`saveEconomy`);
+  `checkout`, `fridgeStash`/`fridgeTake`/`useFridge`, `eatHeld`, `earnTick` (az iroda asztalánál ülve 5 mp-enként
+  +10 Ft; a gyárban a szövés fizet, ADR-0024). Mentés localStorage-ban: `cica.wallet`, `cica.bag`, `cica.fridge`, `cica.hand` (a kézben tartott étel; `loadEconomy`/`saveEconomy`);
   a betöltés korlátos (`Number.isSafeInteger`, pénz ≤ 1e9, szatyor ≤ 99/fajta, hűtő ≤ 24, hűtőkulcs csak számjegy); két lapon az
   utolsó mentés nyer. **Étellel a kézben kint az `E` a szatyorba teszi vissza (`foodToBag`), nem a földre** – a szerver
   `ITEM_NAMES` nem fogadná el (szerverváltozás nincs). Nincs hálózat/szerver: a pénz, szatyor, hűtő, evés helyi. A HUD-ot a
@@ -104,8 +121,8 @@ követi.
     belépéskor/kilépéskor törlődik.
   - `homeLayout(rw, rh)` (a `bedroomLayout` ide delegál): ágy, szőnyeg, szekrény + `items`, `fridge`,
     `kitchenTable` + `chair`, `exit`. A lakóház szobája 620–720 × 440–520 px (`enterHouse`), kis képernyőn
-    `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (≤ 52: étellel a
-    kézben leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
+    `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (széltől ≤ 44, `SIT_RANGE`: étellel a
+    kézben a közeli oldalra leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró

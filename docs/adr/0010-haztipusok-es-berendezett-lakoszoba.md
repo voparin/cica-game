@@ -29,7 +29,7 @@ mintájára).
   `BOOK_LETTERS = A O I M E`).
 - **Étterem (0.9.0):** `roomFor` `dining: true`; `restaurantLayout` 3-4 asztallal;
   `drawRestaurant` rajzolja. Az asztalnál E-vel leülés (`player.sitting` újrahasznosítva),
-  ekkor a terítés jelenik meg (`drawMeal`: hús a tányéron, répa, pohár víz).
+  ekkor a terítés jelenik meg (eredetileg `drawMeal`: hús a tányéron, répa, pohár víz; ezt az ADR-0024 leváltotta: a menüről rendelt ételek, `drawDish`/`drawDishes`).
 - **Bolt / iroda / gyár (0.10.0):** a bolt (`shop: true`) polcokon mutatja az árut
   (`shopLayout`/`drawShop`: répa, 3 paradicsom, 3 virsli, 2 uborka) – mindig látszik,
   nincs leülés. Az iroda és a gyár (`work: 'iroda'` / `'gyar'`) asztalokat kap

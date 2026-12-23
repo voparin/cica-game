@@ -2,6 +2,25 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.23.0 – 2026-12-23
+
+- Javítás: leülés. Az asztal mellett állva arra az oldalra ülsz, amelyikhez a legközelebb vagy (É/D/Ny/K),
+  nem az asztal túloldalára; elég az asztal széléhez ≤ 44 px-re állni. A játékos az ülőhelyre kerül, a
+  könyv/étel/szövés az asztalnak az ő oldalán jelenik meg. Foglalt helyre nem ülhetsz („Foglalt”).
+- Új: nagyobb asztalok és szobák mindenütt (iskolapad 76×40, étterem 112×64, iroda 104×56, szövőszék
+  110×70, konyhaasztal 130×73; a nem-lakóházi szobák 520–640 × 380–480 px). Kis képernyőn a szoba kicsinyítve fér ki.
+- Új: étterem-menü. Leülve a menüből (Limonádé 80, Palacsinta 120, Saláta 110, Fagyi 90, Húsleves 150,
+  Rántott hús 260 Ft) rendelhetsz a pénztárcából; ~2,5 mp múlva az étel megjelenik az asztalon (legfeljebb 4
+  tétel). „Eszem”: a legrégebbi étel megevése; „Felállok”: felállás. Fel/le nyíl vagy koppintás választ, `E` megerősít.
+- Új: szövés a gyárban. A szövőszéknél leülve zoknit (12 s, +30 Ft), pulóvert (24 s, +70 Ft) vagy szvettert
+  (30 s, +90 Ft) szőhetsz; a szövőszéken nő a szövet. A gyárban nincs órabér, az iroda fizet 5 mp-enként +10 Ft.
+- Új: népesebb helyek. Az iskolában diákok és tanár, az étteremben vendégek és pincér, a boltban vásárlók és
+  eladó, az irodában és a gyárban dolgozók vannak, és csinálják a dolgukat; az általuk foglalt helyre nem ülhetsz.
+- Ismert: az NPC-k, a rendelések és a szövés csak helyiek (a többiek az ajtónál látnak); a félkész szövés
+  felálláskor elvész; az NPC-k nem szilárdak (képileg átfedhetik a játékost); a szövőszéket ketten is
+  használhatjátok (két fél gép); ~480 px-es képernyőn a menüpanel kitakarhatja a szoba bal szélét.
+  Szerver-, hálózati és világváltozás nincs.
+
 ## 0.22.0 – 2026-12-23
 
 - Új: bolt kosárral és pénztárral. A pékpolcon új áru (kifli, tojás, croissant) a répa, paradicsom,
