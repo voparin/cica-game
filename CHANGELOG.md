@@ -13,6 +13,11 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Új: eladás a boltban. Az „💰 ELAD” zónánál az `E` eladja a szatyor egy fajtáját (répa 25, paradicsom 35, uborka 30,
   tojás 30, tej 40 Ft); a kártyákon nagy kép, nagybetűs szó és `n × ár`.
 - Új: a tanya mentődik (`cica.farm`) és a fiókkal szinkronizálódik (legfeljebb 150 tanya, tömör alakban); kijelentkezéskor törlődik.
+- Javítás: a boltban a pult körül mindig a fizetés nyer; az „ELAD” tábla a pulttól külön, lejjebb áll, és nem takarja a „PÉNZTÁR” feliratot.
+- Javítás: házban a pénz és a szatyor rövid sorban, bal alul látszik, így telefonon sem takarja a szobát.
+- Javítás: ha az óra vissza van állítva (vagy másik eszközön más az idő), a betöltött termés és etetés nem vész el.
+- Javítás: a tanyán az etető teli kézzel is ad takarmányt (az étel a szatyorba, más tárgy a polcára kerül vissza).
+- Javítás: a fiók mentése nagy játékállásnál sem lépi túl a szerver határát; a hűtő-panel sorai telefonon is ujjnyiak.
 - Javítás: a „👤 Belépés” gomb már nem takarja a pénz-HUD-ot (a pénz a gomb alatt, nagy számmal).
 - Megjegyzés: a térkép megváltozott (falvak); a ház-seedhez kötött régi mentések (hűtő, dísz) a megváltozott házaknál árván maradhatnak (ADR-0027).
 

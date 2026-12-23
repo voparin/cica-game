@@ -118,7 +118,8 @@ követi.
   a betöltés korlátos (`Number.isSafeInteger`, pénz ≤ 1e9, szatyor ≤ 99/fajta, hűtő ≤ 24, hűtőkulcs csak számjegy); két lapon az
   utolsó mentés nyer. **Étellel a kézben kint az `E` a szatyorba teszi vissza (`foodToBag`), nem a földre** – a szerver
   `ITEM_NAMES` nem fogadná el (szerverváltozás nincs). Nincs hálózat/szerver: a pénz, szatyor, hűtő, evés helyi. A HUD-ot a
-  `drawEconomyHud` rajzolja (pénz, szatyor, kosár, üzenet), minden szobában. A zónák **egy elrendezés-függvényből**
+  `drawEconomyHud` rajzolja (pénz, szatyor, kosár, üzenet): kint jobb felül, házban egy rövid sorban bal alul, a szoba alatti sávban
+  (`drawIndoorEconomy`), hogy ne takarja a szobát. A zónák **egy elrendezés-függvényből**
   jönnek, amit a rajz és az `onUse` is használ – **új zónát oda vegyél fel**:
   - `shopLayout(rw, rh)` (+ `drawShop`): `shelves`, `goods`, `counter`, `basketSpot`, `exit`. `E`: kijárat (≤ 40) →
     áru (≤ 40, egy darab a kosárba) → pult (≤ 56, `checkout`) → kosárzóna (≤ 40, utolsó tétel vissza). A kosár
@@ -137,10 +138,10 @@ követi.
   minden idő `worldClock`-időbélyeg (a növény kint is nő; nincs büntetés), a `farmNow()` a visszaugró órához igazítja. `PLANT` (répa 40 /
   paradicsom 60 / uborka 80 mp), `sow`/`waterPlot`/`harvestPlot`/`plotPhase`; `ANIMALS` (2 tyúk 45 mp → tojás, tehén 90 mp → tej),
   `feedAnimal` (takarmány a ládából, a kézben)/`collectAnimal`/`animalState`; vetőmag-menü `menuKind() === 'mag'`. **Eladás:** a
-  `shopLayout().sell` zóna, `SELL_PRICE` (a bolti ár fele, 5-re kerekítve), `sellable`/`sellKind` (a fajta teljes készlete). **Mentés:**
+  `shopLayout().sell` zóna (`shopSpot`: a pult 56 px-es körében a fizetés nyer), `SELL_PRICE` (a bolti ár fele, 5-re kerekítve), `sellable`/`sellKind` (a fajta teljes készlete). **Mentés:**
   `cica.farm` – tömör alak (`packFarm`/`unpackFarm`: `farm[id] = [[ágyás ×6: null | [növény-index, t0, öntözve 0/1]], [[fed, ready] ×3]]`),
-  a betöltés korlátos és tisztított (`/^\d+$/` kulcs, ≤ `FRIDGES_MAX`, ismert növény, véges időbélyeg ≤ most + 1 nap, 6 ágyás, 3 állat).
-  **Fiók:** a `buildProgress().farm` ≤ `ACCT_SYNC_MAX` tanyát visz (~170 karakter/tanya, a `progress` 50 000-es határa alatt), az
+  a betöltés korlátos és tisztított (`/^\d+$/` kulcs, ≤ `FRIDGES_MAX`, ismert növény, véges időbélyeg, a jövőbeli a mostanira vágva, 6 ágyás, 3 állat).
+  **Fiók:** a `buildProgress().farm` ≤ `ACCT_SYNC_MAX` tanyát visz (~170 karakter/tanya, a `fitProgress` 45 000 karakter fölött a tanyák → fák → hűtők végét elhagyja; a szerver határa 50 000), az
   `applyProgress` ugyanazon a tisztítón megy át, kijelentkezéskor a tanya törlődik. **Új, ház-seedhez kötött mentést korlátosan és
   tisztítva vegyél fel** (a térkép változásakor az ilyen mentések elárvulhatnak).
 - Napszak, évszak, hóember (ADR-0025): a `world.js` tiszta `World.dayInfo(t)` (`{hour, daylight}`) és

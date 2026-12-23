@@ -2622,6 +2622,20 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     if (!E.menuTap(q.x + 5, q.y + 3) || E.player.holding !== 'tojas') return false;
     return E.menuTap(E.W - 3, E.H - 3) === false;
   });
+  test('hűtő-panel fekvő telefonon: tele hűtő + szatyor sorai is koppinthatók (≥ 24 px), nem fedik egymást, a képen belül', () => {
+    const old = [window.innerWidth, window.innerHeight];
+    try {
+      return [[568, 320], [667, 375], [844, 390], [740, 447]].every(([w, h]) => {
+        window.innerWidth = w; window.innerHeight = h; E.resize();
+        const L = enter(), ks = Object.keys(E.FOODS); E.fridges[base.seed] = Object.fromEntries(ks.map(k => [k, 3])); for (const k of ks) E.player.bag[k] = 2;
+        E.player.holding = 'kifli'; useAt(L.fridge); const M = E.menuLayout(E.W, E.H), R = M.rows, V = E.roomView(E.player.inHouse);
+        if (R.length !== 18 || !R.every(q => q.h >= 24 && q.w >= 100 && q.x >= 0 && q.y >= 0 && q.x + q.w <= M.x + M.w + 0.01 && q.y + q.h <= E.H)) return false;
+        if (R.some((a, i) => R.some((b, j) => j > i && a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01))) return false;
+        if (!(V.k > 0.2)) return false;
+        const q = R[17]; E.menuTap(q.x + q.w / 2, q.y + q.h / 2); return !E.player.fridgeOpen;   // az utolsó sor: bezár
+      });
+    } finally { window.innerWidth = old[0]; window.innerHeight = old[1]; E.resize(); }
+  });
   test('hűtő-panel: kirajzolja a fejlécet, a fajtákat darabszámmal; kamu ctx-szel hibátlan, a hűtőajtó nyitva', () => {
     const L = enter(), txt = []; E.fridges[base.seed] = { kifli: 2, uborka: 1 }; E.player.bag.tojas = 3; useAt(L.fridge);
     ctxStub.fillText = t => txt.push(String(t));
@@ -3778,10 +3792,16 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     at(T0 - 5000 + 34.9); if (E.animalState(a, T0 - 5000 + 34.9) !== 'termel') return false;
     at(T0 - 5000 + 35); return E.animalState(a, T0 - 5000 + 35) === 'kesz' && E.farm[S].animals[1].fed === 0 && E.farm[S].animals[1].ready === 0;
   });
-  test('E a ládánál: üres kézzel takarmányt vesz, megint E leteszi; más tárgy a kézben marad', () => {
+  test('E a ládánál: üres kézzel takarmányt vesz, megint E leteszi', () => {
     const { L } = enter(); stand(L.feed); E.onUse(); if (P.holding !== 'takarmany') return false;
-    E.onUse(); if (P.holding !== '') return false;
-    P.holding = 'repa'; E.onUse(); return P.holding === 'repa' && !!P.inHouse;
+    E.onUse(); return P.holding === '' && !!P.inHouse;
+  });
+  test('E a ládánál teli kézzel nem zsákutca: a polc-tárgy visszakerül, az étel a szatyorba, a takarmány a kézben; rövid NAGYBETŰS üzenet', () => {
+    const { L } = enter(); stand(L.feed);
+    P.holding = 'maci'; E.onUse(); if (P.holding !== 'takarmany' || E.hudMsg.text !== 'TAKARMÁNY') return false;
+    P.holding = 'repa'; E.onUse(); if (P.holding !== 'takarmany' || P.bag.repa !== 1 || E.hudMsg.text !== 'TAKARMÁNY') return false;
+    P.holding = 'repa'; P.bag.repa = 99; E.onUse();         // tele szatyor: az étel nem vész el
+    return P.holding === 'repa' && P.bag.repa === 99 && E.hudMsg.text === 'TELE A SZATYOR';
   });
   test('E az állatnál: takarmány nélkül üzenet, takarmánnyal etet, kész állatnál gyűjt (takarmány a kézben marad)', () => {
     const { L } = enter(); stand(animalZone(L, 0)); E.onUse(); if (E.farm[S] && E.farm[S].animals[0].fed || !/TAKARMÁNY/.test(E.hudMsg.text)) return false;
@@ -3844,9 +3864,29 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     E.loadEconomy();
     const f = E.farm[5];
     return ok(Object.keys(E.farm).sort().join(), '5,7') && f.plots.length === 6 && f.animals.length === 3 && ({}).plots === undefined
-      && f.plots.slice(0, 5).every(p => p === null) && f.plots[5].crop === 'uborka' && f.plots[5].watered === true && Number.isFinite(f.plots[5].t0)
-      && f.animals[0].fed === 0 && f.animals[1].fed === 0 && f.animals[1].ready === 0 && f.animals[2].fed === now - 5 && f.animals[2].ready === now + 30
+      && [0, 1, 4].every(i => f.plots[i] === null) && f.plots[2].t0 === now && f.plots[3].t0 === now && f.plots[5].crop === 'uborka' && f.plots[5].watered === true && Number.isFinite(f.plots[5].t0)
+      && f.animals[0].fed === 0 && f.animals[1].fed === now - 5 && f.animals[1].ready === now + 40 && f.animals[2].fed === now - 5 && f.animals[2].ready === now + 30
       && E.farm[7].plots.every(p => p === null);
+  });
+  // jövőbeli időbélyeg (visszaállított óra / másik eszköz órája): vágás, nem eldobás – helyi mentésből és a fiókból is
+  const viaStorage = o => { localStorage.setItem('cica.farm', JSON.stringify(o)); E.loadEconomy(); }, viaAcct = o => E.applyProgress({ farm: o });
+  for (const [how, load] of [['helyi mentés', viaStorage], ['fiók', viaAcct]]) for (const jump of [600, 90000, 1e7])
+    test(`betöltés (${how}): ${jump} mp-cel jövőbeli t0/fed a mostanira vágva, a termés és az etetés nem vész el`, () => {
+      const f = T0 + jump;
+      load({ [S]: [[[0, f, 0], [1, T0 - 20, 0], null, null, null, [2, f, 1]], [[f, f + 45], [T0 - 10, T0 + 35], [f, f + 90]]] });
+      E.waterPlot(S, 2);                                    // a farmNow() sem tolhatja el a vágott időbélyegeket
+      const q = E.farm[S]; if (!q || !q.plots[0] || !q.plots[5]) return false;
+      return q.plots[0].t0 === T0 && q.plots[5].t0 === T0 && q.plots[5].watered && q.plots[1].t0 === T0 - 20
+        && q.animals[0].fed === T0 && q.animals[0].ready === T0 + 45 && q.animals[1].fed === T0 - 10 && q.animals[1].ready === T0 + 35 && q.animals[2].ready === T0 + 90;
+    });
+  test('betöltés visszaállított óra után: a farmNow() nem tolja el még egyszer a már vágott időbélyeget', () => {
+    fill(); const packed = JSON.parse(localStorage.getItem('cica.farm'));   // az óra itt T0 + 30
+    at(T0 - 5000); viaAcct(packed); E.waterPlot(S, 2);
+    const q = E.farm[S]; return q.plots[0].t0 === T0 - 5000 && q.plots[3].t0 === T0 - 5000 && q.animals[1].fed === T0 - 5000 && q.animals[1].ready === T0 - 4955;
+  });
+  test('betöltés: a „ready” legfeljebb fed + every', () => {
+    viaStorage({ [S]: [[null, null, null, null, null, null], [[T0 - 5, T0 + 5000], [0, 0], [T0 - 5, T0 + 5000]]] });
+    const a = E.farm[S].animals; return a[0].ready === T0 + 40 && a[2].ready === T0 + 85;
   });
   test('betöltés: sérült JSON / nem objektum nem dob hibát, üres tanya lesz', () => {
     fill(); for (const v of ['{rossz', '[]', '5', '"x"', 'null']) { global.localStorage.setItem('cica.farm', v); E.loadEconomy(); if (Object.keys(E.farm).length) return false; }
@@ -3872,6 +3912,26 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('fiók-szinkron: a tanya-változás (vetés) a mentést is jelzi (acct dirty), a szerver alapállása törli a tanyát', () => {
     fill(); E.applyProgress({}); return Object.keys(E.farm).length === 0 && localStorage.getItem('cica.farm') === '{}';
+  });
+  test('fiók-szinkron: méret-őr – a valódi legrosszabb eset is ≤ 45 000, és a sorrend farm → fák → hűtők', () => {
+    const FK = Object.keys(E.FOODS), size = p => JSON.stringify({ t: 'save', progress: { rev: 999999, ...p } }).length, ID = 4294000000;   // 10 jegyű házkulcsok
+    const worst = nf => {
+      P.money = 1e9; for (const k of FK) P.bag[k] = 99;
+      for (let i = 0; i < 150; i++) {
+        E.fridges[ID + i] = Object.fromEntries(FK.map(k => [k, 3])); E.xmas[ID + i] = [0, 1, 2];   // 24 db, mind a 8 fajta
+        if (i < nf) E.farm[ID + i] = { plots: Array.from({ length: 6 }, () => ({ crop: 'uborka', t0: 1.8e9, watered: true })), animals: [0, 1, 2].map(() => ({ fed: 1.8e9, ready: 1.8e9 + 90 })) };
+      }
+      E.snowmen.length = 0; for (let i = 0; i < 40; i++) E.snowmen.push({ x: -1234567, y: -1234567, s: 3, year: 926000 });
+    };
+    try {
+      if (FK.length !== 8) return false;
+      worst(150); const a = E.buildProgress(), nA = Object.keys(a.farm).length;
+      if (size(a) > 45100 || nA >= 150 || nA < 60 || Object.keys(a.xmas).length !== 150 || Object.keys(a.fridges).length !== 150 || a.snowmen.length !== 40) return false;
+      if (Object.keys(a.farm).join() !== Object.keys(E.farm).slice(0, nA).join() || JSON.stringify(E.buildProgress()) !== JSON.stringify(a)) return false;   // az eleje marad, determinisztikus
+      if (Object.keys(E.farm).length !== 150 || Object.keys(E.fridges).length !== 150) return false;   // a helyi állás érintetlen
+      for (const k of Object.keys(E.fridges)) E.fridges[k] = Object.fromEntries(FK.map(f => [f, 'x'.repeat(50)]));   // mesterségesen óriás hűtők
+      const b = E.buildProgress(); return size(b) <= 45100 && Object.keys(b.farm).length === 0 && Object.keys(b.xmas).length === 0 && Object.keys(b.fridges).length > 0 && Object.keys(b.fridges).length < 150;
+    } finally { clr(E.fridges); clr(E.xmas); E.snowmen.length = 0; }
   });
   test('kijelentkezés: a tanya a memóriából és a mentésből is törlődik', () => {
     fill(); E.acctLogout(); const ok = Object.keys(E.farm).length === 0 && localStorage.getItem('cica.farm') === '{}'; E.acctClear(); return ok;
@@ -4067,6 +4127,54 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const r = enter(), L = E.shopLayout(r.rw, r.rh); E.player.bag.repa = 3; E.player.bag.tej = 2; goTo(L.sell);
     E.drawShop(100, 100, r.rw, r.rh); E.drawInterior(); E.drawWordCard(50, 50, 'repa', 'RÉPA'); return typeof E.drawWordCard === 'function';
   });
+  const below = (S, d) => goTo({ x: S.counter.x, y: S.counter.y + d });
+  test('a pult előtt (23–56 px) teli kosárral mindig a FIZETÉS nyer, és a második E sem adja el a most vett árut', () => {
+    for (let d = 23; d <= 56; d += 3) {
+      reset(); const r = enter(), S = E.shopLayout(r.rw, r.rh); E.basketAdd('paradicsom'); E.player.bag.tej = 1; below(S, d);
+      const m = E.player.money; E.onUse(); if (E.player.money !== m - E.FOODS.paradicsom.price || E.player.bag.paradicsom !== 1 || E.player.bag.tej !== 1) return false;
+      E.onUse(); if (E.player.bag.paradicsom !== 1 || E.player.bag.tej !== 1) return false;
+    }
+    return true;
+  });
+  test('az eladó-zóna a valódi szobákban külön áll: a közepe a pult 56 px-es körén kívül', () => {
+    for (let rw = 520; rw <= 640; rw += 20) for (let rh = 380; rh <= 480; rh += 10) { const S = E.shopLayout(rw, rh); if (Math.hypot(S.sell.x - S.counter.x, S.sell.y - S.counter.y) <= 60) return false; }
+    return true;
+  });
+  test('kis szobában (340×260) is: a táblán állva elad, a pultnál fizet', () => {
+    const r = enter(); r.rw = 340; r.rh = 260; const S = E.shopLayout(340, 260); E.player.bag.repa = 1; goTo(S.sell); E.onUse(); if (E.player.money !== 525) return false;
+    E.basketAdd('kifli'); goTo(S.sell); E.onUse(); return E.player.money === 485;   // teli kosár + pult közel: fizet
+  });
+  test('rajz: a PÉNZTÁR felirat a pulton van, sem az ELAD tábla, sem a kártyák nem takarják', () => {
+    const r = enter(), S = E.shopLayout(r.rw, r.rh), c = S.counter; Object.assign(E.player.bag, { repa: 3, tej: 2, tojas: 1, uborka: 4, paradicsom: 5 }); goTo(S.sell);
+    const rects = []; let lab = null;
+    ctxStub.fillRect = (x, y, w, h) => rects.push([x, y, w, h]); ctxStub.fillText = (t, x, y) => { if (/PÉNZTÁR/.test(t)) { lab = { x, y }; rects.length = 0; } };
+    try { E.drawShop(0, 0, r.rw, r.rh); } finally { delete ctxStub.fillRect; delete ctxStub.fillText; }
+    if (!lab || Math.abs(lab.x - c.x) > 1 || lab.y > c.y + c.h / 2 || lab.y - 10 < c.y - c.h / 2) return false;
+    return rects.length > 5 && rects.every(([x, y, w, h]) => x >= lab.x + 40 || x + w <= lab.x - 40 || y >= lab.y + 2 || y + h <= lab.y - 9);
+  });
+  // betűméret-érzékeny szélességmérés: a félkövér 20 px szélesebb, mint a 14 px-es
+  const fontW = t => { const f = String(ctxStub.font), px = +(/(\d+)px/.exec(f) || [0, 14])[1]; return { width: String(t).length * px * (/bold/.test(f) ? 0.62 : 0.5) }; };
+  const PHONES = [[568, 320], [667, 375], [844, 390], [740, 447]];
+  const onScreen = (w, h, f) => { const old = [window.innerWidth, window.innerHeight]; window.innerWidth = w; window.innerHeight = h; ctxStub.measureText = fontW; E.resize(); try { return f(); } finally { delete ctxStub.measureText; window.innerWidth = old[0]; window.innerHeight = old[1]; E.resize(); } };
+  const fullBag = () => { for (const k of Object.keys(E.FOODS)) E.player.bag[k] = 99; };
+  test('HUD házban, fekvő telefonon: nem takarja a tanya és a bolt zónáit, a menüsorokat sem; a képen belül marad', () => PHONES.every(([w, h]) => onScreen(w, h, () => {
+    for (const type of ['tanya', 'bolt']) for (const money of [500, 1e9]) for (const [rw, rh] of [[520, 380], [640, 380], [520, 480], [640, 480], [580, 430]]) for (const menu of [false, true]) {
+      reset(); E.enterHouse({ ...shopHouse(), type }); const r = E.player.inHouse; r.rw = rw; r.rh = rh; E.player.money = money; fullBag();
+      if (menu) { if (type !== 'tanya') continue; E.player.seedPlot = 0; }
+      E.drawInterior(); const b = E.ecoHudBox(), V = E.roomView(r), F = type === 'tanya' ? E.farmLayout(rw, rh) : E.shopLayout(rw, rh);
+      const Z = type === 'tanya' ? [...F.plots, ...F.coop, F.stall, F.feed] : [...F.shelves, F.counter, F.sell, F.basketSpot];
+      const R = [...Z, { ...F.exit, w: 52, h: 20 }].map(z => ({ x: V.cx + (z.x - z.w / 2 - rw / 2) * V.k, y: V.cy + (z.y - z.h / 2 - rh / 2) * V.k, w: z.w * V.k, h: z.h * V.k })).concat(menu ? E.menuLayout(E.W, E.H).rows : []);
+      E.player.seedPlot = null;
+      if (b.x < 0 || b.y < 0 || b.x + b.w > E.W || b.y + b.h > E.H || R.some(z => z.x < b.x + b.w && b.x < z.x + z.w && z.y < b.y + b.h && b.y < z.y + z.h)) return false;
+    }
+    return true;
+  })));
+  test('HUD: a doboz a valóban rajzolt betűvel mér – minden felirat belefér (kint és házban)', () => [[1280, 720], [568, 320]].every(([w, h]) => onScreen(w, h, () => [500, 123456, 1e9].every(money => [false, true].every(inside => {
+    reset(); if (inside) enter(); E.player.money = money; E.player.bag.repa = 1; E.showMsg(''); const T = [];
+    ctxStub.fillText = (t, x, y) => { const tw = fontW(t).width; T.push({ l: ctxStub.textAlign === 'right' ? x - tw : x, r: ctxStub.textAlign === 'right' ? x : x + tw, y, t }); };
+    try { E.drawEconomyHud(); } finally { delete ctxStub.fillText; }
+    const b = E.ecoHudBox(); return T.some(q => q.t.includes(String(money))) && T.every(q => q.l >= b.x && q.r <= b.x + b.w && q.y > b.y && q.y <= b.y + b.h);
+  })))));
   test('a pénz-HUD nem fedi a fiók-gombot (jobb felül), fekvő telefonon sem', () => {
     const old = [window.innerWidth, window.innerHeight];
     try {

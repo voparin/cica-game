@@ -21,15 +21,17 @@ meglévő `progress` blobon megy (ADR-0026, ≤ 50 000 karakter).
   tehén → tej 90 s), `feedAnimal` (takarmány a ládából), `collectAnimal`. Minden idő `worldClock`-időbélyeg, ezért
   a termés kint is nő; **nincs büntetés** (az érett termés / kész termék korlátlan ideig vár). `farmNow()` igazítja
   az időbélyegeket, ha a világóra visszaugrik. Vetőmag-menü közös menü-vezérléssel (`'mag'`).
-- **Eladás:** a boltban az eladó-zóna („💰 ELAD”), `SELL_PRICE` = a bolti ár fele 5-re kerekítve (répa 25, paradicsom
+- **Eladás:** a boltban az eladó-zóna („💰 ELAD”; a pult 56 px-es körében mindig a fizetés nyer, `shopSpot`), `SELL_PRICE` = a bolti ár fele 5-re kerekítve (répa 25, paradicsom
   35, uborka 30, tojás 30, tej 40 Ft); `sellKind` az egész készletet adja el egy fajtából, kártyákkal (kép + szó + `n × ár`).
 - **Mentés:** `cica.farm` (`FARM_KEY`), tömör alak (`packFarm`): `farm[id] = [[ágyás ×6], [[fed, ready] ×3]]`, ágyás =
   `null | [növény-index, t0, öntözve 0/1]`, időbélyeg egész mp-re kerekítve; csak a játszott tanya kerül bele.
   Betöltés (`unpackFarm`, a `applyEconomy`-ból): `/^\d+$/` kulcs (nincs `__proto__`), ≤ `FRIDGES_MAX` tanya, pontosan 6
-  ágyás és 3 állat, a növény csak a `PLANT_KEYS` közül, az időbélyeg véges, ≥ 0 és ≤ most + 1 nap, a hibás elem üres.
+  ágyás és 3 állat, a növény csak a `PLANT_KEYS` közül, az időbélyeg véges és ≥ 0, a hibás elem üres. A jövőbeli
+  `t0`/`fed` (visszaállított óra, másik eszköz órája) a mostanira vágódik, a `ready` legfeljebb `fed + every`: semmi nem vész el.
   A `feedAnimal` is ment (korábban nem), a `sow`/`waterPlot`/`harvestPlot`/`collectAnimal` már mentett.
 - **Fiók-szinkron:** a `buildProgress` `farm` mezője legfeljebb `ACCT_SYNC_MAX` = 150 tanyát visz (~170 karakter/tanya,
-  ~25 000 összesen; a legrosszabb eset hűtővel és díszekkel együtt is < 50 000, a smoke teszt méri). Az `applyProgress`
+  ~25 000 összesen; a `fitProgress` méret-őr `ACCT_SYNC_CHARS` = 45 000 karakter fölött sorban a
+  tanyák, a fák, majd a hűtők listájának végét hagyja el, hogy a szerver ne utasítsa el a mentést; a helyi mentés teljes marad). Az `applyProgress`
   ugyanazon a tisztítón megy át. Kijelentkezéskor a tanya a memóriából és a mentésből is törlődik (alapállapot).
 - A Belépés-gomb és a pénz-HUD ütközésének javítása (`ACCT_BTN_BOTTOM`) ugyanennek a kiadásnak a része.
 
