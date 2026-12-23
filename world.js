@@ -367,7 +367,7 @@
       feat({ kind: 'terasz', fx: 0, fy: -0.4, top: 22, r: 24, up: 6, rw: 24 }),
       feat({ kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6, up: 22, rw: 12 }),   // 2 füstpöff: 7 + 9 + 5,6 = 21,6 px
     ]),
-    tanya: Object.freeze([]),                             // egyszerű lapos tető, felépítmény nélkül
+    tanya: Object.freeze([feat({ kind: 'silo', fx: 0.5, fy: -0.5, top: 34, r: 11, up: 0, rw: 11 })]),   // gabonasiló; a kupola teteje = top
   });
   const NO_FEATURES = Object.freeze([]);
   const houseFeatures = (type) => HOUSE_FEATURES[type] || NO_FEATURES;

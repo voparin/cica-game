@@ -134,7 +134,7 @@ check('coversDoor: oldalt (az ajtó oszlopán kívül) álló ház nem takar', (
 // --- felépítmények (houseFeatures) és a takarási sziluett ---
 check('minden speciális háztípusnak van felépítménye, a lakóháznak nincs', (() => {
   if (typeof World.houseFeatures !== 'function') return false;
-  return ['gyar', 'iskola', 'iroda', 'bolt', 'etterem'].every((t) => World.houseFeatures(t).length > 0)
+  return ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'].every((t) => World.houseFeatures(t).length > 0)
     && World.houseFeatures('lakohaz').length === 0;
 })());
 check('a felépítmények az alapterületen belül vannak, hátul', (() => {

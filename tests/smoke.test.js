@@ -266,16 +266,16 @@ check('houseSign a típushoz címkét és színt ad', (() => {
   return s && typeof s.label === 'string' && s.label.length >= 1 && typeof s.color === 'string';
 })());
 check('minden speciális típushoz van jel, a lakóházhoz nincs', (() => {
-  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
+  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'];
   return special.every(t => { const s = G.houseSign(t); return s && s.label && s.color; }) && G.houseSign('lakohaz') === null;
 })());
 check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad', (() => {
-  const want = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem' };
+  const want = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'TANYA' };
   return Object.keys(want).every(t => { const s = G.houseSign(t); return s.label === want[t] && typeof s.icon === 'string' && s.icon.length > 0; });
 })());
 check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   if (typeof G.drawHouseIcon !== 'function') return false;
-  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
+  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
 // --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
@@ -294,7 +294,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   }
   const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
     wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
-  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'];
   check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
   check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
     if (typeof G.drawRoofFeatures !== 'function') return false;
@@ -405,13 +405,17 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
     return rows(isk) === 2 && rows(iro) >= 4 && G.windowSlots(iro, 'px').length >= 3 * G.windowSlots(lak, 'px').length
       && sl.length >= 2 && sl.every(s => (s.z1 - s.z0) >= 2.5 * (s.u1 - s.u0));
   })());
+  check('windowSlots: a tanyának a legkeskenyebb falusi telken (80 px) is van ablaka az ajtó két oldalán és a px falon', typeof G.windowSlots === 'function' && (() => {
+    const h = mkW('tanya', 80, 80, 70), py = G.windowSlots(h, 'py');
+    return py.some(s => s.u1 <= h.x - DOORHALF) && py.some(s => s.u0 >= h.x + DOORHALF) && G.windowSlots(h, 'px').length >= 1;
+  })());
   check('windowSlots: a bolt kirakata az ajtó két oldalán, nagy üveg', typeof G.windowSlots === 'function' && (() => {
     const h = mkW('bolt', 140, 120, 86), py = G.windowSlots(h, 'py');
     const L = py.filter(s => s.u1 <= h.x - DOORHALF), R = py.filter(s => s.u0 >= h.x + DOORHALF);
     return L.length === 1 && R.length === 1 && L[0].u1 - L[0].u0 >= 25 && R[0].u1 - R[0].u0 >= 25 && (L[0].z1 - L[0].z0) >= 20;
   })());
   check('gateSlot: csak a gyárnak van kapuja; az ajtót és az ablakokat nem fedi, a falon belül van', typeof G.gateSlot === 'function' && (() => {
-    if (['lakohaz', 'iskola', 'iroda', 'bolt', 'etterem'].some(t => G.gateSlot(mkW(t, 140, 120, 86)) !== null)) return false;
+    if (['lakohaz', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'].some(t => G.gateSlot(mkW(t, 140, 120, 86)) !== null)) return false;
     return [120, 145, 170].every(w => [70, 86, 102].every(H => {
       const h = mkW('gyar', w, 130, H), g = G.gateSlot(h);
       return !!g && !overlap(g, doorRect(h)) && g.u0 >= h.x - w / 2 && g.u1 <= h.x + w / 2 && g.z0 >= 0 && g.z1 <= H && g.u1 - g.u0 >= 20
@@ -432,7 +436,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
     const a = rec(() => G.drawWallDetails(mkW(t, 140, 100, 86, 31337))), b = rec(() => G.drawWallDetails(mkW(t, 140, 100, 86, 31337)));
     return a.draws === b.draws && [...a.fills].join() === [...b.fills].join();
   }));
-  check('drawHouse: a falrészletek többletet adnak mind a hat háztípuson (az ismeretlen típushoz képest)', typeof G.drawWallDetails === 'function' && (() => {
+  check('drawHouse: a falrészletek többletet adnak mind a hét háztípuson (az ismeretlen típushoz képest)', typeof G.drawWallDetails === 'function' && (() => {
     try {
       return ALL.every(t => {
         const full = rec(() => G.drawHouse(mkW(t, t === 'lakohaz' ? 100 : 140, 100, t === 'lakohaz' ? 46 : 86, 777)));
@@ -882,9 +886,9 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
     return drewSpecial && lak === false;
   } catch (e) { return false; }
 })());
-check('a speciális típusok belseje sem dob hibát (mind az 5)', (() => {
+check('a speciális típusok belseje sem dob hibát (mind a 6)', (() => {
   let ok = true;
-  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem']) {
+  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya']) {
     const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
@@ -3579,6 +3583,157 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   G.resetNight(); G.setWorldClock(() => Date.now() / 1000);
 })();
 
+
+// --- Tanya: szoba, ágyások, vetés–öntözés–aratás (falu, 2. feladat) ---
+(() => {
+  const E = G, P = E.player, clr = o => { for (const k of Object.keys(o)) delete o[k]; };
+  let T0 = 1e6;
+  const at = t => E.setWorldClock(() => t);
+  const reset = () => {
+    T0 += 1e6; at(T0);                                     // tesztenként későbbi idő (az óra nem ugrik vissza)
+    P.holding = ''; P.sitting = null; P.seat = null; P.eating = null; P.inBed = false; P.inHouse = null; P.riding = null; P.money = 500; P.seedPlot = null; P.seedSel = 0;
+    clr(P.bag); if (E.farm) clr(E.farm); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false;
+  };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('tanya: ' + name, ok); };
+  const base = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz'), S = base.seed;
+  const enter = (seed = S) => { E.enterHouse({ ...base, seed, type: 'tanya' }); const r = P.inHouse; return { r, L: E.farmLayout(r.rw, r.rh) }; };
+  const stand = (z, dx = 0, dy = 0) => { P.ix = z.x + dx; P.iy = z.y + dy; };
+  const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32(i, 91) >>> 0);
+  const sizes = () => [[520, 380], [640, 380], [520, 480], [640, 480]].concat(seeds.map(s => { const { r } = enter(s); return [r.rw, r.rh]; }));
+  const zones = L => [...L.plots, ...L.coop, L.stall, L.feed];
+  const ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  const key = k => { listeners.keydown({ key: k, preventDefault() {} }); listeners.keyup({ key: k }); };
+  const run = secs => { for (let i = 0; i < Math.round(secs / 0.05); i++) E.updateInterior(0.05); };
+  const watch = f => {                                     // rajz-figyelő: NaN, feliratok, rajzműveletek
+    const o = { bad: 0, n: 0, texts: [] }, ops = ['fillRect', 'arc', 'ellipse', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText', 'strokeRect', 'quadraticCurveTo'];
+    for (const m of ops) ctxStub[m] = (...a) => { o.n++; if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); };
+    try { f(); } finally { for (const m of ops) delete ctxStub[m]; }
+    return o;
+  };
+  const screen = (w, h, f) => { try { window.innerWidth = w; window.innerHeight = h; E.resize(); return f(); } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); } };
+
+  test('roomFor: nem lakóház, a felirat „Tanya”, farm-szoba; TYPE_LABEL és a tábla („TANYA”)', () => {
+    const q = E.roomFor('tanya'), s = E.houseSign('tanya');
+    return q.furnished === false && q.label === 'Tanya' && q.farm === true && q.type === 'tanya' && E.TYPE_LABEL.tanya === 'Tanya' && s.label === 'TANYA'
+      && World.houseFeatures('tanya').length > 0;
+  });
+  test('FOODS.tej: 80 Ft, „tej”; a PLANT növekedési idői', () => E.FOODS.tej.price === 80 && E.FOODS.tej.label === 'tej'
+    && Object.keys(E.PLANT).join() === 'repa,paradicsom,uborka' && E.PLANT.repa.grow === 40 && E.PLANT.paradicsom.grow === 60 && E.PLANT.uborka.grow === 80);
+  test('farmLayout: 6 ágyás, 2 ól, istálló, láda; falakon belül, átfedés nélkül, a kijárat szabad (300 seed + szélső méretek)', () => sizes().every(([rw, rh]) => {
+    const L = E.farmLayout(rw, rh), Z = zones(L), all = Z.concat([{ ...L.exit, w: 52, h: 20 }]);
+    if (L.plots.length !== 6 || L.coop.length !== 2 || L.exit.x !== rw / 2 || L.exit.y !== rh - 10) return false;
+    if (!Z.every(z => z.x - z.w / 2 >= 8 && z.y - z.h / 2 >= 8 && z.x + z.w / 2 <= rw - 8 && z.y + z.h / 2 <= rh - 8 && Math.hypot(z.x - L.exit.x, z.y - L.exit.y) > 60)) return false;
+    return all.every((a, i) => all.every((b, j) => j <= i || !ov(a, b)));
+  }));
+  test('telefonon (568×320) minden elem és minden vetőmag-sor legalább ujjnyi (≥ 40 px)', () => screen(568, 320, () => seeds.slice(0, 40).every(s => {
+    const { r, L } = enter(s), k = E.roomScale(r);
+    if (!zones(L).every(z => z.w * k >= 40 && z.h * k >= 28) || !L.plots.every(z => z.h * k >= 40)) return false;
+    stand(L.plots[0]); E.onUse(); const M = E.menuLayout(E.W, E.H);
+    return E.menuKind() === 'mag' && M.rows.length === 4 && M.rows.every(q => q.h >= 40 && q.y >= 0 && q.y + q.h <= E.H && q.x + q.w <= E.W);
+  })));
+  test('plotPhase: ures / mag / hajtas / erett a határokon', () => Object.keys(E.PLANT).every(crop => {
+    const g = E.PLANT[crop].grow, p = { crop, t0: 1000, watered: false }, f = d => E.plotPhase(p, 1000 + d);
+    return E.plotPhase(null, 1000) === 'ures' && f(0) === 'mag' && f(g / 2 - 0.01) === 'mag' && f(g / 2) === 'hajtas' && f(g - 0.001) === 'hajtas' && f(g) === 'erett' && f(1e9) === 'erett';
+  }));
+  test('plotPhase: az óra visszaugrásánál (now < t0) és NaN-nál „mag”; ismeretlen növény nem dob hibát', () => {
+    const p = { crop: 'repa', t0: 1000, watered: false };
+    return E.plotPhase(p, 10) === 'mag' && E.plotPhase(p, NaN) === 'mag' && E.plotPhase({ crop: '__proto__', t0: 0 }, 5) === 'ures';
+  });
+  test('sow: csak üres ágyásba, csak ismert növényt, csak létező helyre; tanyánként külön', () => {
+    if (E.sow(S, 0, 'kavics') || E.sow(S, 0, 'constructor') || E.sow(S, 0, 'virsli') || E.sow(S, 6, 'repa') || E.sow(S, -1, 'repa') || E.sow(S, 0.5, 'repa')) return false;
+    if (E.sow(S, 0, 'repa') !== true || E.sow(S, 0, 'uborka') !== false) return false;
+    const f = E.farm[S];
+    return f.plots.length === 6 && f.plots[0].crop === 'repa' && f.plots[0].t0 === T0 && f.plots[0].watered === false && f.plots.slice(1).every(p => p === null)
+      && f.animals.length === 3 && f.animals.every(a => a.fed === 0 && a.ready === 0) && f.animals[0] !== f.animals[1] && !E.farm[S + 1];
+  });
+  test('waterPlot: csak hajtásnál, egyszer, a hátralévő idő a felére csökken', () => {
+    if (E.waterPlot(S, 0)) return false;
+    E.sow(S, 0, 'repa'); if (E.waterPlot(S, 0)) return false;                        // mag
+    at(T0 + 24); if (E.waterPlot(S, 0) !== true || E.waterPlot(S, 0) !== false) return false;   // maradt 16 mp → 8
+    const p = E.farm[S].plots[0];
+    if (E.plotPhase(p, T0 + 24) !== 'hajtas' || E.plotPhase(p, T0 + 31.9) !== 'hajtas' || E.plotPhase(p, T0 + 32.001) !== 'erett') return false;
+    at(T0 + 33); return E.waterPlot(S, 0) === false;                                  // érett
+  });
+  test('harvestPlot: csak érettnél, +1 a szatyorba (mentve), az ágyás üres; kétszer nem ad', () => {
+    if (E.harvestPlot(S, 2)) return false;
+    E.sow(S, 2, 'paradicsom'); if (E.harvestPlot(S, 2)) return false;
+    at(T0 + 40); if (E.harvestPlot(S, 2)) return false;
+    at(T0 + 60); if (E.harvestPlot(S, 2) !== true || P.bag.paradicsom !== 1 || E.farm[S].plots[2] !== null) return false;
+    return E.harvestPlot(S, 2) === false && P.bag.paradicsom === 1 && JSON.parse(localStorage.getItem('cica.bag')).paradicsom === 1;
+  });
+  test('harvestPlot: tele szatyornál (99) nem vész el a termés, az ágyáson marad', () => {
+    E.sow(S, 0, 'repa'); at(T0 + 41); P.bag.repa = 99;
+    if (E.harvestPlot(S, 0) || P.bag.repa !== 99 || !E.farm[S].plots[0]) return false;
+    P.bag.repa = 98; return E.harvestPlot(S, 0) === true && P.bag.repa === 99;
+  });
+  test('óraugrás visszafelé: a növény nem „visszanő”, onnan folytatja', () => {
+    E.sow(S, 0, 'repa'); at(T0 + 25); if (!E.waterPlot(S, 0)) return false;           // hátra 7,5 mp
+    at(T0 - 5000); enter(); E.drawInterior();
+    const p = E.farm[S].plots[0]; if (E.plotPhase(p, T0 - 5000) !== 'hajtas') return false;
+    at(T0 - 5000 + 7.6); return E.harvestPlot(S, 0) === true;
+  });
+  test('E az ágyásnál: üres → menü, E vet; mag → „MÉG NŐ”; hajtás → öntöz; érett → arat', () => {
+    const { L } = enter(); stand(L.plots[4], 0, L.plots[4].h / 2 + 10); E.onUse();
+    if (E.menuKind() !== 'mag' || !E.menuActive() || P.seedPlot !== 4) return false;
+    key('ArrowDown'); E.onUse(); const p = E.farm[S].plots[4];
+    if (!p || p.crop !== 'paradicsom' || E.menuActive()) return false;
+    E.onUse(); if (E.menuActive() || p.watered || !/MÉG NŐ/.test(E.hudMsg.text)) return false;
+    at(T0 + 31); E.onUse(); if (!p.watered) return false;
+    at(T0 + 60); E.onUse(); return P.bag.paradicsom === 1 && E.farm[S].plots[4] === null && /PARADICSOM/.test(E.hudMsg.text);
+  });
+  test('minden ágyás elérhető: a közepén és a szélén állva is a saját menüje nyílik', () => seeds.slice(0, 30).every(s => {
+    const { L } = enter(s);
+    return L.plots.every((z, i) => [[0, 0], [z.w / 2 - 3, 0], [3 - z.w / 2, 0], [0, 12 - z.h / 2], [0, z.h / 2 - 3]].every(([dx, dy]) => { P.seedPlot = null; stand(z, dx, dy); E.onUse(); return P.seedPlot === i; }));
+  }));
+  test('vetőmag-menü: a nyíl körbelép, a BEZÁR sor nem vet, oldalra lépés / kilépés / üres helyre koppintás bezárja', () => {
+    const { L } = enter(), open = () => { P.seedPlot = null; stand(L.plots[0]); E.onUse(); return E.menuKind() === 'mag'; };
+    if (!open() || P.seedSel !== 0) return false;
+    key('ArrowUp'); if (P.seedSel !== 3) return false; E.onUse(); if (E.menuActive() || E.farm[S] && E.farm[S].plots[0]) return false;
+    if (!open()) return false; const y = P.iy; E.keys.ArrowDown = true; run(0.2); E.keys.ArrowDown = false; if (!E.menuActive() || P.iy !== y) return false;
+    E.keys.ArrowRight = true; run(0.1); E.keys.ArrowRight = false; if (E.menuActive()) return false;
+    if (!open()) return false; E.handleTap(E.W - 60, E.H - 60); run(0.1); if (E.menuActive()) return false;
+    if (!open()) return false; E.leaveHouse(); if (P.seedPlot !== null || E.menuActive()) return false;
+    enter(); return !E.menuActive();
+  });
+  test('vetőmag-menü koppintással: a sor kiválaszt és vet; a szoba nem csúszik a panel alá', () => screen(667, 375, () => {
+    const { r, L } = enter(); stand(L.plots[0]); E.onUse();
+    const M = E.menuLayout(E.W, E.H), V = E.roomView(r), q = M.rows[2];
+    if (V.cx - r.rw / 2 * V.k < M.x + M.w) return false;
+    E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return E.farm[S].plots[0].crop === 'uborka' && !E.menuActive() && !E.nav.goal;
+  }));
+  test('koppintás az ágyásra: odamegy (roomScale mellett is), és az E ott a menüt nyitja', () => screen(568, 320, () => {
+    const { r, L } = enter(), V = E.roomView(r), z = L.plots[1];
+    E.handleTap(V.cx + (z.x - r.rw / 2) * V.k, V.cy + (z.y - r.rh / 2) * V.k); run(6); E.onUse(); return P.seedPlot === 1;
+  }));
+  test('kijárat: belépés után az E kivisz; az ágyások a kinti idő alatt is nőnek', () => {
+    enter(); E.sow(S, 0, 'repa'); E.onUse(); if (P.inHouse) return false;
+    at(T0 + 41); const { L } = enter(); stand(L.plots[0]); E.onUse(); return P.bag.repa === 1;
+  });
+  test('rajz: minden fázis hiba és NaN nélkül, NAGYBETŰS szavakkal; a hátralévő mp csak hajtásnál (felfelé kerekítve)', () => {
+    enter(); E.sow(S, 0, 'repa');
+    let w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('VET') || !w.texts.includes('MAG') || !w.texts.includes('Tanya') || w.texts.some(t => /^\d+$/.test(t))) return false;
+    at(T0 + 25.5); w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('ÖNTÖZ') || !w.texts.includes('15')) return false;
+    E.waterPlot(S, 0); w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('NŐ') || !w.texts.includes('8')) return false;
+    at(T0 + 40); w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('ARAT') || w.texts.some(t => /^\d+$/.test(t))) return false;
+    E.harvestPlot(S, 0); w = watch(() => E.drawInterior()); return !w.bad && !w.texts.includes('ARAT');
+  });
+  test('öntözéskor vízcseppek látszanak, majd eltűnnek', () => {
+    enter(); E.sow(S, 0, 'repa'); at(T0 + 25); const n0 = watch(() => E.drawInterior()).n;
+    E.waterPlot(S, 0); const n1 = watch(() => E.drawInterior()).n; if (!(n1 > n0)) return false;
+    for (let i = 0; i < 60; i++) rafCb(now += 50);          // ~3 mp játékidő
+    return watch(() => E.drawInterior()).n < n1;
+  });
+  test('vetőmag-panel: kép + RÉPA / PARADICSOM / UBORKA / BEZÁR, hiba nélkül minden képernyőn', () => [[1280, 720], [568, 320], [360, 640]].every(([a, b]) => screen(a, b, () => {
+    const { L } = enter(); stand(L.plots[0]); E.onUse(); const w = watch(() => E.drawInterior()); P.seedPlot = null;
+    return !w.bad && ['RÉPA', 'PARADICSOM', 'UBORKA', 'BEZÁR'].every(t => w.texts.includes(t));
+  })));
+  test('teljesítmény: drawInterior a teli tanyára átlag ≤ 4 ms', () => {
+    enter(); for (let i = 0; i < 6; i++) E.sow(S, i, 'uborka'); at(T0 + 45); E.drawInterior();
+    const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) E.drawInterior();
+    return Number(process.hrtime.bigint() - t0) / 1e6 / 50 <= 4;
+  });
+  reset(); E.saveEconomy(); E.setWorldClock(() => Date.now() / 1000);
+})();
 
 // --- Fiók: belépés / regisztráció, a játékállás (pénz, szatyor, hűtő, díszek, hóemberek) szinkronja a szerverrel (ADR-0026) ---
 (() => {
