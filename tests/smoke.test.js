@@ -3732,6 +3732,96 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) E.drawInterior();
     return Number(process.hrtime.bigint() - t0) / 1e6 / 50 <= 4;
   });
+  // --- 3. feladat: állatok és takarmány ---
+  const animalZone = (L, i) => i < 2 ? L.coop[i] : L.stall;
+  test('ANIMALS: 2 tyúk (tojás, 45 mp) + 1 tehén (tej, 90 mp)', () => {
+    const A = E.ANIMALS; return A.length === 3 && A[0].kind === 'tyuk' && A[1].kind === 'tyuk' && A[2].kind === 'tehen'
+      && A[0].makes === 'tojas' && A[0].every === 45 && A[1].every === 45 && A[2].makes === 'tej' && A[2].every === 90;
+  });
+  test('animalState: ehes → termel → kesz a határon; óraugrásnál / NaN-nál nem dob hibát', () => {
+    if (E.animalState({ fed: 0, ready: 0 }, T0) !== 'ehes' || E.animalState(null, T0) !== 'ehes') return false;
+    const b = { fed: 1000, ready: 1045 };
+    return E.animalState(b, 1000) === 'termel' && E.animalState(b, 1044.9) === 'termel' && E.animalState(b, 1045) === 'kesz' && E.animalState(b, 1e9) === 'kesz'
+      && E.animalState(b, 5) === 'termel' && E.animalState(b, NaN) === 'termel';
+  });
+  test('feedAnimal: takarmány nélkül nem indít; takarmánnyal igen (a takarmány elfogy), kétszer nem', () => {
+    if (E.feedAnimal(S, 0) !== false || E.farm[S] && E.farm[S].animals[0].fed) return false;
+    P.holding = 'takarmany'; if (E.feedAnimal(S, 0) !== true || P.holding !== '') return false;
+    const a = E.farm[S].animals[0]; if (a.fed !== T0 || a.ready !== T0 + 45) return false;
+    P.holding = 'takarmany'; return E.feedAnimal(S, 0) === false && P.holding === 'takarmany' && a.ready === T0 + 45;
+  });
+  test('feedAnimal: rossz index / más kéz-tárgy nem etet', () => {
+    P.holding = 'takarmany'; if (E.feedAnimal(S, 3) || E.feedAnimal(S, -1) || E.feedAnimal(S, 0.5) || E.feedAnimal(S, '0')) return false;
+    P.holding = 'repa'; return E.feedAnimal(S, 0) === false && P.holding === 'repa';
+  });
+  test('collectAnimal: kész nélkül nem ad; tyúk tojást (45 mp), tehén tejet (90 mp); utána újra éhes, nincs duplán', () => {
+    if (E.collectAnimal(S, 0)) return false;
+    P.holding = 'takarmany'; E.feedAnimal(S, 0); P.holding = 'takarmany'; E.feedAnimal(S, 2);
+    at(T0 + 44); if (E.collectAnimal(S, 0)) return false;
+    at(T0 + 45); if (E.collectAnimal(S, 0) !== true || P.bag.tojas !== 1 || E.collectAnimal(S, 0) !== false || P.bag.tojas !== 1) return false;
+    if (E.animalState(E.farm[S].animals[0], T0 + 45) !== 'ehes' || E.collectAnimal(S, 2)) return false;
+    at(T0 + 90); return E.collectAnimal(S, 2) === true && P.bag.tej === 1 && E.animalState(E.farm[S].animals[2], T0 + 90) === 'ehes' && JSON.parse(localStorage.getItem('cica.bag')).tej === 1;
+  });
+  test('tele szatyor (99): a termék nem vész el, az állat „kész” marad', () => {
+    P.holding = 'takarmany'; E.feedAnimal(S, 1); at(T0 + 50); P.bag.tojas = 99;
+    if (E.collectAnimal(S, 1) || E.animalState(E.farm[S].animals[1], T0 + 50) !== 'kesz') return false;
+    P.bag.tojas = 98; return E.collectAnimal(S, 1) === true && P.bag.tojas === 99;
+  });
+  test('nincs büntetés: hosszú várakozás után is megetethető és gyűjthető', () => {
+    at(T0 + 1e6); P.holding = 'takarmany'; if (!E.feedAnimal(S, 2)) return false;
+    at(T0 + 1e7); return E.collectAnimal(S, 2) === true && P.bag.tej === 1 && E.farm[S].animals.length === 3;
+  });
+  test('óraugrás visszafelé: az állat időbélyegei vele tolódnak (nem termel előre, nem negatív)', () => {
+    P.holding = 'takarmany'; E.feedAnimal(S, 0); at(T0 + 10); E.drawInterior ? enter() : 0; E.drawInterior();
+    at(T0 - 5000); E.drawInterior(); const a = E.farm[S].animals[0];
+    if (!(a.fed > 0) || !Number.isFinite(a.ready) || E.animalState(a, T0 - 5000) !== 'termel' || E.collectAnimal(S, 0)) return false;
+    at(T0 - 5000 + 34.9); if (E.animalState(a, T0 - 5000 + 34.9) !== 'termel') return false;
+    at(T0 - 5000 + 35); return E.animalState(a, T0 - 5000 + 35) === 'kesz' && E.farm[S].animals[1].fed === 0 && E.farm[S].animals[1].ready === 0;
+  });
+  test('E a ládánál: üres kézzel takarmányt vesz, megint E leteszi; más tárgy a kézben marad', () => {
+    const { L } = enter(); stand(L.feed); E.onUse(); if (P.holding !== 'takarmany') return false;
+    E.onUse(); if (P.holding !== '') return false;
+    P.holding = 'repa'; E.onUse(); return P.holding === 'repa' && !!P.inHouse;
+  });
+  test('E az állatnál: takarmány nélkül üzenet, takarmánnyal etet, kész állatnál gyűjt (takarmány a kézben marad)', () => {
+    const { L } = enter(); stand(animalZone(L, 0)); E.onUse(); if (E.farm[S] && E.farm[S].animals[0].fed || !/TAKARMÁNY/.test(E.hudMsg.text)) return false;
+    P.holding = 'takarmany'; E.onUse(); if (P.holding !== '' || E.farm[S].animals[0].ready !== T0 + 45) return false;
+    E.onUse(); if (!/TERMEL/.test(E.hudMsg.text)) return false;
+    at(T0 + 46); P.holding = 'takarmany'; E.onUse(); return P.bag.tojas === 1 && P.holding === 'takarmany' && /TOJÁS/.test(E.hudMsg.text);
+  });
+  test('minden állat és a láda elérhető: közepén és szélén állva is a saját zónája működik', () => seeds.slice(0, 30).every(s => {
+    const { L } = enter(s);
+    return [0, 1, 2].every(i => { const z = animalZone(L, i); return [[0, 0], [z.w / 2 - 3, 0], [3 - z.w / 2, 0], [0, z.h / 2 - 3]].every(([dx, dy]) => {
+      if (E.farm[s]) E.farm[s].animals[i] = { fed: 0, ready: 0 }; P.holding = 'takarmany'; stand(z, dx, dy); E.onUse(); return E.farm[s].animals[i].fed > 0;
+    }); }) && (() => { P.holding = ''; stand(L.feed, 3, 3); E.onUse(); const ok = P.holding === 'takarmany'; P.holding = ''; return ok; })();
+  }));
+  test('kilépéskor a takarmány eltűnik a kézből (mint a dísz), az étel marad', () => {
+    enter(); P.holding = 'takarmany'; E.leaveHouse(); if (P.holding !== '') return false;
+    enter(); P.holding = 'kifli'; E.leaveHouse(); return P.holding === 'kifli';
+  });
+  test('hálózat: a hold átmegy a szerver cleanState-jén (≤ 12 karakter); a drawItem ismeretlen nevet sem dob hibával', () => {
+    P.holding = 'takarmany'; const s = E.netState(); P.holding = '';
+    try { E.drawItem(0, 0, 'ismeretlen'); E.drawItem(0, 0, 'takarmany'); } catch (e) { return false; }
+    return s.hold === 'takarmany' && s.hold.length <= 12;
+  });
+  test('rajz: ÉHES / TERMEL / KÉSZ nagybetűs szavak, takarmány a kézben, hiba és NaN nélkül minden képernyőn', () => [[1280, 720], [568, 320], [360, 640]].every(([a, b]) => screen(a, b, () => {
+    at(T0); enter(); E.farm[S] && (E.farm[S].animals = [0, 1, 2].map(() => ({ fed: 0, ready: 0 })));
+    let w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('ÉHES') || w.texts.includes('KÉSZ') || w.texts.includes('TERMEL')) return false;
+    P.holding = 'takarmany'; E.feedAnimal(S, 0); P.holding = 'takarmany'; E.feedAnimal(S, 2); P.holding = 'takarmany';
+    w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('TERMEL') || !w.texts.includes('ÉHES')) return false;
+    at(T0 + 46); w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('KÉSZ') || !w.texts.includes('TERMEL')) return false;
+    E.collectAnimal(S, 0); P.holding = ''; w = watch(() => E.drawInterior()); return !w.bad && !w.texts.includes('KÉSZ');
+  })));
+  test('koppintás az állatra / a ládára: odamegy (roomScale mellett is), és az E ott működik', () => screen(568, 320, () => {
+    const { r, L } = enter(), V = E.roomView(r), px = z => [V.cx + (z.x - r.rw / 2) * V.k, V.cy + (z.y - r.rh / 2) * V.k];
+    E.handleTap(...px(L.feed)); run(8); E.onUse(); if (P.holding !== 'takarmany') return false;
+    E.handleTap(...px(L.stall)); run(8); E.onUse(); return E.farm[S].animals[2].fed > 0 && P.holding === '';
+  }));
+  test('teljesítmény: drawInterior kész állatokkal is átlag ≤ 4 ms', () => {
+    enter(); for (let i = 0; i < 3; i++) { P.holding = 'takarmany'; E.feedAnimal(S, i); } at(T0 + 100); E.drawInterior();
+    const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) E.drawInterior();
+    return Number(process.hrtime.bigint() - t0) / 1e6 / 50 <= 4;
+  });
   reset(); E.saveEconomy(); E.setWorldClock(() => Date.now() / 1000);
 })();
 
