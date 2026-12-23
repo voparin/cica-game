@@ -912,11 +912,13 @@ function enterHouse(h) {
   player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz'), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
   player.ix = rw / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
   player.sitting = null; player.inBed = false;           // belépéskor állva kezdünk
+  for (const k of Object.keys(player.basket)) delete player.basket[k];   // a bolti kosár nem él át belépést
   if (player.inHouse.room.school) { player.schoolMath = makeMathProblems(); player.schoolWord = randomWord(); }   // iskola: belépéskor új matek + szó
 }
 function leaveHouse() {
   navClear();
   const b = player.inHouse.back;
+  for (const k of Object.keys(player.basket)) delete player.basket[k];   // kilépéskor a kosár törlődik (nincs lopás)
   player.inHouse = null;
   player.x = b.x; player.y = b.y + 18;                   // az ajtó elé, kifelé
 }
@@ -963,6 +965,20 @@ function onUse() {
       for (const it of L.items) { const d = Math.hypot(player.ix - it.x, player.iy - it.y); if (d < bd) { bd = d; best = it; } }
       if (best) { player.holding = (player.holding === best.name) ? '' : best.name; return; }
       if (near(L.exit, 60)) leaveHouse();
+      return;
+    }
+    if (r.room && r.room.shop) {                         // bolt: kijárat / áru → kosár / pénztár / kosár-visszatevő
+      if (near(L.exit, 40)) { leaveHouse(); return; }
+      const S = shopLayout(r.rw, r.rh);
+      let best = null, bd = 40;
+      for (const g of S.goods) { const d = Math.hypot(player.ix - g.x, player.iy - g.y); if (d < bd) { bd = d; best = g; } }
+      if (best) { if (!basketAdd(best.name)) showMsg('Ebből több nem fér a kosárba'); return; }
+      if (near(S.counter, 56)) { showMsg(checkout().msg); return; }
+      if (near(S.basketSpot, 40)) {
+        const ks = Object.keys(player.basket);
+        if (ks.length) basketRemove(ks[ks.length - 1]); else showMsg('A kosár üres');
+        return;
+      }
       return;
     }
     if (Math.hypot(player.ix - r.exit.x, player.iy - r.exit.y) < 40) leaveHouse();   // nem lakószoba
@@ -1039,7 +1055,14 @@ function shopLayout(rw, rh) {
   const row = (names, sy) => { const n = names.length, x0 = rw / 2 - (n - 1) * 15; names.forEach((nm, i) => goods.push({ name: nm, x: x0 + i * 30, y: sy })); };
   row(['repa', 'repa', 'paradicsom', 'paradicsom', 'paradicsom'], 54);      // felső polc: répa + paradicsom
   row(['virsli', 'virsli', 'virsli', 'uborka', 'uborka'], 114);             // alsó polc: virsli + uborka
-  return { shelves, goods, exit: { x: rw / 2, y: rh - 10 } };
+  shelves.push({ x: 50 + (rw - 180) / 2, y: 170, w: rw - 180, h: 18 });      // harmadik polc: a pék (kifli, tojás, croissant)
+  ['kifli', 'tojas', 'croissant'].forEach((nm, i) => goods.push({ name: nm, x: 80 + i * 36, y: 164 }));
+  return {
+    shelves, goods,
+    counter: { x: rw - 65, y: 200, w: 90, h: 40 },                            // pult + kasszagép a jobb oldalon
+    basketSpot: { x: 50, y: rh - 50, w: 44, h: 30 },                          // kosár-visszatevő zóna (bal alul)
+    exit: { x: rw / 2, y: rh - 10 },
+  };
 }
 // munkahely (iroda/gyár) elrendezése: asztalok + székek, leülhető
 function workLayout(rw, rh) {
@@ -1154,11 +1177,30 @@ function drawGood(sx, sy, name) {
   else if (name === 'virsli') { ctx.fillStyle = '#c9705a'; ctx.beginPath(); ctx.ellipse(sx, sy, 8, 3.5, 0.4, 0, Math.PI * 2); ctx.fill(); }
   else if (name === 'uborka') { ctx.fillStyle = '#3f7d46'; ctx.beginPath(); ctx.ellipse(sx, sy, 9, 3.5, 0.5, 0, Math.PI * 2); ctx.fill(); }
 }
-// a bolt: polcok + az áru rajtuk (répa, paradicsom, virsli, uborka)
+// a bolt: polcok + az áru rajtuk, pult + kasszagép, kosár-zóna és a kosár tartalma/összege
 function drawShop(ox, oy, rw, rh) {
   const L = shopLayout(rw, rh);
   for (const s of L.shelves) { ctx.fillStyle = '#6b5641'; ctx.fillRect(ox + s.x - s.w / 2, oy + s.y - s.h / 2, s.w, s.h); }
-  for (const g of L.goods) drawGood(ox + g.x, oy + g.y, g.name);
+  for (const g of L.goods) drawItem(ox + g.x, oy + g.y, g.name);
+  const c = L.counter, cx = ox + c.x, cy = oy + c.y;
+  ctx.fillStyle = '#8a6a48'; ctx.fillRect(cx - c.w / 2, cy - c.h / 2, c.w, c.h);                  // pult
+  ctx.fillStyle = '#5e4630'; ctx.fillRect(cx - c.w / 2, cy + c.h / 2 - 6, c.w, 6);
+  ctx.fillStyle = '#3a4048'; ctx.fillRect(cx - 12, cy - c.h / 2 - 4, 26, 18);                      // kasszagép
+  ctx.fillStyle = '#9fe0a0'; ctx.fillRect(cx - 9, cy - c.h / 2 - 1, 20, 6);
+  ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('PÉNZTÁR (E)', cx, cy + c.h / 2 + 14);
+  const b = L.basketSpot, bx = ox + b.x, by = oy + b.y;
+  ctx.fillStyle = '#b98a4a'; ctx.fillRect(bx - b.w / 2, by - b.h / 2, b.w, b.h);                    // kosár
+  ctx.strokeStyle = '#7a5a2a'; ctx.lineWidth = 2; ctx.strokeRect(bx - b.w / 2, by - b.h / 2, b.w, b.h);
+  ctx.beginPath(); ctx.arc(bx, by - b.h / 2, b.w / 3, Math.PI, 0); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillText('KOSÁR (E)', bx, by + b.h / 2 + 14);
+  const n = countSum(player.basket);
+  if (n) {                                                                                         // a kosár tartalma + összeg
+    const txt = `Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`;
+    ctx.font = 'bold 13px sans-serif'; const w = ctx.measureText(txt).width + 16;
+    ctx.fillStyle = 'rgba(20,16,12,0.85)'; ctx.fillRect(ox + rw / 2 - w / 2, oy + 6, w, 22);
+    ctx.fillStyle = '#fff'; ctx.fillText(txt, ox + rw / 2, oy + 21);
+  }
+  ctx.textAlign = 'left';
 }
 // iroda/gyár: asztalok + székek
 function drawWork(ox, oy, rw, rh) {

@@ -2110,6 +2110,85 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   reset(); E.saveEconomy();
 })();
 
+// --- Bolt: kosár, pénztár, új áru (bolt-konyha, 2. feladat) ---
+(() => {
+  const E = G;
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  const reset = () => { E.player.money = 500; for (const k of Object.keys(E.player.bag)) delete E.player.bag[k]; for (const k of Object.keys(E.player.basket)) delete E.player.basket[k]; E.player.holding = ''; E.player.sitting = null; E.player.inHouse = null; };
+  const shopHouse = () => ({ ...E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'bolt') });
+  const enter = () => { reset(); E.player.riding = null; E.enterHouse(shopHouse()); return E.player.inHouse; };
+  const goTo = z => { E.player.ix = z.x; E.player.iy = z.y; };
+  const L0 = E.shopLayout(360, 260);
+  check('bolt: az új áru (kifli, tojás, croissant) a shopLayout.goods-ban, a régi is', ['kifli', 'tojas', 'croissant', 'repa', 'paradicsom', 'virsli', 'uborka'].every(n => L0.goods.some(g => g.name === n)));
+  check('bolt: counter {x,y,w,h} a jobb oldalon, basketSpot és exit megvan', !!L0.counter && L0.counter.x > 360 / 2 && L0.counter.w > 0 && L0.counter.h > 0 && !!L0.basketSpot && !!L0.exit);
+  check('bolt: a zónák nem fedik egymást (pult/polcok/kosárzóna/kijárat/áru), minden szobaméretre', (() => {
+    const box = z => ({ l: z.x - (z.w || 0) / 2, r: z.x + (z.w || 0) / 2, t: z.y - (z.h || 0) / 2, b: z.y + (z.h || 0) / 2 });
+    const ov = (a, b) => { const p = box(a), q = box(b); return p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b; };
+    for (const [rw, rh] of [[340, 260], [480, 380], [360, 260], [420, 320]]) {
+      const L = E.shopLayout(rw, rh);
+      const bs = { ...L.basketSpot, w: L.basketSpot.w || 40, h: L.basketSpot.h || 30 };
+      const ex = { x: L.exit.x, y: L.exit.y, w: 52, h: 20 };
+      const zs = [...L.shelves, L.counter, bs, ex];
+      for (let i = 0; i < zs.length; i++) for (let j = i + 1; j < zs.length; j++) if (ov(zs[i], zs[j])) return false;
+      for (const g of L.goods) for (const z of [L.counter, bs, ex]) if (ov({ x: g.x, y: g.y, w: 12, h: 12 }, z)) return false;
+      for (const z of [...L.shelves, L.counter, bs]) { const b = box(z); if (b.l < 0 || b.t < 0 || b.r > rw || b.b > rh) return false; }
+    }
+    return true;
+  })());
+  check('bolt: E áru mellett → kosárba (összeg nő, ≤ 9/fajta)', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh), g = L.goods.find(x => x.name === 'kifli');
+    goTo(g); E.onUse(); const a = E.basketTotal() === 40;
+    for (let i = 0; i < 12; i++) E.onUse();
+    const out = a && E.player.basket.kifli === 9 && E.player.inHouse === r;
+    reset(); return out;
+  })());
+  check('bolt: pult, elég pénz → pénz csökken, szatyor nő, kosár üres', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh);
+    E.basketAdd('kifli'); E.basketAdd('tojas');
+    goTo(L.counter); E.onUse();
+    const out = E.player.money === 400 && E.player.bag.kifli === 1 && E.player.bag.tojas === 1 && sum(E.player.basket) === 0;
+    reset(); return out;
+  })());
+  check('bolt: pult, kevés pénz → üzenet a hiányzó összeggel, minden változatlan', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh);
+    E.player.money = 50; E.basketAdd('croissant'); E.basketAdd('croissant');   // 180 Ft
+    goTo(L.counter); E.onUse();
+    const m = E.hudMsg.text || '';
+    const out = E.player.money === 50 && E.player.basket.croissant === 2 && sum(E.player.bag) === 0 && /180/.test(m);
+    reset(); return out;
+  })());
+  check('bolt: kosár-zónánál E → az utolsó tétel visszakerül', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh);
+    E.basketAdd('kifli'); E.basketAdd('tojas');
+    goTo(L.basketSpot); E.onUse();
+    const out = sum(E.player.basket) === 1 && E.player.basket.kifli === 1 && !E.player.basket.tojas;
+    reset(); return out;
+  })());
+  check('bolt: kilépés és belépés törli a kosarat; a kijárat működik', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh);
+    E.basketAdd('kifli'); goTo(L.exit); E.onUse();
+    const a = E.player.inHouse === null && sum(E.player.basket) === 0;
+    E.basketAdd('tojas'); E.enterHouse(shopHouse()); const b = sum(E.player.basket) === 0;
+    reset(); return a && b;
+  })());
+  check('bolt: drawShop kosárral nem dob, nincs NaN a rajzban', (() => {
+    const r = enter(); E.basketAdd('kifli'); E.basketAdd('croissant');
+    try { E.drawShop(100, 100, r.rw, r.rh); E.drawInterior(); reset(); return true; } catch (e) { console.error(e); reset(); return false; }
+  })());
+  check('bolt: a legközelebbi zóna nyer, a falon belül marad a mozgás (kijárat, pult, kosár, áru elérhető)', (() => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh);
+    return [L.counter, L.basketSpot, ...L.goods].every(z => z.x >= 16 && z.x <= r.rw - 16 && z.y >= 16 && z.y <= r.rh - 16) && Math.hypot(L.exit.x - L.exit.x, (r.rh - 16) - L.exit.y) < 40;
+  })());
+  check('bolt: a lakóház/iskola/étterem/iroda/gyár onUse változatlan (kijárat működik)', (() => {
+    for (const t of ['lakohaz', 'iskola', 'etterem', 'iroda', 'gyar']) {
+      const h = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === t); if (!h) continue;
+      reset(); E.player.riding = null; E.enterHouse({ ...h }); const r = E.player.inHouse; E.player.basket.kifli = 1;
+      goTo(r.exit); E.onUse(); if (E.player.inHouse !== null) return false;
+    }
+    reset(); return true;
+  })());
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }
