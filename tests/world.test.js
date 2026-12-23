@@ -23,7 +23,7 @@ check('World.C a feladat többi állandóját is tartalmazza',
 // --- régiók: típus, csomópont, cache ---
 const SAMPLE = []; for (let rx = -3; rx <= 3; rx++) for (let ry = -3; ry <= 3; ry++) SAMPLE.push([rx, ry]);
 check('regionOf a padlóval számol, negatívon is', (() => { const a = World.regionOf(0, 0), b = World.regionOf(-1, -1800), c = World.regionOf(3599, 1800); return a.rx === 0 && a.ry === 0 && b.rx === -1 && b.ry === -1 && c.rx === 1 && c.ry === 1; })());
-check('regionAt alakja: rx, ry, type, node, town', SAMPLE.every(([a, b]) => { const r = World.regionAt(a, b); return r.rx === a && r.ry === b && ['varos', 'erdo', 'to', 'hegy', 'mezo'].includes(r.type) && typeof r.node.x === 'number' && typeof r.node.y === 'number' && (r.type === 'varos' ? r.town && /^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{4,}$/.test(r.town.name) && r.town.r >= World.C.TOWN_R_MIN && r.town.r <= World.C.TOWN_R_MAX : r.town === null); }));
+check('regionAt alakja: rx, ry, type, node, town', SAMPLE.every(([a, b]) => { const r = World.regionAt(a, b); return r.rx === a && r.ry === b && ['varos', 'erdo', 'to', 'hegy', 'mezo'].includes(r.type) && typeof r.node.x === 'number' && typeof r.node.y === 'number' && (r.type === 'varos' ? r.town && /^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{4,}$/.test(r.town.name) && (r.town.kind === 'falu' ? r.town.r >= World.C.VILLAGE_R_MIN && r.town.r <= World.C.VILLAGE_R_MAX : r.town.r >= World.C.TOWN_R_MIN && r.town.r <= World.C.TOWN_R_MAX) : r.town === null); }));
 check('regionAt determinista', SAMPLE.every(([a, b]) => JSON.stringify(World.regionAt(a, b)) === JSON.stringify(World.regionAt(a, b))));
 check('regionAt újraszámolva is ugyanaz (a cache-ből kiesés után)', (() => {
   const pts = [[0, 0], [-3, 2], [2, -3], [-1, -1], [3, 3]];
@@ -104,7 +104,7 @@ check('houseType és a paletták átkerültek (azonos értékkel)', (() => {
   if (!W.houseType || !W.HOUSE_TYPES) return false;
   const regi = (s) => { const r = (s >>> 12) % 10; return r < 5 ? 'lakohaz' : W.HOUSE_TYPES[1 + ((s >>> 16) % 5)]; };
   for (let i = 0; i < 500; i++) { const s = World.hash32(i, 7 * i); if (W.houseType(s) !== regi(s)) return false; }
-  return JSON.stringify(W.HOUSE_TYPES) === JSON.stringify(['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'])
+  return JSON.stringify(W.HOUSE_TYPES) === JSON.stringify(['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'])
     && JSON.stringify(W.ROOF_TYPES) === JSON.stringify(['nyereg', 'sator', 'lapos'])
     && W.HOUSE_WALLS.length === 8 && W.HOUSE_WALLS[0] === '#b85c4a' && W.HOUSE_ROOFS.length === 5 && W.HOUSE_ROOFS[0] === '#8a3b2e'
     && W.SPECIAL_WALLS.length === 5 && W.SPECIAL_WALLS[0] === '#8a8f98';
@@ -190,7 +190,8 @@ function hazHibak(H) {
   for (const h of H) {
     if (!fields.every((k) => k in h)) return 'hiányzó mező';
     if (h.door.x !== h.x || h.door.y !== h.y + h.h / 2 + 16) return 'ajtó-képlet';
-    if (h.type !== World.houseType(h.seed) && (World.houseType(h.seed) !== 'lakohaz' || h.type === 'lakohaz')) return 'típus';   // az átsorsolt ház: a seed szerint lakóház, de speciális
+    const falu = World.regionAt(h.town.rx, h.town.ry).town.kind === 'falu';   // a falu saját típuskiosztást kap, nem a houseType(seed)-et
+    if (falu ? !['lakohaz', 'bolt', 'tanya'].includes(h.type) : h.type !== World.houseType(h.seed) && (World.houseType(h.seed) !== 'lakohaz' || h.type === 'lakohaz')) return 'típus';   // az átsorsolt ház: a seed szerint lakóház, de speciális
     const sp = h.type !== 'lakohaz';
     if (sp ? !World.SPECIAL_WALLS.includes(h.wall) : !World.HOUSE_WALLS.includes(h.wall)) return 'fal-szín';
     if (!World.HOUSE_ROOFS.includes(h.roof) || !World.ROOF_TYPES.includes(h.roofType) || (sp && h.roofType !== 'lapos')) return 'tető';
@@ -249,15 +250,55 @@ check('a településenkénti kiosztás determinisztikus (a gyorsítótárakból 
   for (let i = 0; i < 300; i++) World.housesIn(90000 + i * 1800, 90000, 10);
   return pts.length >= 3 && pts.every(([a, b], i) => snap(a, b) === s1[i]);
 })());
-check('az átsorsolt házaknál csak a típus és a típusfüggő mezők térnek el a seed-alapú alaptól (a seed, méret, ajtó marad)', (() => {
+check('az átsorsolt városi házaknál csak a típus és a típusfüggő mezők térnek el a seed-alapú alaptól (a seed, méret, ajtó marad)', (() => {
   let atsorsolt = 0;
   for (const h of HAZAK) {
-    if (h.type === World.houseType(h.seed)) continue;
+    if (World.regionAt(h.town.rx, h.town.ry).town.kind === 'falu' || h.type === World.houseType(h.seed)) continue;   // a falu típusai nem a houseType-ból jönnek
     atsorsolt++;
     if (World.houseType(h.seed) !== 'lakohaz' || h.type === 'lakohaz') return false;   // csak lakóházból lesz speciális
     if (!World.SPECIAL_WALLS.includes(h.wall) || h.roofType !== 'lapos' || h.height < 70) return false;
   }
   return atsorsolt > 20;
+})());
+
+// --- falvak: a település típusa (town.kind), a tanya háztípus ---
+const TELEPULESEK = (() => {   // 200+ régió települései, a házaikkal
+  const out = [];
+  for (let a = -10; a <= 10; a++) for (let b = -10; b <= 10; b++) { const g = World.regionAt(a, b); if (g.town) out.push({ a, b, g, kind: g.town.kind, H: townHousesOf(a, b) }); }
+  return out;
+})();
+const FALVAK = TELEPULESEK.filter((t) => t.kind === 'falu'), VAROSOK = TELEPULESEK.filter((t) => t.kind === 'varos');
+check('falu: az állandók (VILLAGE_R_MIN/MAX, VILLAGE_PROB) és a tanya a háztípusok végén', World.C.VILLAGE_R_MIN === 220 && World.C.VILLAGE_R_MAX === 300 && World.C.VILLAGE_PROB === 0.4 && World.HOUSE_TYPES[6] === 'tanya' && World.HOUSE_TYPES.length === 7);
+check('falu: a (0,0) kezdő település mindig város', World.regionAt(0, 0).town.kind === 'varos');
+check('falu: minden település kind-ja varos vagy falu, a falvak aránya 5–70%', FALVAK.length + VAROSOK.length === TELEPULESEK.length && FALVAK.length / TELEPULESEK.length >= 0.05 && FALVAK.length / TELEPULESEK.length <= 0.7);
+check('falu: a kind a gyorsítótárból kiesve is ugyanaz', (() => {
+  for (let i = 0; i < World.C.REGION_CACHE + 20; i++) World.regionAt(1000 + i, 1000);
+  return FALVAK.length > 0 && TELEPULESEK.every((t) => World.regionAt(t.a, t.b).town.kind === t.kind);
+})());
+check('falu: a falu sugara 220..300, a városé 380..520', FALVAK.length > 0 && FALVAK.every((t) => t.g.town.r >= 220 && t.g.town.r <= 300) && VAROSOK.every((t) => t.g.town.r >= 380 && t.g.town.r <= 520));
+check('falu: csak lakóház, bolt és tanya van benne', FALVAK.length > 0 && FALVAK.every((t) => t.H.every((h) => ['lakohaz', 'bolt', 'tanya'].includes(h.type))));
+{
+  const db = (t, k) => t.H.filter((h) => h.type === k).length;
+  const keves = FALVAK.filter((t) => t.H.length < 3), hiany = FALVAK.filter((t) => db(t, 'bolt') < 1 || db(t, 'tanya') < 2);
+  console.log(`  (falvak: ${FALVAK.length} / ${TELEPULESEK.length}, 3-nál kevesebb házzal: ${keves.length}, bolt/tanya hiány: ${hiany.length})`);
+  check('falu: minden faluban van legalább 3 ház', FALVAK.length > 0 && keves.length === 0);
+  check('falu: minden faluban van legalább 1 bolt és 2 tanya', FALVAK.length > 0 && hiany.length === 0);
+}
+check('falu: a városban nincs tanya', VAROSOK.length > 0 && VAROSOK.every((t) => t.H.every((h) => h.type !== 'tanya')));
+{ const e = FALVAK.length ? hazHibak(FALVAK.flatMap((t) => t.H)) : 'nincs falu'; check('falu: a házak invariánsai (korong, átfedés, ajtó-takarás, út, elérhető ajtó)' + (e ? ' – ' + e : ''), !e); }
+check('falu: a housesIn ismételt hívása azonos (a gyorsítótárakból kiesés után is)', (() => {
+  const F = FALVAK.slice(0, 5), snap = () => JSON.stringify(F.map((t) => townHousesOf(t.a, t.b))), s1 = snap();
+  for (let i = 0; i < 300; i++) World.housesIn(90000 + i * 1800, 90000, 10);
+  return F.length === 5 && snap() === s1;
+})());
+check('falu: az utcák pontjai végesek és a korongon belül vannak', FALVAK.length > 0 && FALVAK.every(({ a, b, g }) => {
+  const U = World.roadsNear(g.node.x, g.node.y, 400).filter((o) => o.id.startsWith(`u_${a}_${b}_`));
+  return U.length >= 1 && U.every((o) => o.pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.hypot(p.x - g.node.x, p.y - g.node.y) <= g.town.r + 1e-6));
+}));
+check('falu: townKindAt a falu közepén falu, a kezdő városban varos, a pusztában null', (() => {
+  if (typeof World.townKindAt !== 'function' || !FALVAK.length) return false;
+  const v = World.regionAt(0, 0).node;
+  return FALVAK.every(({ g }) => World.townKindAt(g.node.x, g.node.y) === 'falu') && World.townKindAt(v.x, v.y) === 'varos' && World.townKindAt(v.x + 5000, v.y) === null;
 })());
 
 check('housesIn determinista (a cache-ből kiesés után is)', (() => {

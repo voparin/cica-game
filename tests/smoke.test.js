@@ -248,8 +248,8 @@ check('a lakóház a leggyakoribb típus', (() => {
   const cnt = {}; for (let s = 0; s < 4000; s++) { const t = G.houseType(s); cnt[t] = (cnt[t] || 0) + 1; }
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
-check('minden háznak van type mezője (a hat érték egyike)', (() => {
-  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'].includes(h.type));
+check('minden háznak van type mezője (a hat városi típus vagy a falusi tanya)', (() => {
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
   const hs = G.housesIn(SP.x, SP.y, 4000);

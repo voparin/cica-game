@@ -21,6 +21,7 @@
     NODE_U_MIN: 0.3, NODE_U_MAX: 0.7,     // a régió csomópontjának eltolása a régión belül (x és y külön)
     TOWN_PAIR_PROB: 1, TOWN_ODD_PROB: 0.15,   // páros (rx+ry) régió mindig város, páratlan 15%
     TOWN_R_MIN: 380, TOWN_R_MAX: 520,     // a város sugara
+    VILLAGE_R_MIN: 220, VILLAGE_R_MAX: 300, VILLAGE_PROB: 0.4,   // a falu sugara; a települések ekkora része falu
     ROAD_EAST_PROB: 1, ROAD_SOUTH_PROB: 0.6,  // keleti él mindig, déli él 60%
     BEZIER_OFFSET: 0.25,                  // a Bézier vezérpont-eltolás legfeljebb ennyi · az út hossza
     SAMPLE: 40,                           // útmintavétel
@@ -67,6 +68,31 @@
     if (pre.toLowerCase() === TOWN_SUFFIXES[si]) si = (si + 1) % TOWN_SUFFIXES.length;   // ne legyen „Mezőmező”
     return pre + TOWN_SUFFIXES[si];
   }
+  // országút szélessége (px), vagy 0, ha nincs ilyen él; kind: 'e' (keleti) | 's' (déli). Csak a hash-ből számol (régió nélkül),
+  // így a falu mérete is használhatja.
+  function roadWidth(kind, rx, ry) {
+    const east = kind === 'e', salt = east ? 11 : 21;
+    if (rand01(rx, ry, salt) >= (east ? C.ROAD_EAST_PROB : C.ROAD_SOUTH_PROB)) return 0;
+    return Math.round(C.ROAD_W_MIN + rand01(rx, ry, salt + 3) * (C.ROAD_W_MAX - C.ROAD_W_MIN));
+  }
+  // --- a falu alaprajza: főutca + kereszt-utca a csomóponton, és egy rövid déli utca; két házsor (a főutca és a déli utca
+  // északi oldalán), mindkettőben a kereszt-utca két oldalán legalább egy-egy telekkel. A telkek a korongon belül maradnak,
+  // ezért a sugár a csatlakozó országutak szélességéhez igazodik: legalább akkora, hogy a négy legkisebb telek elférjen (≤ ~265 px).
+  const VILLAGE_FRONT_GAP = 20, VILLAGE_LOT = 80, LOT_ROAD_PAD = 12, VILLAGE_DOOR_MAX = 90;   // előkert, legkisebb telek, telek–út térköz, ajtó–útközép távolság
+  function villagePlan(rx, ry) {   // { main, cross: az utcák fél-szélessége, south: a déli utca távolsága, rMin }
+    const half = (...ws) => Math.max(C.TOWN_STREET_W, ...ws) / 2;
+    const main = half(roadWidth('e', rx - 1, ry), roadWidth('e', rx, ry)), cross = half(roadWidth('s', rx, ry - 1), roadWidth('s', rx, ry));
+    const south = Math.ceil(main + LOT_ROAD_PAD + 2 + VILLAGE_LOT + VILLAGE_FRONT_GAP + C.TOWN_STREET_W / 2);
+    const x0 = cross + LOT_ROAD_PAD + 2, x1 = x0 + VILLAGE_LOT + 2;          // a kereszt-utca melletti legkisebb telek széle
+    const rNorth = Math.hypot(x1, main + VILLAGE_FRONT_GAP + VILLAGE_LOT);   // az északi sor hátsó sarka is a korongban
+    const reach = x0 + VILLAGE_LOT / 2 + 2 - 65;                             // a déli utca idáig ér, hogy az ajtók mellette legyenek
+    return { main, cross, south, rMin: Math.ceil(Math.max(rNorth, Math.hypot(south, reach))) };
+  }
+  function townRadius(rx, ry, kind) {
+    const u = rand01(rx, ry, 5);
+    if (kind === 'varos') return Math.round(C.TOWN_R_MIN + u * (C.TOWN_R_MAX - C.TOWN_R_MIN));
+    return Math.min(C.VILLAGE_R_MAX, Math.max(villagePlan(rx, ry).rMin, Math.round(C.VILLAGE_R_MIN + u * (C.VILLAGE_R_MAX - C.VILLAGE_R_MIN))));
+  }
   function regionAt(rx, ry) {
     const key = rx + ',' + ry;
     let reg = regionCache.get(key);
@@ -76,7 +102,8 @@
     const even = (((rx + ry) % 2) + 2) % 2 === 0;   // negatívra is helyes paritás
     const isTown = rand01(rx, ry, 3) < (even ? C.TOWN_PAIR_PROB : C.TOWN_ODD_PROB);
     const type = isTown ? 'varos' : TAJ_TIPUSOK[Math.floor(rand01(rx, ry, 4) * TAJ_TIPUSOK.length)];
-    const town = isTown ? { r: Math.round(C.TOWN_R_MIN + rand01(rx, ry, 5) * (C.TOWN_R_MAX - C.TOWN_R_MIN)), name: townName(rx, ry) } : null;   // a név a generálásban dől el: a gyorsítótárból kiesve is ugyanaz
+    const kind = rx === 0 && ry === 0 ? 'varos' : rand01(rx, ry, 7) < C.VILLAGE_PROB ? 'falu' : 'varos';   // a kezdő település mindig város
+    const town = isTown ? { r: townRadius(rx, ry, kind), name: townName(rx, ry), kind } : null;   // a név a generálásban dől el: a gyorsítótárból kiesve is ugyanaz
     reg = { rx, ry, type /* a szándékolt típus; a tényleges: World.terrainAt(rx,ry).type */, node: { x: (rx + u) * C.REGION, y: (ry + v) * C.REGION }, town };
     regionCache.set(key, reg);
     if (regionCache.size > C.REGION_CACHE) regionCache.delete(regionCache.keys().next().value);   // a legrégebbi kiesik
@@ -96,6 +123,11 @@
     }
     return best;
   }
+  // a (x,y) pontot tartalmazó település típusa: 'varos' | 'falu', a tájon null
+  function townKindAt(x, y) {
+    const t = townAt(x, y);
+    return t ? regionAt(t.rx, t.ry).town.kind : null;
+  }
 
   // --- országutak: minden régióhoz tartozik egy keleti (`e_<rx>_<ry>`) és egy déli (`s_<rx>_<ry>`) él ---
   // Alak: A → A+bevezető (tengelyirányú) → köbös Bézier → B−bevezető → B (tengelyirányú). A bevezető hossza
@@ -114,7 +146,8 @@
   function buildRoad(kind, rx, ry) {   // kind: 'e' (keleti él) | 's' (déli él)
     const east = kind === 'e';
     const salt = east ? 11 : 21;
-    if (rand01(rx, ry, salt) >= (east ? C.ROAD_EAST_PROB : C.ROAD_SOUTH_PROB)) return null;
+    const w = roadWidth(kind, rx, ry);
+    if (!w) return null;
     const ra = regionAt(rx, ry), rb = east ? regionAt(rx + 1, ry) : regionAt(rx, ry + 1);
     const A = ra.node, B = rb.node;
     const dir = east ? { x: 1, y: 0 } : { x: 0, y: 1 };        // az él iránya (tengely)
@@ -127,7 +160,6 @@
     const k = Math.min(0.35 * L, 0.45 * D);                    // tengelyirányú vezérpont-távolság (nincs túllövés)
     const o1 = (rand01(rx, ry, salt + 1) * 2 - 1) * C.BEZIER_OFFSET * L;
     const o2 = (rand01(rx, ry, salt + 2) * 2 - 1) * C.BEZIER_OFFSET * L;
-    const w = Math.round(C.ROAD_W_MIN + rand01(rx, ry, salt + 3) * (C.ROAD_W_MAX - C.ROAD_W_MIN));
     // a vezérpontok tengelyirányú tangensűek (nincs törés a bevezetőnél); az oldalirányú kanyart a w(t) adja,
     // ami a végeken (és a deriváltja is) nulla: w(t) = 16 t²(1−t)² · (o1(1−t) + o2 t), a keresztirányban
     const P1 = { x: S.x + dir.x * k, y: S.y + dir.y * k }, P2 = { x: E.x - dir.x * k, y: E.y - dir.y * k };
@@ -251,10 +283,10 @@
   function buildTown(rx, ry) {   // a város utca-váza: { streets, ew:[{y, half, id}], sp } vagy null
     const reg = regionAt(rx, ry);
     if (!reg.town) return null;
-    const N = reg.node, r = reg.town.r;
-    const sp = Math.round(C.STREET_GAP_MIN + rand01(rx, ry, 31) * (Math.min(C.STREET_GAP_MAX, r - 60) - C.STREET_GAP_MIN));
+    const N = reg.node, r = reg.town.r, village = reg.town.kind === 'falu';
+    const sp = village ? villagePlan(rx, ry).south : Math.round(C.STREET_GAP_MIN + rand01(rx, ry, 31) * (Math.min(C.STREET_GAP_MAX, r - 60) - C.STREET_GAP_MIN));
     // egy párhuzamos utca mindig délre kerül (az északi utca házsora a korongon kívül esne), kettő: ±SP
-    const offs = rand01(rx, ry, 32) < 0.5 ? [sp] : [-sp, sp];
+    const offs = village || rand01(rx, ry, 32) < 0.5 ? [sp] : [-sp, sp];
     const streets = [], ew = [];
     const add = (pts) => { const id = `u_${rx}_${ry}_${streets.length}`; streets.push({ id, kind: 'utca', w: C.TOWN_STREET_W, pts }); return id; };
     for (const off of [0, ...offs]) {
@@ -263,8 +295,8 @@
     }
     const yMin = Math.min(...ew.map((s) => s.y)), yMax = Math.max(...ew.map((s) => s.y));
     const xs = [];
-    if (roadOf('s', rx, ry) || roadOf('s', rx, ry - 1)) xs.push(N.x);
-    const want = 1 + Math.floor(rand01(rx, ry, 34) * (r > 450 ? 3 : 2));   // kis városban legfeljebb 2 (különben nem marad telek)
+    if (village || roadOf('s', rx, ry) || roadOf('s', rx, ry - 1)) xs.push(N.x);
+    const want = village ? 1 : 1 + Math.floor(rand01(rx, ry, 34) * (r > 450 ? 3 : 2));   // kis városban legfeljebb 2 (különben nem marad telek)
     for (let k = 0; k < 8 && xs.length < want; k++) {
       const x = Math.round(N.x + (rand01(rx, ry, 40 + k) * 2 - 1) * 0.65 * r);
       if (xs.every((o) => Math.abs(o - x) >= 220)) xs.push(x);
@@ -284,12 +316,17 @@
   const HOUSE_ROOFS = ['#8a3b2e', '#5a4632', '#394a5a', '#6b5641', '#3f5e46'];
   const SPECIAL_WALLS = ['#8a8f98', '#9aa6b2', '#7f93a8', '#86a0a6', '#9c9aa8'];   // hűvös/semleges: a speciális épületeknek
   const ROOF_TYPES = ['nyereg', 'sator', 'lapos'];
-  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem'];
-  // determinisztikus típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
+  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'];   // a tanya csak faluban van
+  // determinisztikus városi típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
   function houseType(seed) {
     const r = (seed >>> 12) % 10;
     if (r < 5) return 'lakohaz';
     return HOUSE_TYPES[1 + ((seed >>> 16) % 5)];     // gyar..etterem
+  }
+  // falusi típus a seedből: lakóház ~60%, tanya ~25%, bolt ~15%
+  function villageType(seed) {
+    const r = (seed >>> 12) % 100;
+    return r < 60 ? 'lakohaz' : r < 85 ? 'tanya' : 'bolt';
   }
   const HOUSE_H_MIN = 34, SPECIAL_H_MIN = 70;          // a legkisebb magasság (lakóház / speciális)
   const houseHeight = (seed, special) => (special ? SPECIAL_H_MIN + ((seed >>> 9) % 3) * 16 : HOUSE_H_MIN + ((seed >>> 9) % 3) * 12);
@@ -330,8 +367,9 @@
       feat({ kind: 'terasz', fx: 0, fy: -0.4, top: 22, r: 24, up: 6, rw: 24 }),
       feat({ kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6, up: 22, rw: 12 }),   // 2 füstpöff: 7 + 9 + 5,6 = 21,6 px
     ]),
+    tanya: Object.freeze([]),                             // egyszerű lapos tető, felépítmény nélkül
   });
-  const NO_FEATURES = [];
+  const NO_FEATURES = Object.freeze([]);
   const houseFeatures = (type) => HOUSE_FEATURES[type] || NO_FEATURES;
 
   // --- takarás-szabály: az `o` ház vetített sziluettje metszi-e a `h` ház ajtajának képernyő-téglalapját ---
@@ -401,11 +439,12 @@
     }
     return false;
   }
-  const LOT_ROAD_PAD = 12, HOUSE_GAP = 10, FRONT_GAP = 40, LOT_STEP = 8;
+  const HOUSE_GAP = 10, FRONT_GAP = 40, LOT_STEP = 8;
 
   function buildTownHouses(rx, ry) {   // 1. kör: a város saját házai (a szomszéd városoktól függetlenül)
     const t = townOf(rx, ry);
     if (!t) return [];
+    if (t.reg.town.kind === 'falu') return buildVillageHouses(t, rx, ry);
     const N = t.reg.node, r = t.reg.town.r;
     const roads = roadsNear(N.x, N.y, r + 200);
     const out = [];
@@ -463,6 +502,31 @@
     });
     return out;
   }
+  // a falu házai: kis telkek két sorban (villagePlan); a telek szélességét és mélységét szükség esetén a legkisebbre vesszük
+  function buildVillageHouses(t, rx, ry) {
+    const N = t.reg.node, r = t.reg.town.r, plan = villagePlan(rx, ry), L = VILLAGE_LOT;
+    const roads = roadsNear(N.x, N.y, r + 200), out = [];
+    const inDisc = (a, b, c, d) => [[a, b], [c, b], [a, d], [c, d]].every(([px, py]) => Math.hypot(px - N.x, py - N.y) <= r);
+    const lotOk = (a, b, c, d) => inDisc(a, b, c, d) && !roads.some((rd) => rectHitsRoad(rd, a, b, c, d, LOT_ROAD_PAD))
+      && roadDist((a + c) / 2, d + 16).d <= VILLAGE_DOOR_MAX;   // az ajtó utca mellett van
+    const houseOk = (H) => !out.some((o) => (Math.abs(o.x - H.x) < (o.w + H.w) / 2 + HOUSE_GAP && Math.abs(o.y - H.y) < (o.h + H.h) / 2 + HOUSE_GAP)
+      || coversDoor(o, H) || coversDoor(H, o));
+    [N.y - plan.main, N.y + plan.south - C.TOWN_STREET_W / 2].forEach((edge, row) => {   // a sorok: a főutca, majd a déli utca északi széle
+      const front = edge - VILLAGE_FRONT_GAP, ix = rx * 64 + row * 8, iy = ry * 4096;
+      for (let x = Math.ceil(N.x - r), j = 1; x + L <= N.x + r;) {
+        const rnd = (salt) => rand01(ix, iy + j, salt);
+        const w0 = L + Math.floor(rnd(2) * 30), h0 = L + Math.floor(rnd(3) * 30);
+        const size = [[w0, h0], [L, h0], [w0, L], [L, L]].find(([w, h]) => lotOk(x, front - h, x + w, front));
+        if (!size) { x += 1; continue; }
+        const [w, h] = size, seed = hash32(ix, iy + j), H = makeHouse(x + w / 2, front - h / 2, w, h, seed, rx, ry, villageType(seed));
+        if (!houseOk(H)) H.height = H.type === 'lakohaz' ? HOUSE_H_MIN : SPECIAL_H_MIN;   // takarásnál a legkisebb magasság
+        if (houseOk(H)) out.push(H);
+        x += w + C.LOT_GAP_MIN + Math.floor(rnd(4) * 20);
+        j++;
+      }
+    });
+    return out;
+  }
   const townHouses0 = lru(160, buildTownHouses);
 
   // 1,5. kör: településenkénti kiosztás – minden városban legalább min(3, házszám) speciális ház, a típusok szórva.
@@ -470,7 +534,8 @@
   // wall/roofType/height változik). Az átsorsolás ELŐTT dől el a takarás: egy jelölt csak akkor kap felépítményeket, ha a város
   // többi házával és a szomszéd városok (még át nem sorsolt) házaival mindkét irányban takarásmentes – a magasabb (70+) magasság
   // sért, a legkisebbet (70) próbáljuk, ha az is, a jelölt kimarad. Determinisztikus: a sorrend (központtól való távolság, seed) rögzített.
-  const SPECIAL_TYPES = HOUSE_TYPES.slice(1);
+  const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya');   // a városi speciálisok
+  const VILLAGE_NEED = ['bolt', 'tanya', 'tanya'];   // a falu kötelező épületei, ebben a sorrendben
   const MIN_SPECIAL = 3;
   function buildTownHouses1(rx, ry) {
     const raw = townHouses0(rx, ry);
@@ -491,6 +556,17 @@
       }
       return false;
     };
+    if (g.town.kind === 'falu') {   // falu: legalább 1 bolt és 2 tanya – előbb lakóházból, aztán a fölös boltból/tanyából
+      const count = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0), min = { lakohaz: 0, bolt: 1, tanya: 2 };
+      const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y);
+      VILLAGE_NEED.slice(0, out.length).forEach((type, k, need) => {
+        if (count(type) >= need.slice(0, k + 1).filter((t) => t === type).length) return;
+        const order = out.map((h, i) => i).filter((i) => out[i].type !== type && count(out[i].type) > min[out[i].type])
+          .sort((a, b) => (out[a].type !== 'lakohaz') - (out[b].type !== 'lakohaz') || dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed);
+        order.some((i) => swap(i, type));
+      });
+      return out;
+    }
     const want = Math.min(MIN_SPECIAL, out.length);
     const typesOf = () => { const t = new Set(); for (const h of out) if (h.type !== 'lakohaz') t.add(h.type); return t; };
     const specials = () => out.reduce((n, h) => n + (h.type !== 'lakohaz' ? 1 : 0), 0);
@@ -948,6 +1024,7 @@
   // A metszéspont az út és a város-sugarú kör találkozása (a bevezető vége). A táblák a városon KÍVÜL állnak (a város házai
   // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
   const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
+  const SIGN_FAR = [54, 70, 86, 102];            // a névtábla tartalék-helyei, ha a közeliek mind úttestre esnek
   const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
   function signFree(x, y) {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa (városi és átkelő-táblákhoz)
     const rd = roadDist(x, y);
@@ -987,8 +1064,8 @@
         };
         // a névtábla ~100 px széles, 20 px magas, a többi korong 22 px: a képernyőn nem fedik egymást, ha vízszintesen ≥ 70 vagy függőlegesen ≥ 26 px a távolság
         const clear = (x, y, o) => !o || Math.abs((x - y) - (o.x - o.y)) * ISO_X >= 70 || Math.abs((x + y) - (o.x + o.y)) * ISO_Y >= 26;
-        const place = (kind, text, side, avoid) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
-          for (const along of SIGN_ALONG[kind]) {
+        const place = (kind, text, side, avoid, alongs = SIGN_ALONG[kind]) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
+          for (const along of alongs) {
             const w = walk(along);
             for (const gap of SIGN_GAPS) {
               const x = w.x + w.uy * side * (road.w / 2 + gap), y = w.y - w.ux * side * (road.w / 2 + gap);
@@ -999,6 +1076,7 @@
         };
         let side = 1, tp = place('telepules', reg.town.name, 1);
         if (!tp) { side = -1; tp = place('telepules', reg.town.name, -1); }   // a jobb oldal nem jó: a bal oldalra
+        for (const sd of [1, -1]) if (!tp) { side = sd; tp = place('telepules', reg.town.name, sd, null, SIGN_FAR); }   // falu: a déli utca a korong szélén fut, a tábla mögé kerül
         if (tp) out.push(tp);
         const sb = place('seb', '30', side, tp), vg = place('vege', 'Vége', -side, tp) || place('vege', 'Vége', side, tp);   // a másik oldal nem jó: ugyanarra
         if (sb) out.push(sb);
@@ -1162,7 +1240,7 @@
   }
 
   const World = {
-    hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
+    hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, townKindAt, roadsNear, roadDist, onRoad,
     housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState, dayInfo, seasonInfo,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
