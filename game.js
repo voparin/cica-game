@@ -405,7 +405,97 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, schoolWord: '', schoolMath: [] };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
+// ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
+// Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
+// (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
+const FOODS = {
+  kifli: { price: 40, label: 'kifli' }, tojas: { price: 60, label: 'tojás' }, croissant: { price: 90, label: 'croissant' },
+  repa: { price: 50, label: 'répa' }, paradicsom: { price: 70, label: 'paradicsom' }, virsli: { price: 120, label: 'virsli' }, uborka: { price: 60, label: 'uborka' },
+};
+const START_MONEY = 500, BASKET_MAX = 9, FRIDGE_MAX = 24, EARN_EVERY = 5, EARN_AMOUNT = 10;
+const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge';
+const fridges = {};                                  // houseSeed → { fajta: db }
+let earnAcc = 0;
+const isFood = n => typeof n === 'string' && Object.prototype.hasOwnProperty.call(FOODS, n);
+const countSum = o => { let n = 0; for (const k of Object.keys(o)) n += o[k]; return n; };
+function basketTotal() { let t = 0; for (const k of Object.keys(player.basket)) t += FOODS[k].price * player.basket[k]; return t; }
+function basketAdd(name) {
+  if (!isFood(name)) return false;
+  if ((player.basket[name] || 0) >= BASKET_MAX) return false;
+  player.basket[name] = (player.basket[name] || 0) + 1; return true;
+}
+function basketRemove(name) {
+  if (!isFood(name) || !player.basket[name]) return false;
+  if (--player.basket[name] <= 0) delete player.basket[name];
+  return true;
+}
+function checkout() {
+  if (!countSum(player.basket)) return { ok: false, msg: 'A kosár üres' };
+  const total = basketTotal();
+  if (!(player.money >= total)) return { ok: false, msg: `Nincs elég pénz: kell ${total} Ft` };
+  player.money -= total;
+  for (const k of Object.keys(player.basket)) { player.bag[k] = (player.bag[k] || 0) + player.basket[k]; delete player.basket[k]; }
+  saveEconomy();
+  return { ok: true, msg: `Kifizetve: ${total} Ft` };
+}
+function fridgeStash(seed) {
+  const f = fridges[seed] || (fridges[seed] = {});
+  if (countSum(f) >= FRIDGE_MAX) return false;
+  const name = Object.keys(player.bag).find(k => player.bag[k] > 0);
+  if (!name) return false;
+  if (--player.bag[name] <= 0) delete player.bag[name];
+  f[name] = (f[name] || 0) + 1;
+  saveEconomy(); return true;
+}
+function fridgeTake(seed, name) {
+  const f = fridges[seed];
+  if (player.holding || !f || !isFood(name) || !(f[name] > 0)) return false;
+  if (--f[name] <= 0) delete f[name];
+  player.holding = name; saveEconomy(); return true;
+}
+function eatHeld() {
+  if (!isFood(player.holding)) return false;
+  player.holding = ''; player.ate++; return true;
+}
+// fizetés: iroda/gyár asztalánál ülve EARN_EVERY mp-enként +EARN_AMOUNT Ft
+function earnTick(dt) {
+  const r = player.inHouse && player.inHouse.room;
+  if (!(player.sitting != null && r && r.work)) { earnAcc = 0; return; }
+  if (!(dt > 0) || !isFinite(dt)) return;
+  earnAcc += dt;
+  while (earnAcc >= EARN_EVERY) {
+    earnAcc -= EARN_EVERY; player.money += EARN_AMOUNT;
+    if (typeof showMsg === 'function') showMsg(`+${EARN_AMOUNT} Ft`, 1.2);
+    saveEconomy();
+  }
+}
+function cleanCounts(o) {                            // ismert étel, pozitív egész darabszám
+  const out = {};
+  if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of Object.keys(o)) if (isFood(k) && Number.isInteger(o[k]) && o[k] > 0) out[k] = o[k];
+  return out;
+}
+function loadEconomy() {
+  player.money = START_MONEY;
+  for (const k of Object.keys(player.bag)) delete player.bag[k];
+  for (const k of Object.keys(fridges)) delete fridges[k];
+  const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
+  try { const m = JSON.parse(get(WALLET_KEY)); if (Number.isInteger(m) && m >= 0) player.money = m; } catch (e) { /* sérült: alapérték */ }
+  try { Object.assign(player.bag, cleanCounts(JSON.parse(get(BAG_KEY)))); } catch (e) { /* sérült: üres */ }
+  try {
+    const o = JSON.parse(get(FRIDGE_KEY));
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const id of Object.keys(o)) { const c = cleanCounts(o[id]); if (countSum(c)) fridges[id] = c; }
+  } catch (e) { /* sérült: üres */ }
+}
+function saveEconomy() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(WALLET_KEY, JSON.stringify(player.money));
+    localStorage.setItem(BAG_KEY, JSON.stringify(player.bag));
+    localStorage.setItem(FRIDGE_KEY, JSON.stringify(fridges));
+  } catch (e) { /* a mentés nem kritikus */ }
+}
+function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].label}`).join(', '); }
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
@@ -962,6 +1052,10 @@ function drawItem(sx, sy, name) {
   if (name === 'konyv') { ctx.fillStyle = '#8a4fb0'; ctx.fillRect(sx - 10, sy - 7, 20, 14); }
   else if (name === 'ceruza') { const cs = ['#d4453b', '#3f8f54', '#3a6fb0']; cs.forEach((c, i) => { ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx - 10, sy - 4 + i * 4); ctx.lineTo(sx + 10, sy - 4 + i * 4); ctx.stroke(); }); }
   else if (name === 'tarsas') { ctx.fillStyle = '#e0b43a'; ctx.fillRect(sx - 10, sy - 10, 20, 20); ctx.strokeStyle = '#7a5e1f'; ctx.lineWidth = 1; ctx.strokeRect(sx - 6, sy - 6, 12, 12); }
+  else if (name === 'kifli') { ctx.strokeStyle = '#d9a24e'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(sx, sy + 4, 8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.lineCap = 'butt'; }
+  else if (name === 'tojas') { ctx.fillStyle = '#f4ecd8'; ctx.beginPath(); ctx.ellipse(sx, sy, 5, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b9a98a'; ctx.lineWidth = 1; ctx.stroke(); }
+  else if (name === 'croissant') { ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(sx, sy + 4, 8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.strokeStyle = '#8a5a1f'; ctx.lineWidth = 1; for (let i = 0; i < 3; i++) { const a = Math.PI * (1.3 + i * 0.2); ctx.beginPath(); ctx.moveTo(sx + Math.cos(a) * 5, sy + 4 + Math.sin(a) * 5); ctx.lineTo(sx + Math.cos(a) * 11, sy + 4 + Math.sin(a) * 11); ctx.stroke(); } ctx.lineCap = 'butt'; }
+  else if (isFood(name)) drawGood(sx, sy, name);        // répa / paradicsom / virsli / uborka: a bolti ikon a kézben is
   else if (name === 'maci') { ctx.fillStyle = '#9a6b3f'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - 13, 7, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx - 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.arc(sx + 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.fill(); }
 }
 // a berendezett lakószoba (felülnézet): ox/oy a szoba bal-felső sarka a képernyőn, rw/rh a mérete
@@ -2417,6 +2511,14 @@ function drawHud() {
   ctx.fillText(lines[0], 12, 22);
   ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
+  ctx.font = '14px sans-serif'; ctx.textAlign = 'right';   // jobb felül: pénz, szatyor, kosár
+  const eco = [`💰 ${player.money} Ft`];
+  if (countSum(player.bag)) eco.push(`Szatyor: ${listCounts(player.bag)}`);
+  if (countSum(player.basket)) eco.push(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`);
+  const ew = Math.max(...eco.map(t => ctx.measureText(t).width)) + 14;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(W - ew - 6, 6, ew, 8 + eco.length * 18);
+  ctx.fillStyle = '#fff'; eco.forEach((t, i) => ctx.fillText(t, W - 12, 22 + i * 18));
+  ctx.textAlign = 'left';
   if (hudMsg.text && time < hudMsg.until) {               // rövid jelzés középen felül
     ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
     const w = ctx.measureText(hudMsg.text).width + 24;
@@ -2528,6 +2630,7 @@ function frame(now) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
+  earnTick(dt);                                      // fizetés: iroda/gyár asztalánál ülve
   updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
   updateTraffic(dt);                                 // a forgalom lépése (házban nem)
   checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
@@ -2538,12 +2641,14 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+loadEconomy();                                        // pénztárca, szatyor, hűtők
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { player, net, netState, netReceive, updatePlayer, keys,
+  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, loadEconomy, saveEconomy, earnTick,
+    player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
     screenToWorld, isTap, handleTap, navSet, navClear, navStepFoot, get nav() { return nav; },

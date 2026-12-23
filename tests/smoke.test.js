@@ -2037,6 +2037,79 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   return best.n >= 10 && avg <= 30;   // helyben ~6 ms, CI-n ~14 ms
 })());
 
+// --- Gazdasági egység: pénztárca, kosár, szatyor, hűtő (bolt-konyha, 1. feladat) ---
+(() => {
+  const E = G;
+  const reset = () => { E.player.money = 500; for (const k of Object.keys(E.player.bag)) delete E.player.bag[k]; for (const k of Object.keys(E.player.basket)) delete E.player.basket[k]; for (const k of Object.keys(E.fridges)) delete E.fridges[k]; E.player.holding = ''; E.player.sitting = null; E.player.inHouse = null; E.player.ate = 0; };
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  check('economy: FOODS egész Ft árakkal (kifli 40, tojas 60, croissant 90)', !!E.FOODS && E.FOODS.kifli.price === 40 && E.FOODS.tojas.price === 60 && E.FOODS.croissant.price === 90 && Object.values(E.FOODS).every(f => Number.isInteger(f.price) && f.label));
+  reset();
+  check('economy: induló pénz 500 Ft', E.player.money === 500);
+  check('economy: basketAdd ismeretlenre nem', E.basketAdd('kavics') === false && E.basketTotal() === 0);
+  for (let i = 0; i < 9; i++) E.basketAdd('kifli');
+  check('economy: a 10. darab nem kerül a kosárba (≤ 9/fajta)', E.basketAdd('kifli') === false && E.player.basket.kifli === 9);
+  E.basketRemove('kifli'); E.basketRemove('kifli'); E.basketRemove('kifli'); E.basketRemove('kifli'); E.basketRemove('kifli'); E.basketRemove('kifli');
+  E.basketAdd('tojas');
+  check('economy: basketTotal = összeg (3 kifli + 1 tojás = 180)', E.basketTotal() === 180);
+  E.basketRemove('tojas');
+  check('economy: basketRemove a nullát törli a kosárból', !('tojas' in E.player.basket));
+  E.basketAdd('tojas');
+  let r = E.checkout();
+  check('economy: checkout elég pénznél levon, szatyorba önt, kosár üres', r.ok === true && E.player.money === 320 && E.player.bag.kifli === 3 && E.player.bag.tojas === 1 && sum(E.player.basket) === 0);
+  reset(); E.player.money = 100; for (let i = 0; i < 3; i++) E.basketAdd('croissant');
+  r = E.checkout();
+  check('economy: kevés pénznél ok:false, üzenet a hiányzó összeggel, minden változatlan', r.ok === false && /Nincs elég pénz: kell 270 Ft/.test(r.msg) && E.player.money === 100 && E.player.basket.croissant === 3 && sum(E.player.bag) === 0);
+  reset(); r = E.checkout();
+  check('economy: üres kosárnál ok:false', r.ok === false && E.player.money === 500);
+  reset(); E.player.bag.kifli = 2; E.player.bag.tojas = 1;
+  const before = sum(E.player.bag);
+  check('economy: fridgeStash a szatyorból a hűtőbe, darabszám megmarad', E.fridgeStash(7) === true && sum(E.player.bag) + sum(E.fridges[7]) === before);
+  E.fridgeStash(7); E.fridgeStash(7);
+  check('economy: üres szatyorból nincs stash', E.fridgeStash(7) === false && sum(E.fridges[7]) === 3);
+  reset(); E.player.bag.kifli = 30; for (let i = 0; i < 30; i++) E.fridgeStash(1);
+  check('economy: a hűtő ≤ 24 db, a maradék a szatyorban', sum(E.fridges[1]) === 24 && E.player.bag.kifli === 6);
+  reset(); E.fridges[2] = { tojas: 2 }; E.player.holding = 'maci';
+  check('economy: fridgeTake csak üres kézzel', E.fridgeTake(2, 'tojas') === false && E.player.holding === 'maci' && E.fridges[2].tojas === 2);
+  E.player.holding = '';
+  check('economy: fridgeTake a hűtőből a kézbe', E.fridgeTake(2, 'tojas') === true && E.player.holding === 'tojas' && E.fridges[2].tojas === 1);
+  check('economy: fridgeTake ami nincs a hűtőben: nem', E.fridgeTake(2, 'virsli') === false);
+  E.player.ate = 0; E.eatHeld();
+  check('economy: eatHeld törli a kézből és számol', E.player.holding === '' && E.player.ate === 1);
+  E.eatHeld();
+  check('economy: eatHeld üres kézzel nem számol', E.player.ate === 1);
+  // mentés / betöltés
+  reset(); E.player.money = 321; E.player.bag.virsli = 2; E.fridges[5] = { uborka: 4 }; E.saveEconomy();
+  E.player.money = 1; delete E.player.bag.virsli; delete E.fridges[5]; E.loadEconomy();
+  check('economy: mentés/betöltés körút', E.player.money === 321 && E.player.bag.virsli === 2 && E.fridges[5].uborka === 4);
+  for (const k of ['cica.wallet', 'cica.bag', 'cica.fridge']) global.localStorage.setItem(k, '{nem json');
+  E.loadEconomy();
+  check('economy: sérült JSON → alapértékek (500 Ft, üres szatyor/hűtő)', E.player.money === 500 && sum(E.player.bag) === 0 && Object.keys(E.fridges).length === 0);
+  global.localStorage.setItem('cica.wallet', '"-5"'); global.localStorage.setItem('cica.bag', '{"kifli":-3,"kavics":4,"tojas":2.7}'); global.localStorage.setItem('cica.fridge', '[1]');
+  E.loadEconomy();
+  check('economy: érvénytelen értékek (negatív/ismeretlen/tört) kiszűrve', E.player.money === 500 && !('kifli' in E.player.bag) && !('kavics' in E.player.bag) && Number.isInteger(E.player.bag.tojas || 0));
+  global.localStorage.removeItem('cica.wallet'); global.localStorage.removeItem('cica.bag'); global.localStorage.removeItem('cica.fridge');
+  // fizetés
+  reset(); E.player.inHouse = { room: { work: 'iroda' } }; E.player.sitting = 0;
+  E.earnTick(2); const m2 = E.player.money; E.earnTick(3);
+  check('economy: earnTick ülve irodában 5 mp alatt +10', m2 === 500 && E.player.money === 510);
+  E.player.sitting = null; E.earnTick(20);
+  check('economy: állva nincs fizetés', E.player.money === 510);
+  E.player.sitting = 0; E.player.inHouse = { room: { work: false } }; E.earnTick(20);
+  check('economy: otthon (nem iroda/gyár) ülve sincs fizetés', E.player.money === 510);
+  E.player.inHouse = null; E.earnTick(20); E.earnTick(NaN);
+  check('economy: házon kívül nincs fizetés, NaN dt ártalmatlan; a pénz egész, ≥ 0, nem NaN', E.player.money === 510 && Number.isInteger(E.player.money));
+  reset(); E.player.money = 5; E.basketAdd('virsli');
+  check('economy: a pénz sosem negatív (kevés pénz → nincs levonás)', E.checkout().ok === false && E.player.money === 5);
+  // darabszám-megőrzés teljes úton
+  reset(); E.basketAdd('kifli'); E.basketAdd('kifli'); E.basketAdd('tojas'); E.checkout();
+  for (let i = 0; i < 3; i++) E.fridgeStash(9);
+  E.fridgeTake(9, 'kifli'); E.eatHeld();
+  check('economy: darabszám-megőrzés kosár→szatyor→hűtő→kéz→megevett (3 vásárolt = 2 hűtőben + 1 megevett)', sum(E.fridges[9]) === 2 && E.player.ate === 1 && sum(E.player.bag) === 0);
+  check('economy: drawItem az új ételekre nem dob hibát', (() => { try { for (const n of ['kifli', 'tojas', 'croissant', 'repa', 'paradicsom', 'virsli', 'uborka']) E.drawItem(10, 10, n); return true; } catch (e) { console.error(e); return false; } })());
+  check('economy: drawHud a pénzzel/szatyorral nem dob hibát', (() => { try { E.player.bag.kifli = 2; E.drawHud(); return true; } catch (e) { console.error(e); return false; } })());
+  reset(); E.saveEconomy();
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }
