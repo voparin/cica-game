@@ -40,7 +40,8 @@ követi.
   közelében be-/felszállás (autó / ló), járműből kiszállás. **Csónak (ADR-0022):** a partról
   (≤ 120 px) felszállás; a csónakból a víz széléhez közel (≈ 100–125 px-en belül) a part legközelebbi szabad
   pontjára kiszállás – csak olyanra, ahonnan újra beszállhatsz (`BOAT_LAND` = `BOAT_ENTER − 10`, `vehicleReach`) –, különben „Menj a partra a kiszálláshoz” üzenet. Ha kézben tárgy van, az `E` előbb
-  azt teszi le (ismert szabály). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
+  azt teszi le (ismert szabály). **Télen (ADR-0025):** ha semmi más nem érvényes (ajtó, jármű, tárgy, kézbeli
+  szabály), gyalogosan, szabadban, üres kézzel az `E` hóembert épít/folytat (a legalacsonyabb prioritás). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
   erősíti meg (rendel / szövést indít / „Felállok” = áll fel), a fel/le nyíl a menüben lép (ülve nem mozgat);
   az iskolában, irodában és otthon az `E` feláll. Koppintás: a menüsorra = kijelöl + megerősít.
 - **T:** a napszak- és évszakváltás megállítása / elindítása (házban is); érintős módban a bal alsó
@@ -126,6 +127,20 @@ követi.
     `kitchenTable` + `chair`, `exit`. A lakóház szobája 620–720 × 440–520 px (`enterHouse`), kis képernyőn
     `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (széltől ≤ 44, `SIT_RANGE`: étellel a
     kézben a közeli oldalra leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
+- Napszak, évszak, hóember (ADR-0025): a `world.js` tiszta `World.dayInfo(t)` (`{hour, daylight}`) és
+  `World.seasonInfo(t)` (`{id, name, p, next, prev, blend}`; `C.DAY_LEN` 240 s, `C.SEASON_LEN` 480 s, év 1920 s) a
+  közös világórából jön, nincs szerver. **A napszaktól/évszaktól függő kód a `cycleClock()`-ot hívja** (megállítva
+  `frozenT`, különben `worldClock() + cycleOffset`; `T` / `timeButton`, `cica.idofagy`), a lámpák, állatok, forgalom és
+  a szél (`windInfo`) a `worldClock()`-ot. A `?ido=<mp>` a megadott időről indít (a tesztben `setWorldClock`-kal pinelj).
+  Éjszaka: `drawNight` a `drawCity` végén (nappal/házban azonnal visszatér), fényei `nightLights` (≤ `NIGHT_MAX` =
+  60), egy fél felbontású offscreen rétegből `destination-out`-tal kivágva, tartalék: sima sötétítés; **új fényforrást
+  a `nightLights`-ba vegyél fel**. Az ablakfényt a `houseLit`/`drawWindows` adja. Évszakos `drawTree`
+  (`treeTint`/`treeSway`), `snowCover(t)` a talajon, a `drawLeaves` részecskék (`LEAF_MAX` 80, `FLAKE_MAX` 120) a
+  `drawNight` előtt rajzolódnak. HUD: `drawSkyHud`/`skyHudText`. **Hóember:** `snowmen` (`cica.snowmen`, ≤ 40),
+  `canBuildSnowman`/`buildSnowman`, `snowmanMelt`, `drawSnowman`; a rajzlistában `'hoember'`; **mint minden új,
+  világban álló elem, a `buildDrawList`-be és a `collectObstacles`/`isBlocked`-ba is felvéve** (`collideSnowmen`
+  a gyalogos ütközéshez). Helyi, nem hálózati, a szerver változatlan. Perf-őr: a smoke teszt a `drawCity` 4K
+  kimenetét éjjel és mind a négy évszakban méri.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró

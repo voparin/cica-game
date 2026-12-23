@@ -2,6 +2,27 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.24.0 – 2026-12-23
+
+- Új: napszak. Egy nap 240 mp; éjjel besötétedik a világ, a fények kivilágítanak: a városi lámpák, a házak
+  ablakai, az autók fényszórója (a játékosé, a forgalmié, a többi játékosé) és a csónak lámpája. Hajnal és
+  alkonyat sima átmenettel. Bal alul napszak- és évszak-jelző (pl. `🌙 01:00 · 🍂 ősz`).
+- Új: évszakok. Egy évszak 480 mp (év = 1920 mp): tavasz (virágzó fák), nyár, ősz (sárga–piros, ritkuló
+  lomb), tél (kopasz, havas fák, hótakaró a talajon; úton és vízen nincs hó). Az átmenet sima.
+- Új: őszi szél. Ősszel széllökések fújják a falevelet (a fák koronája ring), télen hópelyhek hullanak.
+- Új: hóember télen. Gyalogosan, szabadban, üres kézzel az `E` (a legalacsonyabb prioritású: ajtó, jármű,
+  tárgy előbb) a játékos elé hóembert épít, 3 szintben (nagy gömb, közepes gömb, fej orral és kalappal);
+  befejezetlen mellett folytatja. Legfeljebb 40 hóember, a legrégebbi eltűnik; kikerüli az útkereső, gyalog
+  nem lehet átmenni rajta; tavasszal elolvad. Mentés: `cica.snowmen`.
+- Új: az idő megállítása. `T` billentyű (házban is) vagy érintős gomb (bal alul, csak szabadban) megállítja
+  / újraindítja a napszak- és évszakváltást; a HUD szünet-jelet mutat. Csak a napszakot/évszakot állítja:
+  a lámpák, állatok, forgalom és a szél tovább megy. Mentés: `cica.idofagy`.
+- Hibakereséshez: `?ido=<mp>` a megadott világidőről indít (az idő onnan halad tovább).
+- Ismert: a hóember és a megállítás csak helyi (a többiek nem látják / nem állnak meg); nincs időjárás
+  (eső, köd); a házak belseje nem változik; megállított időben a szél tovább fúj; a fények nem vetnek
+  árnyékot; a játékos névfelirata havas talajon nappal nehezen olvasható; az érintős megállító gomb házban
+  nincs (ott a `T`); valódi telefonon a teljesítmény nincs kimérve. Szerver-, hálózati és világváltozás nincs.
+
 ## 0.23.0 – 2026-12-23
 
 - Javítás: leülés. Az asztal mellett állva arra az oldalra ülsz, amelyikhez a legközelebb vagy (É/D/Ny/K),
