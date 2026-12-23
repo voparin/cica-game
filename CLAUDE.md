@@ -90,6 +90,20 @@ követi.
   az `onUse` a szobában: ágy (E → alvás, `inBed`), szekrény (E → `holding`, egy
   tárgy a kézben), kijárat (E). A `hold`/`bed` a hálózaton is megy (a szerver
   `cleanState`-je átengedi), így a többiek is látják.
+- Gazdaság és szobák (ADR-0023): a `game.js` kliens-oldali gazdasági egysége: `FOODS` (ár/címke), `player.money`
+  (induló 500 Ft), `player.basket` (kosár) / `player.bag` (szatyor), `fridges[houseSeed]` (hűtő, ≤ 24 db);
+  `checkout`, `fridgeStash`/`fridgeTake`/`useFridge`, `eatHeld`, `earnTick` (iroda/gyár asztalánál ülve 5 mp-enként
+  +10 Ft). Mentés localStorage-ban: `cica.wallet`, `cica.bag`, `cica.fridge` (`loadEconomy`/`saveEconomy`); a
+  kézben tartott étel nincs mentve. Nincs hálózat/szerver: a pénz, szatyor, hűtő, evés helyi. A HUD-ot a
+  `drawEconomyHud` rajzolja (pénz, szatyor, kosár, üzenet), minden szobában. A zónák **egy elrendezés-függvényből**
+  jönnek, amit a rajz és az `onUse` is használ – **új zónát oda vegyél fel**:
+  - `shopLayout(rw, rh)` (+ `drawShop`): `shelves`, `goods`, `counter`, `basketSpot`, `exit`. `E`: kijárat (≤ 40) →
+    áru (≤ 40, egy darab a kosárba) → pult (≤ 56, `checkout`) → kosárzóna (≤ 40, utolsó tétel vissza). A kosár
+    belépéskor/kilépéskor törlődik.
+  - `homeLayout(rw, rh)` (a `bedroomLayout` ide delegál): ágy, szőnyeg, szekrény + `items`, `fridge`,
+    `kitchenTable` + `chair`, `exit`. A lakóház szobája 620–720 × 440–520 px (`enterHouse`), kis képernyőn
+    `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (≤ 52: étellel a
+    kézben leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró

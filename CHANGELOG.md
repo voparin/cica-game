@@ -2,6 +2,28 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.22.0 – 2026-12-23
+
+- Új: bolt kosárral és pénztárral. A pékpolcon új áru (kifli, tojás, croissant) a répa, paradicsom,
+  virsli, uborka mellett. Az áru mellett az `E` egy darabot tesz a kosárba (legfeljebb 9 db/fajta), a
+  bal alsó kosárzónánál az `E` kiveszi az utolsó tételt; a pultnál (kasszagép) az `E` kifizeti a kosarat
+  a pénztárcából, az áru a szatyorba kerül. Nincs elég pénz → „Nincs elég pénz: kell N Ft”, a kosár
+  marad. A boltból kilépéskor a kosár törlődik (nincs lopás).
+- Új: pénztárca. Induló 500 Ft; jobb felül látszik a pénz, a szatyor és a kosár. Iroda/gyár asztalánál
+  ülve 5 mp-enként +10 Ft fizetés. Az árak fixek (kifli 40, tojás 60, croissant 90, répa 50, paradicsom
+  70, virsli 120, uborka 60 Ft).
+- Új: nagyobb otthon konyhával. A lakóház szobája 620–720 × 440–520 px (a seedből), szabványos arányú
+  ággyal, szőnyeggel és szekrénnyel marad; a jobb felső sarokban kétajtós hűtő, asztal és szék. A
+  hűtőnél az `E` a szatyorból betesz egy darabot, vagy (üres szatyornál) kivesz egyet a kézbe, étellel a
+  kézben visszateszi; a hűtő házanként külön, ≤ 24 db. Étellel a kézben az asztalnál az `E` leültet, és
+  3 mp alatt, 3 harapással megeszed az ételt (az étel kicsinyedik, morzsa hull). Kis képernyőn az otthon
+  kicsinyítve fér ki.
+- Mentés: a pénz, a szatyor és a hűtő a böngészőben (localStorage: `cica.wallet`, `cica.bag`,
+  `cica.fridge`) marad meg; a kliens nem tölt fel haladást. Szerver-, hálózati és világváltozás
+  nincs, szerver-kiadás nem kell.
+- Ismert: a kézben tartott étel nincs mentve (újratöltéskor elvész); az evés csak a szobában látszik, a
+  többiek az ajtónál állva látják a játékost; pénzt csak az iroda/gyár asztalánál lehet keresni.
+
 ## 0.21.0 – 2026-12-22
 
 - Új: csónak a tavakban. Minden tóban 1 (nagyobb tóban 2) kis fa evezős csónak ring a part közelében
