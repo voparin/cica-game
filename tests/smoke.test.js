@@ -2465,7 +2465,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const TYPES = ['iskola', 'etterem', 'iroda', 'gyar', 'lakohaz'], SIZE = { iskola: [76, 40], etterem: [112, 64], iroda: [104, 56], gyar: [110, 70], lakohaz: [130, 73] };
   const layout = (type, rw, rh) => type === 'iskola' ? E.schoolLayout(rw, rh) : type === 'etterem' ? E.restaurantLayout(rw, rh) : type === 'lakohaz' ? E.homeLayout(rw, rh) : E.workLayout(rw, rh, type);
   const tables = (type, L) => type === 'iskola' ? L.desks : type === 'lakohaz' ? [L.kitchenTable] : L.tables;
-  const enter = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type }); const r = P.inHouse, L = layout(type, r.rw, r.rh); return { r, L, T: tables(type, L) }; };
+  const enter = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type }); const r = P.inHouse, L = layout(type, r.rw, r.rh); r.occupied = []; return { r, L, T: tables(type, L) }; };
   const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32(i, 78) >>> 0);
   const corners = type => type === 'lakohaz' ? [[620, 440], [720, 440], [620, 520], [720, 520]] : [[520, 380], [599, 380], [600, 380], [640, 380], [520, 480], [640, 480]];
   const sizes = type => corners(type).concat(seeds.map(s => { const { r } = enter(type, s); return [r.rw, r.rh]; }));
@@ -2757,6 +2757,120 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       return true;
     } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
   });
+  // --- 4. feladat: NPC-k a szobákban ---
+  const NT = ['iskola', 'etterem', 'bolt', 'iroda', 'gyar'], TS = [0, 0.7, 3.3, 8, 17.9, 42, 123.4, 1e4 + 0.5, 1.77e9];
+  const npcRoom = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type }); return P.inHouse; };   // itt az NPC-k helye foglalt
+  const RANGE = { iskola: [3, 5], etterem: [2, 4], iroda: [2, 3], gyar: [2, 3], bolt: [0, 0] };
+  const ACTS = ['ir', 'olvas', 'eszik', 'szov', 'setal', 'valaszt', 'all'];
+  const everyRoom = f => NT.every(type => seeds.every(seed => f(npcRoom(type, seed), type, seed)));
+  test('npc: determinisztikus (két hívás egyenlő, Math.random nélkül), nem módosítja a szobát', () => {
+    const rnd = Math.random, dn = Date.now;
+    const rooms = NT.flatMap(type => seeds.slice(0, 40).map(seed => npcRoom(type, seed)));
+    Math.random = () => { throw new Error('Math.random'); }; Date.now = () => { throw new Error('Date.now'); };
+    try {
+      return rooms.every(r => { const b = JSON.stringify(r); return TS.every(t => JSON.stringify(E.roomNpcs(r, t)) === JSON.stringify(E.roomNpcs(r, t))) && JSON.stringify(r) === b; });
+    } finally { Math.random = rnd; Date.now = dn; }
+  });
+  test('npc: darabszám típusonként (a teljes tartomány előfordul), lakóházban 0', () => {
+    const seen = {};
+    if (!everyRoom((r, type) => {
+      const N = E.roomNpcs(r, 5), sit = N.filter(n => n.seat).length, stand = N.length - sit, [lo, hi] = RANGE[type];
+      (seen[type] = seen[type] || new Set()).add(type === 'bolt' ? stand - 1 : sit);
+      if (type === 'bolt') return sit === 0 && stand >= 3 && stand <= 4;                    // 2–3 vásárló + eladó
+      return sit >= lo && sit <= hi && stand === (type === 'iskola' || type === 'etterem' ? 1 : 0);   // tanár / pincér
+    })) return false;
+    if (seen.iskola.size !== 3 || seen.etterem.size !== 3 || seen.bolt.size !== 2 || seen.iroda.size !== 2 || seen.gyar.size !== 2) return false;
+    return seeds.slice(0, 20).every(seed => E.roomNpcs(npcRoom('lakohaz', seed), 5).length === 0 && E.occupiedSeats(P.inHouse).length === 0);
+  });
+  test('npc: mezők, falakon belül, a kijárattól ≥ 40 px, bútorban nem áll (minden szoba, sok időpont)', () => everyRoom((r, type) => {
+    const S = type === 'bolt' ? E.shopLayout(r.rw, r.rh) : null, solid = S ? [...S.shelves, S.counter, S.basketSpot] : E.roomTables(r);
+    return TS.every(t => E.roomNpcs(r, t).every(n => [n.x, n.y, n.a].every(Number.isFinite) && typeof n.color === 'string' && ACTS.includes(n.act)
+      && n.x >= 14 && n.y >= 14 && n.x <= r.rw - 14 && n.y <= r.rh - 14 && Math.hypot(n.x - r.exit.x, n.y - r.exit.y) >= 40 && solid.every(z => edge(z, n.x, n.y) >= 6)));
+  }));
+  test('npc: az ülők valódi, egymástól különböző ülőhelyen, az asztal felé néznek; az occupiedSeats ezeket adja', () => everyRoom((r, type) => {
+    const T = E.roomTables(r), sit = E.roomNpcs(r, 9).filter(n => n.seat), occ = E.occupiedSeats(r);
+    if (occ.length !== sit.length || new Set(occ.map(o => o.table + o.side)).size !== occ.length) return false;
+    const free = E.freeSeats(type, layout(type, r.rw, r.rh), r.rw, r.rh, occ);
+    return sit.every(n => {
+      const s = E.seatsOf(T[n.seat.table]).find(z => z.side === n.seat.side);
+      return s.x === n.x && s.y === n.y && s.face === n.a && occ.some(o => o.table === n.seat.table && o.side === n.seat.side)
+        && !free.some(f => Math.hypot(f.x - n.x, f.y - n.y) < 22) && sit.every(m => m === n || Math.hypot(m.x - n.x, m.y - n.y) >= 22);
+    }) && free.length > 0;
+  }));
+  test('npc: a játékos az NPC helyénél állva másik (szabad) oldalra ül, az NPC-re sosem', () => ['iskola', 'etterem', 'iroda', 'gyar'].every(type => seeds.slice(0, 40).every(seed => {
+    const r = npcRoom(type, seed);
+    return E.roomNpcs(r, 0).filter(n => n.seat).every(n => {
+      P.holding = ''; P.ix = n.x; P.iy = n.y; E.onUse();
+      const s = P.seat, ok = !!s && Math.hypot(s.x - n.x, s.y - n.y) >= 22; P.sitting = null; P.seat = null; return ok;
+    });
+  })));
+  test('npc: az ülők a helyükön maradnak, a sétálók mozognak, ugrás nélkül (≤ 80 px/s)', () => everyRoom((r, type, seed) => {
+    if (seeds.indexOf(seed) >= 40) return true;
+    const A = E.roomNpcs(r, 0), moved = A.map(() => 0); let prev = A;
+    for (let t = 0.1; t < 60; t += 0.1) {
+      const B = E.roomNpcs(r, t); if (B.length !== A.length) return false;
+      for (let i = 0; i < B.length; i++) { const d = Math.hypot(B[i].x - prev[i].x, B[i].y - prev[i].y); moved[i] += d; if (d > 8.01) return false; }
+      prev = B;
+    }
+    const walkers = A.map((n, i) => i).filter(i => !A[i].seat && moved[i] > 100).length;
+    return A.every((n, i) => !n.seat || moved[i] === 0) && walkers === (type === 'bolt' ? A.length - 1 : type === 'iskola' || type === 'etterem' ? 1 : 0);
+  }));
+  test('npc: a tevékenységek helyén: írás/olvasás, evés étellel, szövés növő szövettel, választás áruval, tanár a táblánál', () => {
+    const all = (type, f) => seeds.slice(0, 30).every(seed => { const r = npcRoom(type, seed), N = []; for (let t = 0; t < 90; t += 0.5) N.push(E.roomNpcs(r, t)); return f(r, N); });
+    const acts = N => new Set(N.flat().map(n => n.act));
+    return ['iskola', 'iroda'].every(type => all(type, (r, N) => { const a = new Set(N.flat().filter(n => n.seat).map(n => n.act)); return a.has('ir') && a.has('olvas') && a.size === 2; }))
+      && all('iskola', (r, N) => { const b = E.schoolLayout(r.rw, r.rh).board, T = N.map(x => x.find(n => !n.seat)); return T.every(n => Math.abs(n.x - b.x) <= b.w / 2 && n.y > b.y && n.y < b.y + b.h) && T.some(n => n.act === 'ir') && T.some(n => n.act === 'setal'); })
+      && all('etterem', (r, N) => N.flat().filter(n => n.seat).every(n => n.act === 'eszik' && menuNames.includes(n.item) && n.p >= 0 && n.p <= 1) && acts(N).has('setal'))
+      && all('gyar', (r, N) => N.flat().every(n => n.act === 'szov' && E.WEAVE[n.item] && n.p >= 0 && n.p <= 1) && N[4].some((n, i) => N[5][i].p > n.p))
+      && all('bolt', (r, N) => acts(N).has('valaszt') && acts(N).has('setal') && N.flat().some(n => n.act === 'setal' && E.FOODS[n.item]));
+  });
+  test('npc: hibás idő (NaN, negatív, végtelen) ártalmatlan', () => NT.every(type => { const r = npcRoom(type); return [NaN, -7.3, Infinity, undefined].every(t => E.roomNpcs(r, t).every(n => Number.isFinite(n.x) && Number.isFinite(n.y) && (n.p === undefined || (n.p >= 0 && n.p <= 1)))); }));
+  test('npc: rajz NaN nélkül, mindenki a helyén, y szerint rendezve a játékossal (állva), név csak a játékosé', () => {
+    P.name = 'JATEKOS';
+    try {
+      return NT.every(type => seeds.slice(0, 15).every(seed => {
+        const r = npcRoom(type, seed), ox = E.W / 2 - r.rw / 2, oy = E.H / 2 - r.rh / 2;
+        for (const y of [30, r.rh / 2, r.rh - 40]) {
+          P.ix = 30; P.iy = y; const heads = [], names = []; let tr = [0, 0];
+          const w = watch(() => {
+            const ar = ctxStub.arc, tl = ctxStub.translate, ft = ctxStub.fillText;
+            ctxStub.translate = (...a) => { tl(...a); tr = a; }; ctxStub.arc = (...a) => { ar(...a); if (a[0] === 0 && a[1] === -22 && a[2] === 6) heads.push([tr[0] - ox, tr[1] - oy]); };
+            ctxStub.fillText = (...a) => { ft(...a); if (a[0] === 'JATEKOS') names.push(a); };
+            E.drawInterior();
+          });
+          const N = E.roomNpcs(r, 0);
+          if (w.bad || heads.length !== N.length + 1 || names.length !== 1) return false;
+          for (let i = 1; i < heads.length; i++) if (heads[i][1] < heads[i - 1][1] - 4) return false;      // (a testringás ≤ 2 px)
+          if (!heads.some(([a, b]) => Math.abs(a - 30) < 0.01 && Math.abs(b - y) < 0.01)) return false;
+        }
+        return true;
+      }));
+    } finally { P.name = 'Szofi'; }
+  });
+  test('npc: NPC-vel közös asztalnál ülve is hibátlan a rajz (minden szabad hely)', () => ['iskola', 'etterem', 'iroda', 'gyar'].every(type => seeds.slice(0, 15).every(seed => {
+    const r = npcRoom(type, seed);
+    return E.freeSeats(type, layout(type, r.rw, r.rh), r.rw, r.rh, E.occupiedSeats(r)).every(s => {
+      P.sitting = s.table; P.seat = s; if (type === 'gyar') { P.weave.kind = 'zokni'; P.weave.t = 4; }
+      const w = watch(() => E.drawInterior()); P.sitting = null; P.seat = null; P.weave.kind = null; P.weave.t = 0; return !w.bad && w.n > 50;
+    });
+  })));
+  test('npc: közös szövőszéken két külön, egymást nem fedő szövet (a dolgozóé és a játékosé)', () => {
+    const r = npcRoom('gyar'), n = E.roomNpcs(r, 0)[0], t = E.roomTables(r)[n.seat.table];
+    const S = E.loomSlots(t, true, 'w'), Q = E.loomSlots(t, true, 'n'), one = E.loomSlots(t, false, 'n');
+    const inT = z => z.x - z.w / 2 >= t.x - t.w / 2 && z.x + z.w / 2 <= t.x + t.w / 2 && z.h <= t.h;
+    return [S, Q].every(q => inT(q.npc) && inT(q.me) && !ov(q.npc, q.me)) && S.me.x < S.npc.x && one.me.w === t.w && one.npc.w === t.w;
+  });
+  test('bolt: a polcok közt járható folyosó (≥ 40 px) minden szobaméretnél, az eladó a pult mögött', () => corners('bolt').every(([rw, rh]) => {
+    const L = E.shopLayout(rw, rh), S = L.shelves;
+    return S.every((s, i) => !i || s.y - s.h / 2 - (S[i - 1].y + S[i - 1].h / 2) >= 40) && Math.abs(L.cashier.x - L.counter.x) < L.counter.w / 2 && L.cashier.y < L.counter.y - L.counter.h / 2
+      && L.goods.every(g => S.some(s => Math.abs(g.x - s.x) <= s.w / 2 && Math.abs(g.y - s.y) <= 9));
+  }));
+  test('teljesítmény: drawInterior NPC-kkel minden szobatípusra átlag ≤ 4 ms (kamu ctx)', () => [...NT, 'lakohaz'].every(type => {
+    npcRoom(type); E.drawInterior();
+    const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) E.drawInterior();
+    const avg = Number(process.hrtime.bigint() - t0) / 1e6 / 50; console.log(`  (drawInterior ${type}: ${avg.toFixed(3)} ms)`);
+    return avg <= 4;
+  }));
   reset(); E.showMsg('');
 })();
 
