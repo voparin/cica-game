@@ -405,7 +405,7 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, eating: null, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
 // ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
 // Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
 // (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
@@ -439,14 +439,41 @@ function checkout() {
   saveEconomy();
   return { ok: true, msg: `Kifizetve: ${total} Ft` };
 }
-function fridgeStash(seed) {
-  const f = fridges[seed] || (fridges[seed] = {});
-  if (countSum(f) >= FRIDGE_MAX) return false;
-  const name = Object.keys(player.bag).find(k => player.bag[k] > 0);
-  if (!name) return false;
+// a counts következő meglévő fajtája az `after` után, a FOODS sorrendjében körbe ('' = nincs semmi)
+function nextFood(counts, after) {
+  const ks = Object.keys(FOODS), s = ks.indexOf(after) + 1;
+  for (let i = 0; i < ks.length; i++) { const k = ks[(s + i) % ks.length]; if (counts[k] > 0) return k; }
+  return '';
+}
+let stashLast = '', putBackLast = '';                // az utoljára betett / visszatett fajta (a váltogatáshoz)
+const fridgeFull = seed => countSum(fridges[seed] || {}) >= FRIDGE_MAX;
+function fridgeAdd(seed, name) { const f = fridges[seed] || (fridges[seed] = {}); f[name] = (f[name] || 0) + 1; }
+function fridgeStash(seed) {                         // szatyor → hűtő: egy darab, a fajták sorban váltakoznak
+  const name = nextFood(player.bag, stashLast);
+  if (!name || fridgeFull(seed)) return false;
   if (--player.bag[name] <= 0) delete player.bag[name];
-  f[name] = (f[name] || 0) + 1;
+  fridgeAdd(seed, name); stashLast = name;
   saveEconomy(); return true;
+}
+function fridgePutBack(seed) {                       // kéz → hűtő
+  if (!isFood(player.holding) || fridgeFull(seed)) return false;
+  fridgeAdd(seed, player.holding); putBackLast = player.holding; player.holding = '';
+  saveEconomy(); return true;
+}
+// melyik fajtát vegye ki: elsőre a legtöbb darabút, visszatétel után a soron következőt
+function fridgePick(seed) {
+  const f = fridges[seed] || {};
+  if (putBackLast) return nextFood(f, putBackLast);
+  return Object.keys(FOODS).reduce((b, k) => (f[k] || 0) > (f[b] || 0) ? k : b, '');
+}
+// E a hűtőnél: kézben étel → vissza; szatyorban étel → be; különben ki a kézbe
+function useFridge(seed) {
+  if (isFood(player.holding)) { if (!fridgePutBack(seed)) showMsg('A hűtő tele van'); return; }
+  if (fridgeStash(seed)) return;
+  if (countSum(player.bag)) showMsg('A hűtő tele van');   // ilyenkor is kivehet egyet, különben sosem fogyna a hűtőből
+  const name = fridgePick(seed);
+  if (!name) showMsg('Üres a hűtő');
+  else if (!fridgeTake(seed, name)) showMsg('Tele van a kezed');
 }
 function fridgeTake(seed, name) {
   const f = fridges[seed];
@@ -456,7 +483,15 @@ function fridgeTake(seed, name) {
 }
 function eatHeld() {
   if (!isFood(player.holding)) return false;
-  player.holding = ''; player.ate++; return true;
+  player.holding = ''; player.ate++; putBackLast = ''; return true;
+}
+// evés a konyhaasztalnál: EAT_TIME mp, EAT_BITES harapás. A póz a p = 0..1 haladásból:
+// lift = mennyire van a szájnál, scale = mennyi maradt az ételből, crumbs = a morzsahullás fázisa (0 = nincs)
+const EAT_TIME = 3, EAT_BITES = 3;
+function eatPose(p) {
+  const q = Math.max(0, Math.min(1, p)) * EAT_BITES, bite = Math.min(EAT_BITES - 1, Math.floor(q)), u = q - bite;
+  const eaten = bite + (u > 0.5 ? 1 : 0);              // eddig ennyi harapás; a maradék is jól látszik (1 → 0,75 → 0,5 → 0)
+  return { lift: Math.max(0, Math.sin(Math.PI * u)), scale: eaten >= EAT_BITES ? 0 : 1 - eaten * 0.25, crumbs: u > 0.5 ? (u - 0.5) * 2 : 0 };
 }
 // fizetés: iroda/gyár asztalánál ülve EARN_EVERY mp-enként +EARN_AMOUNT Ft
 function earnTick(dt) {
@@ -542,7 +577,8 @@ function handleTap(sx, sy) {
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
     const r = player.inHouse, ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
-    navSet({ x: Math.max(16, Math.min(r.rw - 16, sx - ox)), y: Math.max(16, Math.min(r.rh - 16, sy - oy)) }, [], true);
+    const k = roomScale(r), lx = W / 2 + (sx - W / 2) / k, ly = H / 2 + (sy - H / 2) / k;
+    navSet({ x: Math.max(16, Math.min(r.rw - 16, lx - ox)), y: Math.max(16, Math.min(r.rh - 16, ly - oy)) }, [], true);
     return;
   }
   let goal = screenToWorld(sx, sy);
@@ -908,10 +944,13 @@ function roomFor(type) {
 // belső szoba a ház seedjéből: méret determinisztikus, a kijárat az alsó fal közepén
 function enterHouse(h) {
   navClear();                                            // a koppintásos cél nem él át belépést
-  const rw = 340 + ((h.seed >>> 3) % 140), rh = 260 + ((h.seed >>> 11) % 120);   // előjeltelen eltolás; elég nagy a berendezéshez
+  const home = (h.type || 'lakohaz') === 'lakohaz';      // a lakóház nagyobb: konyha is van benne
+  const rw = home ? 620 + ((h.seed >>> 3) % 101) : 340 + ((h.seed >>> 3) % 140);   // előjeltelen eltolás; elég nagy a berendezéshez
+  const rh = home ? 440 + ((h.seed >>> 11) % 81) : 260 + ((h.seed >>> 11) % 120);
   player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz'), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
   player.ix = rw / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
-  player.sitting = null; player.inBed = false;           // belépéskor állva kezdünk
+  player.sitting = null; player.inBed = false; player.eating = null;   // belépéskor állva kezdünk
+  stashLast = ''; putBackLast = '';                      // a hűtő fajta-váltogatása elölről indul
   for (const k of Object.keys(player.basket)) delete player.basket[k];   // a bolti kosár nem él át belépést
   if (player.inHouse.room.school) { player.schoolMath = makeMathProblems(); player.schoolWord = randomWord(); }   // iskola: belépéskor új matek + szó
 }
@@ -919,12 +958,12 @@ function leaveHouse() {
   navClear();
   const b = player.inHouse.back;
   for (const k of Object.keys(player.basket)) delete player.basket[k];   // kilépéskor a kosár törlődik (nincs lopás)
-  player.inHouse = null;
+  player.inHouse = null; player.eating = null;
   player.x = b.x; player.y = b.y + 18;                   // az ajtó elé, kifelé
 }
 function onUse() {
   if (player.inHouse) {
-    if (player.inBed) return;                            // alvás alatt nincs más
+    if (player.inBed || player.eating) return;           // alvás / evés alatt nincs más
     const r = player.inHouse, L = bedroomLayout(r.rw, r.rh);
     const near = (z, d) => Math.hypot(player.ix - z.x, player.iy - z.y) < d;
     if (r.room && r.room.school) {                       // iskolaterem: pad / tábla / kijárat
@@ -958,12 +997,23 @@ function onUse() {
       if (near(L.exit, 60)) leaveHouse();
       return;
     }
-    if (r.room && r.room.furnished) {                    // lakószoba: ágy / szekrény / kijárat
+    if (r.room && r.room.furnished) {                    // otthon: kijárat / ágy / hűtő / asztal / szekrény
+      if (player.sitting != null) { player.sitting = null; return; }   // ül → feláll
       if (near(L.exit, 40)) { leaveHouse(); return; }
-      if (near(L.bed, 44)) { player.inBed = true; player.sleepT = 0; return; }
+      if (Math.abs(player.ix - L.bed.x) < L.bed.w / 2 + 16 && Math.abs(player.iy - L.bed.y) < L.bed.h / 2 + 16) { player.inBed = true; player.sleepT = 0; return; }
+      if (near(L.fridge, 48)) { useFridge(r.house.seed); return; }
+      if (near(L.kitchenTable, 52)) {                    // étellel a kézben leül és megeszi
+        if (isFood(player.holding)) { player.sitting = 'konyha'; player.eating = { t: 0 }; navClear(); }
+        else showMsg('Hozz ennivalót a hűtőből');
+        return;
+      }
       let best = null, bd = 42;                          // a legközelebbi tárgy a szekrény körül
       for (const it of L.items) { const d = Math.hypot(player.ix - it.x, player.iy - it.y); if (d < bd) { bd = d; best = it; } }
-      if (best) { player.holding = (player.holding === best.name) ? '' : best.name; return; }
+      if (best) {
+        if (isFood(player.holding)) showMsg('Előbb edd meg, vagy tedd a hűtőbe');   // az étel nem cserélődik el (nem veszhet el)
+        else player.holding = (player.holding === best.name) ? '' : best.name;
+        return;
+      }
       if (near(L.exit, 60)) leaveHouse();
       return;
     }
@@ -1002,6 +1052,11 @@ function updateInterior(dt) {
   const r = player.inHouse;
   if (player.inBed || player.sitting != null) navClear();   // alvás/ülés megszakítja a koppintásos utat
   if (player.inBed) { player.sleepT += dt; if (player.sleepT > 2.2) player.inBed = false; return; }   // rövid alvás, majd felkel
+  if (player.eating) {                                   // evés: EAT_TIME után elfogy az étel, és feláll
+    if (dt > 0) player.eating.t += dt;
+    if (player.eating.t >= EAT_TIME) { eatHeld(); player.eating = null; player.sitting = null; }
+    return;
+  }
   if (player.sitting != null) return;                    // ülés közben nincs mozgás (E-vel feláll)
   let dx = 0, dy = 0;
   if (keys.ArrowLeft) dx -= 1; if (keys.ArrowRight) dx += 1;
@@ -1015,25 +1070,31 @@ function updateInterior(dt) {
   player.ix = Math.max(16, Math.min(r.rw - 16, player.ix));   // a falakon belül
   player.iy = Math.max(16, Math.min(r.rh - 16, player.iy));
 }
-// a lakószoba bútor-zónái EGY forrásból (rajz + interakció): szoba-lokális koordináták
-function bedroomLayout(rw, rh) {
-  const w = { x: rw - 70, y: rh / 2, w: 96, h: 150 };   // nyitott szekrény a jobb oldalon
+// az otthon bútor-zónái EGY forrásból (rajz + interakció): szoba-lokális koordináták, x/y a zóna közepe.
+// Ágy bal alul, szőnyeg középen, nyitott szekrény jobb alul, konyha (asztal + hűtő) a jobb felső sarokban.
+function homeLayout(rw, rh) {
+  const bed = { w: 62, h: 131 };                        // 190×90 cm arányban, a hossza az y-tengely mentén
+  const w = { x: rw - 70, y: rh - 95, w: 96, h: 150 };  // nyitott szekrény
   const shelfY = [w.y - w.h / 2 + 34, w.y + 6];         // két polc y-pozíciója
-  const shelves = shelfY.map(y => ({ x: w.x, y, w: w.w - 10 }));
+  const table = { x: rw - 190, y: 100, w: 100, h: 56 };
   return {
-    bed: { x: 60, y: rh / 2, w: 68, h: rh - 90 },
-    rug: { x: rw / 2, y: rh / 2, w: 120, h: 84 },
+    bed: { x: 20 + bed.w / 2, y: rh - 20 - bed.h / 2, w: bed.w, h: bed.h },
+    rug: { x: rw / 2, y: rh / 2, w: 150, h: 100 },
     wardrobe: w,
-    shelves,
+    shelves: shelfY.map(y => ({ x: w.x, y, w: w.w - 10 })),
     items: [                                             // a tárgyak a polcokon, a szekrény területén belül
       { name: 'konyv', x: w.x - 24, y: shelfY[0] },      // felső polc: könyv + társas
       { name: 'tarsas', x: w.x + 22, y: shelfY[0] },
       { name: 'ceruza', x: w.x - 24, y: shelfY[1] },     // alsó polc: ceruzák + maci
       { name: 'maci', x: w.x + 22, y: shelfY[1] },
     ],
+    fridge: { x: rw - 44, y: 60, w: 56, h: 92 },         // magas, kétajtós
+    kitchenTable: table,
+    chair: { x: table.x, y: table.y - 42, w: 30, h: 24 },   // az asztal mögött, a szoba felé néz
     exit: { x: rw / 2, y: rh - 10 },
   };
 }
+function bedroomLayout(rw, rh) { return homeLayout(rw, rh); }   // régi név; a többi szoba a kijárat helyéhez használja
 // az iskolaterem elrendezése EGY forrásból (rajz + interakció): padok rácsban, tábla elöl, kijárat
 function schoolLayout(rw, rh) {
   const cols = 3, rows = 2, desks = [];
@@ -1083,7 +1144,7 @@ function drawItem(sx, sy, name) {
 }
 // a berendezett lakószoba (felülnézet): ox/oy a szoba bal-felső sarka a képernyőn, rw/rh a mérete
 function drawBedroom(ox, oy, rw, rh) {
-  const L = bedroomLayout(rw, rh);
+  const L = homeLayout(rw, rh);
   // ágy
   const b = L.bed; ctx.fillStyle = '#5a3e2b'; ctx.fillRect(ox + b.x - b.w / 2, oy + b.y - b.h / 2, b.w, b.h);
   ctx.fillStyle = '#c9d6e5'; ctx.fillRect(ox + b.x - b.w / 2 + 6, oy + b.y - b.h / 2 + 6, b.w - 12, 30);
@@ -1101,6 +1162,23 @@ function drawBedroom(ox, oy, rw, rh) {
     if (player.holding === it.name) continue;
     drawItem(ox + it.x, oy + it.y, it.name);
   }
+  // konyha: hűtő két ajtóval (fent fagyasztó, lent hűtő), szék, asztal
+  const f = L.fridge, fx = ox + f.x - f.w / 2, fy = oy + f.y - f.h / 2, split = Math.round(f.h * 0.34);
+  ctx.fillStyle = '#9aa6b0'; ctx.fillRect(fx, fy, f.w, f.h);
+  ctx.fillStyle = '#eef3f6'; ctx.fillRect(fx + 3, fy + 3, f.w - 6, split - 4); ctx.fillRect(fx + 3, fy + split + 1, f.w - 6, f.h - split - 6);
+  ctx.fillStyle = '#6d7881'; ctx.fillRect(fx + 8, fy + split - 14, 4, 10); ctx.fillRect(fx + 8, fy + split + 6, 4, 20);   // fogantyúk
+  const c = L.chair;
+  ctx.fillStyle = '#6b4a2c'; ctx.fillRect(ox + c.x - c.w / 2, oy + c.y - c.h / 2, c.w, c.h);
+  ctx.fillStyle = '#8f673f'; ctx.fillRect(ox + c.x - c.w / 2 + 3, oy + c.y - c.h / 2 + 6, c.w - 6, c.h - 6);
+  drawKitchenTable(ox, oy, L);
+}
+// a konyhaasztal tányérral (külön, mert a mögötte ülő fölé újra kirajzoljuk)
+function drawKitchenTable(ox, oy, L) {
+  const t = L.kitchenTable, x = ox + t.x, y = oy + t.y;
+  ctx.fillStyle = '#a87b4c'; ctx.fillRect(x - t.w / 2, y - t.h / 2, t.w, t.h);
+  ctx.fillStyle = '#7d5933'; ctx.fillRect(x - t.w / 2, y + t.h / 2 - 6, t.w, 6);
+  ctx.fillStyle = '#f7f5ef'; ctx.beginPath(); ctx.ellipse(x, y - 6, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#c9c3b4'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, y - 6, 11, 7, 0, 0, Math.PI * 2); ctx.stroke();
 }
 function drawSchool(ox, oy, rw, rh) {
   const L = schoolLayout(rw, rh);
@@ -1235,9 +1313,12 @@ function drawRoomHeader(ox, oy, rw, room) {
   ctx.textBaseline = 'alphabetic';
   return true;
 }
+// az otthon nagy szobája kis képernyőn (telefon) kicsinyítve fér ki, a képernyő közepe körül; a többi szoba 1:1
+function roomScale(r) { return r.room && r.room.furnished ? Math.min(1, (W - 16) / r.rw, (H - 44) / r.rh) : 1; }
 function drawInterior() {
-  const r = player.inHouse;
+  const r = player.inHouse, k = roomScale(r);
   ctx.fillStyle = '#2a2320'; ctx.fillRect(0, 0, W, H);
+  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-W / 2, -H / 2);
   const ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;         // a szoba középre
   ctx.fillStyle = '#4b3f36'; ctx.fillRect(ox, oy, r.rw, r.rh);
   ctx.fillStyle = '#e8d9a0'; ctx.fillRect(ox + r.exit.x - 26, oy + r.exit.y - 14, 52, 20);   // ajtókeret (nagy)
@@ -1258,10 +1339,12 @@ function drawInterior() {
   }
   drawRoomHeader(ox, oy, r.rw, r.room);                                      // fejléc: teljes név + ikon (speciális típusnál)
   if (player.inBed) {
-    const L = bedroomLayout(r.rw, r.rh);
+    const L = homeLayout(r.rw, r.rh);
     drawPerson(ox + L.bed.x, oy + L.bed.y, 0, player.color, player.name, player.holding);
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Zzz…', W / 2, H / 2);
+  } else if (player.eating) {
+    const L = homeLayout(r.rw, r.rh);
+    drawPerson(ox + L.chair.x, oy + L.chair.y + 16, Math.PI / 2, player.color, player.name, player.holding, player.eating.t / EAT_TIME);
+    drawKitchenTable(ox, oy, L);                                                          // az asztal az ülő elé kerül
   } else if (player.sitting != null && r.room && r.room.school) {
     const S = schoolLayout(r.rw, r.rh), d = S.desks[player.sitting] || S.desks[0];
     drawPerson(ox + d.x, oy + d.y - 14, 0, player.color, player.name, player.holding);   // a padnál ülve
@@ -1278,9 +1361,15 @@ function drawInterior() {
   } else {
     drawPerson(ox + player.ix, oy + player.iy, 0, player.color, player.name, player.holding);
   }
+  ctx.restore();
+  if (player.inBed) {                                                                     // alvás: az egész képernyő sötét
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Zzz…', W / 2, H / 2);
+  }
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const hint = (r.room && r.room.school) ? (touchMode ? 'E-gomb' : 'E') + ': pad (szó) / tábla (matek) / kijárat' : (touchMode ? 'E-gomb' : 'E') + ': kijárat';
-  ctx.fillText(hint, 12, 24);
+  const what = r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? 'ágy / szekrény / hűtő / asztal / kijárat' : 'kijárat';
+  ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
+  drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }
 
 // ===== Rajzolás =====
@@ -2272,15 +2361,26 @@ function nameTag(sx, sy, name) {
   ctx.fillStyle = '#fff'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(name, sx, sy - 34);
 }
 // ember: árnyék, fej, törzs (ruha = color); az irány enyhén jelezve
-function drawPerson(sx, sy, a, color, name, holding) {
+// eat (0..1, elhagyható): az evés haladása – a kézbeli étel a szájhoz emelkedik, fogy és morzsázik (eatPose)
+function drawPerson(sx, sy, a, color, name, holding, eat) {
   drawShadow(sx, sy, 10, 5);
   ctx.save(); ctx.translate(sx, sy);
   ctx.fillStyle = color || '#2f6fd0'; ctx.beginPath(); ctx.ellipse(0, -10, 7, 11, 0, 0, Math.PI * 2); ctx.fill();   // törzs/kabát
   ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(0, -22, 6, 0, Math.PI * 2); ctx.fill();                       // fej
   ctx.fillStyle = '#3a2d22'; ctx.fillRect(Math.cos(a) * 3 - 2, -24 + Math.sin(a) * 2, 4, 2);                        // nézési jelzés
   ctx.restore();
-  if (holding) drawItem(sx + 12, sy - 8, holding);       // a kézben tartott tárgy
+  if (holding && eat != null) drawEating(sx, sy, holding, eatPose(eat));
+  else if (holding) drawItem(sx + 12, sy - 8, holding);  // a kézben tartott tárgy
   nameTag(sx, sy, name);
+}
+function drawEating(sx, sy, name, q) {
+  const x = sx + 12 - 9 * q.lift, y = sy - 8 - 10 * q.lift;   // a kéztől a szájig
+  ctx.strokeStyle = '#e8c9a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx + 6, sy - 12); ctx.lineTo(x + 2, y + 3); ctx.stroke();   // kar
+  if (q.scale > 0) { ctx.save(); ctx.translate(x, y); ctx.scale(q.scale, q.scale); drawItem(0, 0, name); ctx.restore(); }
+  if (q.crumbs > 0) {                                    // a szájtól lehulló morzsák
+    ctx.fillStyle = '#e3b768';
+    for (let i = 0; i < 5; i++) ctx.fillRect(sx - 6 + i * 3 + (i - 2) * 2 * q.crumbs, sy - 19 + (8 + (i * 7) % 5) * q.crumbs, 2, 2);
+  }
 }
 // egy jármű-lokális pontot (lx = menetirány, ly = oldal, lz = magasság) a képernyő-horgonyhoz
 // képez: a szöggel a VILÁGBAN forgat, majd izometriába vetít – így a jármű a talajon fekszik (nem dől)
@@ -2553,6 +2653,10 @@ function drawHud() {
   ctx.fillText(lines[0], 12, 22);
   ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
+  drawEconomyHud();
+}
+// jobb felül a pénz/szatyor/kosár, középen felül a rövid üzenet (a házban is ezt rajzoljuk)
+function drawEconomyHud() {
   ctx.font = '14px sans-serif'; ctx.textAlign = 'right';   // jobb felül: pénz, szatyor, kosár
   const eco = [`💰 ${player.money} Ft`];
   if (countSum(player.bag)) eco.push(`Szatyor: ${listCounts(player.bag)}`);
@@ -2689,7 +2793,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, loadEconomy, saveEconomy, earnTick,
+  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
