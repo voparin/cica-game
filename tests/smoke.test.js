@@ -3944,6 +3944,88 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
 })();
 
+// --- Eladás a boltban (falu-terv, 4. feladat) ---
+(() => {
+  const E = G;
+  const clear = o => { for (const k of Object.keys(o)) delete o[k]; };
+  const reset = () => { E.player.money = 500; clear(E.player.bag); clear(E.player.basket); E.player.holding = ''; E.player.sitting = null; E.player.inHouse = null; E.player.riding = null; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('eladás: ' + name, ok); };
+  const shopHouse = () => ({ ...E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'bolt') });
+  const enter = () => { E.enterHouse(shopHouse()); return E.player.inHouse; };
+  const goTo = z => { E.player.ix = z.x; E.player.iy = z.y; };
+  test('SELL_PRICE: répa 25, paradicsom 35, uborka 30, tojás 30, tej 40; a többi nem eladható', () => {
+    const P = E.SELL_PRICE;
+    return P.repa === 25 && P.paradicsom === 35 && P.uborka === 30 && P.tojas === 30 && P.tej === 40 && Object.keys(P).length === 5 && Object.keys(P).every(k => P[k] === Math.round(E.FOODS[k].price / 2 / 5) * 5);
+  });
+  test('sellable: csak a SELL_PRICE-os, nem üres fajták, a FOODS sorrendjében', () => {
+    E.player.bag.kifli = 2; E.player.bag.tej = 1; E.player.bag.repa = 3; E.player.bag.uborka = 0;
+    const s = E.sellable(E.player.bag); return JSON.stringify(s) === JSON.stringify(['tojas', 'repa', 'tej'].filter(k => E.player.bag[k] > 0).sort((a, b) => Object.keys(E.FOODS).indexOf(a) - Object.keys(E.FOODS).indexOf(b)));
+  });
+  test('sellKind: az egész készlet, n × ár, a pénz nő, a készlet nullázódik, üzenet', () => {
+    E.player.bag.repa = 3; const r = E.sellKind('repa');
+    return r.ok && r.n === 3 && r.total === 75 && E.player.money === 575 && !E.player.bag.repa && r.msg === '3 × 25 = 75 Ft';
+  });
+  test('sellKind kétszer: másodszor 0, nincs duplázás', () => {
+    E.player.bag.tej = 2; E.sellKind('tej'); const m = E.player.money; const r = E.sellKind('tej');
+    return !r.ok && r.n === 0 && r.total === 0 && E.player.money === m && m === 580;
+  });
+  test('sellKind: ismeretlen / nem eladható / 0 készlet nem ad pénzt', () => {
+    E.player.bag.kifli = 2; E.player.bag.paradicsom = 0;
+    const rs = ['nincs', 'kifli', 'paradicsom', '', null, undefined, '__proto__', 'constructor'].map(k => E.sellKind(k));
+    return rs.every(r => !r.ok && r.n === 0 && r.total === 0) && E.player.money === 500 && E.player.bag.kifli === 2;
+  });
+  test('sellKind: a kézben lévőt nem adja el', () => {
+    E.player.holding = 'tojas'; E.player.bag.tojas = 1; E.sellKind('tojas');
+    return E.player.holding === 'tojas' && E.player.money === 530;
+  });
+  test('sellKind: sérült készlet (NaN, tört, negatív) nem ad pénzt', () => {
+    for (const v of [NaN, -3, 1.5, Infinity]) { E.player.bag.repa = v; if (E.sellKind('repa').ok || E.player.money !== 500) return false; }
+    return true;
+  });
+  test('shopLayout.sell: a pult mellett, nem fed semmit, falakon belül (300 seed → szobaméretek)', () => {
+    const box = z => ({ l: z.x - z.w / 2, r: z.x + z.w / 2, t: z.y - z.h / 2, b: z.y + z.h / 2 });
+    const ov = (a, b) => { const p = box(a), q = box(b); return p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b; };
+    for (let i = 0; i < 300; i++) {
+      const rw = 340 + (i * 37) % 300, rh = 260 + (i * 53) % 221, L = E.shopLayout(rw, rh), s = L.sell;
+      if (!s || !(s.w > 0 && s.h > 0)) return false;
+      const ex = { x: L.exit.x, y: L.exit.y, w: 52, h: 20 }, bs = L.basketSpot;
+      for (const z of [...L.shelves, L.counter, bs, ex]) if (ov(s, z)) return false;
+      for (const g of L.goods) if (ov(s, { x: g.x, y: g.y, w: 12, h: 12 })) return false;
+      const b = box(s); if (b.l < 0 || b.t < 0 || b.r > rw || b.b > rh) return false;
+      if (Math.hypot(s.x - L.counter.x, s.y - L.counter.y) > 80) return false;
+    }
+    return true;
+  });
+  test('E az eladó-zónánál: az első eladható fajta, üzenet 3 × 25 = 75 Ft, a következő E a következő fajta', () => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh); E.player.bag.repa = 3; E.player.bag.tej = 1; E.player.bag.kifli = 4;
+    goTo(L.sell); E.onUse(); const a = E.hudMsg.text === '3 × 25 = 75 Ft' && E.player.money === 575 && !E.player.bag.repa && E.player.bag.tej === 1;
+    E.onUse(); return a && E.player.money === 615 && !E.player.bag.tej && E.player.bag.kifli === 4 && E.player.inHouse === r;
+  });
+  test('E az eladó-zónánál, nincs eladható: kép + NINCS ELADNI VALÓ, a pénz marad', () => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh); E.player.bag.kifli = 2;
+    goTo(L.sell); E.onUse(); return /NINCS ELADNI VALÓ/.test(E.hudMsg.text) && E.player.money === 500;
+  });
+  test('a pultnál a vásárlás változatlan (a legközelebbi zóna nyer)', () => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh); E.player.bag.repa = 2; E.basketAdd('kifli');
+    goTo(L.counter); E.onUse(); return E.player.money === 460 && E.player.bag.repa === 2 && E.player.bag.kifli === 1;
+  });
+  test('drawShop / drawWordCard eladnivalóval nem dob, a zóna közelében sem', () => {
+    const r = enter(), L = E.shopLayout(r.rw, r.rh); E.player.bag.repa = 3; E.player.bag.tej = 2; goTo(L.sell);
+    E.drawShop(100, 100, r.rw, r.rh); E.drawInterior(); E.drawWordCard(50, 50, 'repa', 'RÉPA'); return typeof E.drawWordCard === 'function';
+  });
+  test('a pénz-HUD nem fedi a fiók-gombot (jobb felül), fekvő telefonon sem', () => {
+    const old = [window.innerWidth, window.innerHeight];
+    try {
+      for (const [w, h] of [[1280, 720], [800, 360], [667, 375], [568, 320]]) {
+        window.innerWidth = w; window.innerHeight = h; E.resize(); E.player.bag.repa = 3; E.player.bag.tej = 1;
+        E.drawEconomyHud(); const b = E.ecoHudBox();
+        if (!b || b.y < E.ACCT_BTN_BOTTOM || b.x + b.w > E.W || b.y + b.h > E.H) return false;
+      }
+      return true;
+    } finally { window.innerWidth = old[0]; window.innerHeight = old[1]; E.resize(); }
+  });
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

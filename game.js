@@ -561,6 +561,21 @@ function basketRemove(name) {
   if (--player.basket[name] <= 0) delete player.basket[name];
   return true;
 }
+// eladás (falu-terv): fix ár = a bolti ár fele, 5-re kerekítve; csak a termény és az állati termék adható el (a kifli, croissant, virsli nem)
+const SELL_PRICE = Object.freeze(Object.fromEntries(['repa', 'paradicsom', 'uborka', 'tojas', 'tej'].map(k => [k, Math.round(FOODS[k].price / 2 / 5) * 5])));
+const hasSellPrice = k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(SELL_PRICE, k);
+const sellN = (bag, k) => { const n = bag[k]; return Number.isSafeInteger(n) && n > 0 ? n : 0; };
+function sellable(bag) { return Object.keys(FOODS).filter(k => hasSellPrice(k) && sellN(bag || {}, k) > 0); }   // a szatyor eladható fajtái, a FOODS sorrendjében
+// az egész készletet eladja egy fajtából (a kézben lévőt nem érinti); nincs büntetés, a második hívás 0
+function sellKind(kind) {
+  const n = hasSellPrice(kind) ? sellN(player.bag, kind) : 0;
+  if (!n) return { ok: false, n: 0, total: 0, msg: '🧺 NINCS ELADNI VALÓ' };
+  const total = n * SELL_PRICE[kind];
+  player.money = Math.min(MONEY_MAX, player.money + total);
+  delete player.bag[kind];
+  saveEconomy();
+  return { ok: true, n, total, msg: `${n} × ${SELL_PRICE[kind]} = ${total} Ft` };
+}
 function checkout() {
   if (!countSum(player.basket)) return { ok: false, msg: 'A kosár üres' };
   const total = basketTotal();
@@ -1438,6 +1453,10 @@ function onUse() {
         return;
       }
       if (best) { if (!basketAdd(best.name)) showMsg('Ebből több nem fér a kosárba'); return; }
+      const dSell = Math.hypot(player.ix - S.sell.x, player.iy - S.sell.y), dCnt = Math.hypot(player.ix - S.counter.x, player.iy - S.counter.y);
+      if (dSell < 56 && dSell < dCnt) {                   // eladó-zóna: sorban az első eladható fajta (a pulthoz közelebb a vásárlás nyer)
+        const k = sellable(player.bag)[0]; showMsg(k ? sellKind(k).msg : sellKind('').msg); return;
+      }
       if (near(S.counter, 56)) { showMsg(checkout().msg); return; }
       return;
     }
@@ -1631,9 +1650,10 @@ function shopLayout(rw, rh) {
   row(['virsli', 'virsli', 'virsli', 'uborka', 'uborka'], y2 - 6);          // középső polc: virsli + uborka
   shelves.push({ x: 50 + (rw - 180) / 2, y: y3, w: rw - 180, h: 18 });       // harmadik polc: a pék (kifli, tojás, croissant)
   ['kifli', 'tojas', 'croissant'].forEach((nm, i) => goods.push({ name: nm, x: 80 + i * 36, y: y3 - 6 }));
-  const counter = { x: rw - 65, y: 200 + e * 0.5, w: 90, h: 40 };            // pult + kasszagép a jobb oldalon
+  const counter = { x: rw - 65, y: 185 + e * 0.5, w: 90, h: 40 };            // pult + kasszagép a jobb oldalon
   return {
     shelves, goods, counter,
+    sell: { x: counter.x, y: counter.y + counter.h / 2 + 23, w: 70, h: 34 },  // az „ELAD” tábla a pult alatt (a szatyor tartalmát veszi meg)
     cashier: { x: counter.x, y: counter.y - counter.h / 2 - 16 },             // az eladó helye a pult mögött
     basketSpot: { x: 50, y: rh - 50, w: 44, h: 30 },                          // kosár-visszatevő zóna (bal alul)
     exit: { x: rw / 2, y: rh - 10 },
@@ -2168,6 +2188,10 @@ function drawShop(ox, oy, rw, rh) {
   ctx.fillStyle = '#3a4048'; ctx.fillRect(cx - 12, cy - c.h / 2 - 4, 26, 18);                      // kasszagép
   ctx.fillStyle = '#9fe0a0'; ctx.fillRect(cx - 9, cy - c.h / 2 - 1, 20, 6);
   ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('PÉNZTÁR (E)', cx, cy + c.h / 2 + 14);
+  const sl = L.sell, sx0 = ox + sl.x, sy0 = oy + sl.y;                                              // „ELAD” tábla: fa tábla, rajta a zsák-kép és a szó
+  ctx.fillStyle = '#e9c46a'; ctx.fillRect(sx0 - sl.w / 2, sy0 - sl.h / 2, sl.w, sl.h);
+  ctx.strokeStyle = '#8a5a1f'; ctx.lineWidth = 2; ctx.strokeRect(sx0 - sl.w / 2, sy0 - sl.h / 2, sl.w, sl.h);
+  ctx.fillStyle = '#5a3a10'; ctx.font = 'bold 15px sans-serif'; ctx.fillText('💰 ELAD', sx0, sy0 + 5);
   const b = L.basketSpot, bx = ox + b.x, by = oy + b.y;
   ctx.fillStyle = '#b98a4a'; ctx.fillRect(bx - b.w / 2, by - b.h / 2, b.w, b.h);                    // kosár
   ctx.strokeStyle = '#7a5a2a'; ctx.lineWidth = 2; ctx.strokeRect(bx - b.w / 2, by - b.h / 2, b.w, b.h);
@@ -2180,7 +2204,20 @@ function drawShop(ox, oy, rw, rh) {
     ctx.fillStyle = 'rgba(20,16,12,0.85)'; ctx.fillRect(ox + rw / 2 - w / 2, oy + 6, w, 22);
     ctx.fillStyle = '#fff'; ctx.fillText(txt, ox + rw / 2, oy + 21);
   }
+  if (Math.hypot(player.ix - sl.x, player.iy - sl.y) < 90) {                                       // a tábla közelében: kártyák az eladható fajtákról (kép + szó + nagy szám)
+    const ks = sellable(player.bag), cw = 64, x0 = Math.min(ox + rw - 8 - cw / 2, sx0 + sl.w / 2 + cw / 2);
+    ks.forEach((k, i) => drawWordCard(x0 - (ks.length - 1 - i) * (cw + 4), sy0 - sl.h / 2 - 8, k, FOODS[k].label.toUpperCase(), `${player.bag[k]} × ${SELL_PRICE[k]}`));
+  }
   ctx.textAlign = 'left';
+}
+// kép + NAGYBETŰS szó kártya (gyerekbarát): a (cx, bottom) alsó középpont fölé rajzol; a `sub` egy nagy szám alatta (pl. „3 × 25”)
+function drawWordCard(cx, bottom, icon, word, sub) {
+  const w = 64, h = sub ? 78 : 58, x = cx - w / 2, y = bottom - h;
+  ctx.fillStyle = 'rgba(255,250,235,0.95)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#8a5a1f'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+  ctx.save(); ctx.translate(cx, y + 20); ctx.scale(1.6, 1.6); drawItem(0, 0, icon); ctx.restore();   // nagy kép
+  ctx.textAlign = 'center'; ctx.fillStyle = '#3a2a10'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(word, cx, y + 44);
+  if (sub) { ctx.font = 'bold 16px sans-serif'; ctx.fillStyle = '#b3261e'; ctx.fillText(sub, cx, y + 68); }
 }
 // iroda/gyár: asztalok + székek
 function drawWork(ox, oy, rw, rh, kind, npcs = []) {
@@ -3970,6 +4007,8 @@ function timeButtonHit(sx, sy) {
   return touchMode && !player.inHouse && sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h;
 }
 // jobb felül a pénz/szatyor/kosár, középen felül a rövid üzenet (a házban is ezt rajzoljuk)
+const ACCT_BTN_BOTTOM = 44;                                // a fiók-gomb alja (px): 8 + ~30 + keret; a pénz-HUD ez alatt kezdődik
+let ecoBox = null;                                         // a legutóbb rajzolt pénz-HUD doboza (teszt: ne fedje a gombot)
 function drawEconomyHud() {
   ctx.font = '14px sans-serif'; ctx.textAlign = 'right';   // jobb felül: pénz, szatyor, kosár
   const eco = [`💰 ${player.money} Ft`];
@@ -3983,8 +4022,11 @@ function drawEconomyHud() {
   const inShop = player.inHouse && player.inHouse.room && player.inHouse.room.shop;   // a boltban a drawShop mutatja a kosarat
   if (countSum(player.basket) && !inShop) eco.push(fit(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`, `Kosár: ${countSum(player.basket)} db – ${basketTotal()} Ft`));
   const ew = Math.min(W - 12, Math.max(...eco.map(t => ctx.measureText(t).width)) + 14);
-  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(W - ew - 6, 6, ew, 8 + eco.length * 18);
-  ctx.fillStyle = '#fff'; eco.forEach((t, i) => ctx.fillText(t, W - 12, 22 + i * 18));
+  const top = ACCT_BTN_BOTTOM + 4;                         // a DOM-os fiók-gomb (jobb felül) alatt, hogy ne fedjék egymást
+  ecoBox = { x: W - ew - 6, y: top, w: ew, h: 36 + (eco.length - 1) * 18 };
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(ecoBox.x, ecoBox.y, ecoBox.w, ecoBox.h);
+  ctx.fillStyle = '#fff'; eco[0] && (ctx.font = 'bold 20px sans-serif', ctx.fillText(eco[0], W - 12, top + 24), ctx.font = '14px sans-serif');   // a pénz nagy számmal
+  eco.slice(1).forEach((t, i) => ctx.fillText(t, W - 12, top + 44 + i * 18));
   ctx.textAlign = 'left';
   if (hudMsg.text && time < hudMsg.until) {               // rövid jelzés középen felül
     ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
@@ -4245,7 +4287,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
+  global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
