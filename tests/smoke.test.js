@@ -832,6 +832,7 @@ check('irodában/gyárban az asztalnál E-re leül, a kijáratnál E-re kilép',
     const L = G.workLayout(G.player.inHouse.rw, G.player.inHouse.rh);
     G.player.ix = L.tables[0].x; G.player.iy = L.tables[0].y; G.onUse();
     if (G.player.sitting !== 0) { G.leaveHouse(); return false; }
+    if (type === 'gyar') G.player.weave.sel = 3;   // a gyárban ülve a menü „Felállok” sora áll fel
     G.onUse(); if (G.player.sitting !== null) { G.leaveHouse(); return false; }
     G.player.ix = L.exit.x; G.player.iy = L.exit.y; G.onUse();
     if (G.player.inHouse) return false;
@@ -2093,6 +2094,9 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   reset(); E.player.inHouse = { room: { work: 'iroda' } }; E.player.sitting = 0;
   E.earnTick(2); const m2 = E.player.money; E.earnTick(3);
   check('economy: earnTick ülve irodában 5 mp alatt +10', m2 === 500 && E.player.money === 510);
+  E.player.inHouse = { room: { work: 'gyar' } }; E.earnTick(20);
+  check('economy: a gyárban az óránkénti fizetés megszűnt (szövésből van bér)', E.player.money === 510);
+  E.player.inHouse = { room: { work: 'iroda' } };
   E.player.sitting = null; E.earnTick(20);
   check('economy: állva nincs fizetés', E.player.money === 510);
   E.player.sitting = 0; E.player.inHouse = { room: { work: false } }; E.earnTick(20);
@@ -2531,7 +2535,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       P.ix = x; P.iy = y; P.holding = type === 'lakohaz' ? 'kifli' : ''; E.onUse();
       if (P.inHouse !== r || P.sitting !== (type === 'lakohaz' ? 'konyha' : i) || !P.seat || P.seat.side !== side) return false;
       if (P.ix !== P.seat.x || P.iy !== P.seat.y) return false;             // a játékos tényleg az ülőhelyen van
-      if (type === 'lakohaz') { for (let k = 0; k < 70; k++) E.updateInterior(0.05); } else { if (type === 'etterem') P.meal.sel = E.MENU.length + 1; E.onUse(); }
+      if (type === 'lakohaz') { for (let k = 0; k < 70; k++) E.updateInterior(0.05); } else { if (type === 'etterem') P.meal.sel = E.MENU.length + 1; if (type === 'gyar') P.weave.sel = 3; E.onUse(); }
       return P.sitting === null && P.seat === null && !P.eating;
     }));
   }));
@@ -2652,10 +2656,90 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       return true;
     } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
   });
-  test('iskola/iroda/gyár/otthon ülése változatlan: E feláll, nincs meal-tétel', () => ['iskola', 'iroda', 'gyar'].every(type => {
+  test('iskola/iroda ülése változatlan: E feláll, nincs meal-tétel', () => ['iskola', 'iroda'].every(type => {
     const { T } = enter(type); [P.ix, P.iy] = at(T[0], 's', 12); E.onUse(); if (P.sitting !== 0) return false;
     keyDown('ArrowDown'); if (P.meal.sel !== 0) return false; E.onUse(); return P.sitting === null;
   }));
+  // --- 3. feladat: gyár – szövőszék, szövés ---
+  const sitGy = (side = 's', ti = 0) => { const { r, T } = enter('gyar'); [P.ix, P.iy] = at(T[ti], side, 12); E.onUse(); return { r, T, t: T[ti] }; };
+  const WK = ['zokni', 'pulover', 'szvetter'];
+  test('WEAVE táblázat és player.weave alapállapot', () => E.WEAVE.zokni.time === 12 && E.WEAVE.zokni.pay === 30 && E.WEAVE.pulover.time === 24 && E.WEAVE.pulover.pay === 70 && E.WEAVE.szvetter.time === 30 && E.WEAVE.szvetter.pay === 90 && P.weave.kind === null && P.weave.sel === 0 && P.weave.t === 0);
+  test('gyárban ülve menü van (fel/le nyíl körbeér: 3 fonal + Felállok), állva nincs', () => {
+    enter('gyar'); if (E.menuActive()) return false;
+    sitGy(); if (!E.menuActive() || P.sitting !== 0) return false;
+    keyDown('ArrowUp'); if (P.weave.sel !== 3) return false;
+    keyDown('ArrowDown'); return P.weave.sel === 0 && E.menuLayout(E.W, E.H).rows.length === 4;
+  });
+  test('szövés: zokni 12 mp alatt kész, pontosan +30 Ft, a gép újra szabad', () => {
+    sitGy(); const m0 = P.money; E.onUse();
+    if (P.weave.kind !== 'zokni' || P.sitting === null) return false;
+    tick(11.5); if (P.weave.kind !== 'zokni' || P.money !== m0) return false;
+    tick(1); return P.weave.kind === null && P.money === m0 + 30 && P.weave.t === 0 && P.sitting === 0;
+  });
+  test('pulóver 24 mp / +70 Ft, szvetter 30 mp / +90 Ft', () => {
+    sitGy(); const m0 = P.money;
+    P.weave.sel = 1; E.onUse(); tick(23.5); if (P.money !== m0) return false; tick(1); if (P.money !== m0 + 70) return false;
+    P.weave.sel = 2; E.onUse(); tick(29.5); if (P.money !== m0 + 70) return false; tick(1); return P.money === m0 + 160;
+  });
+  test('egyszerre egy szövés: a második indítás nem fut, nincs dupla fizetés', () => {
+    sitGy(); const m0 = P.money; E.onUse(); P.weave.sel = 2; E.onUse(); if (P.weave.kind !== 'zokni') return false;
+    const r = E.startWeave('pulover'); if (r.ok) return false;
+    tick(12.5); return P.money === m0 + 30 && P.weave.kind === null;
+  });
+  test('félkész darab felálláskor elvész (üzenet), nincs fizetés', () => {
+    sitGy(); const m0 = P.money; E.onUse(); tick(6); E.showMsg('');
+    P.weave.sel = 3; E.onUse();
+    return P.sitting === null && P.weave.kind === null && P.weave.t === 0 && P.money === m0 && /elveszett/i.test(E.hudMsg.text);
+  });
+  test('belépés/kilépés alapállapot; kilépéskor a félkész elvész', () => {
+    sitGy(); P.weave.sel = 2; E.onUse(); tick(3); E.leaveHouse();
+    if (P.weave.kind !== null || P.weave.sel !== 0 || P.weave.t !== 0) return false;
+    enter('gyar'); return P.weave.kind === null && P.weave.sel === 0;
+  });
+  test('ülve a nyíl nem mozdít (vízszintesen sem), szövés közben sem', () => {
+    sitGy(); E.onUse(); const x = P.ix, y = P.iy;
+    E.keys.ArrowLeft = true; E.keys.ArrowRight = true; tick(1); E.keys.ArrowLeft = false; E.keys.ArrowRight = false;
+    return P.ix === x && P.iy === y;
+  });
+  test('saveEconomy hívódik fizetéskor (localStorage-ban az új pénz)', () => {
+    sitGy(); global.localStorage.setItem('cica.wallet', '1'); E.onUse(); tick(12.5);
+    return global.localStorage.getItem('cica.wallet') === String(P.money);
+  });
+  test('a menüsor koppintása szövést indít', () => {
+    sitGy(); const M = E.menuLayout(E.W, E.H), q = M.rows[1];
+    E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return P.weave.kind === 'pulover';
+  });
+  test('az iroda nem szövőszék: ott nincs menü, E feláll', () => {
+    const { T } = enter('iroda'); [P.ix, P.iy] = at(T[0], 's', 12); E.onUse(); if (E.menuActive()) return false;
+    E.onUse(); return P.sitting === null;
+  });
+  test('NaN/negatív dt ártalmatlan, a pénz sosem negatív', () => {
+    sitGy(); E.onUse(); E.weaveTick(NaN); E.weaveTick(-5); E.weaveTick(Infinity); tick(0.5);
+    return P.money >= 0 && Number.isFinite(P.weave.t) && P.weave.kind === 'zokni';
+  });
+  test('rajz: minden fázisban, minden darab, minden oldal, kis képernyőn is NaN-mentes', () => {
+    try {
+      for (const [w, h] of [[1280, 720], [480, 320]]) {
+        window.innerWidth = w; window.innerHeight = h; E.resize();
+        for (const side of SIDES) for (let i = 0; i < 3; i++) {
+          sitGy(side, i % 3); P.weave.sel = i; E.onUse();
+          for (const secs of [0, 3, 8, 14, 20, 29]) {
+            P.weave.t = Math.min(secs, E.WEAVE[WK[i]].time * 0.999); const wt = watch(() => E.drawInterior()); if (wt.bad || wt.n < 50) return false;
+          }
+        }
+        const lm = watch(() => { for (const k of WK) for (const pr of [0, 0.01, 0.5, 1, 7, -1, NaN]) E.drawLoom(200, 150, 110, 70, k, pr, 3.3); E.drawLoom(200, 150, 110, 70, null, 0, 0); });
+        if (lm.bad) return false;
+      }
+      return true;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('drawLoom az asztal (w×h) határain belül marad', () => WK.every(k => [0.1, 0.6, 1].every(pr => {
+    const t = { x: 200, y: 150, w: 110, h: 70 }; let ok = true, n = 0;
+    const pt = (x, y) => { n++; if (x < t.x - t.w / 2 - 0.5 || x > t.x + t.w / 2 + 0.5 || y < t.y - t.h / 2 - 0.5 || y > t.y + t.h / 2 + 0.5) ok = false; };
+    ctxStub.fillRect = ctxStub.strokeRect = (x, y, w, h) => { pt(x, y); pt(x + w, y + h); }; ctxStub.moveTo = ctxStub.lineTo = pt;
+    try { E.drawLoom(t.x, t.y, t.w, t.h, k, pr, 1.7); } finally { delete ctxStub.fillRect; delete ctxStub.strokeRect; delete ctxStub.moveTo; delete ctxStub.lineTo; }
+    return ok && n > 20;
+  })));
   test('kis képernyőn minden szoba kifér (fejléccel), a koppintás a látott pontra visz', () => {
     try {
       for (const [w, h] of [[800, 360], [667, 375], [480, 320], [1280, 720]]) {

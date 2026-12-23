@@ -405,7 +405,7 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, weave: { sel: 0, kind: null, t: 0 }, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
 // ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
 // Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
 // (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
@@ -499,10 +499,10 @@ function eatPose(p) {
   const eaten = bite + (u > 0.5 ? 1 : 0);              // eddig ennyi harapás; a maradék is jól látszik (1 → 0,75 → 0,5 → 0)
   return { lift: Math.max(0, Math.sin(Math.PI * u)), scale: eaten >= EAT_BITES ? 0 : 1 - eaten * 0.25, crumbs: u > 0.5 ? (u - 0.5) * 2 : 0 };
 }
-// fizetés: iroda/gyár asztalánál ülve EARN_EVERY mp-enként +EARN_AMOUNT Ft
+// fizetés: az iroda asztalánál ülve EARN_EVERY mp-enként +EARN_AMOUNT Ft (a gyárban a szövés fizet)
 function earnTick(dt) {
   const r = player.inHouse && player.inHouse.room;
-  if (!(player.sitting != null && r && r.work)) { earnAcc = 0; return; }
+  if (!(player.sitting != null && r && r.work === 'iroda')) { earnAcc = 0; return; }
   if (!(dt > 0) || !isFinite(dt)) return;
   earnAcc += dt;
   while (earnAcc >= EARN_EVERY) {
@@ -521,7 +521,28 @@ const MENU = [
 const MENU_MAX = 4, ORDER_TIME = 2.5;
 const MENU_ROWS = MENU.length + 2, ROW_EAT = MENU.length, ROW_STAND = MENU.length + 1;
 function resetMeal() { const m = player.meal; m.sel = 0; m.dishes.length = 0; m.eating = null; }
-function menuActive() { const r = player.inHouse; return !!(r && r.room && r.room.dining && player.sitting != null); }
+function menuKind() { const r = player.inHouse; return r && r.room && player.sitting != null ? (r.room.dining ? 'etterem' : r.room.work === 'gyar' ? 'gyar' : null) : null; }
+function menuActive() { return menuKind() !== null; }
+// ===== Gyár: szövőszék, szövés =====
+// player.weave = { sel, kind: null | 'zokni'|'pulover'|'szvetter', t }; a sorok: 3 darab, „Felállok”
+const WEAVE = { zokni: { label: 'Zokni', time: 12, pay: 30 }, pulover: { label: 'Pulóver', time: 24, pay: 70 }, szvetter: { label: 'Szvetter', time: 30, pay: 90 } };
+const WEAVE_KEYS = Object.keys(WEAVE), WEAVE_ROWS = WEAVE_KEYS.length + 1;
+function resetWeave() { const w = player.weave; w.sel = 0; w.kind = null; w.t = 0; }
+function startWeave(kind) {
+  const w = player.weave, d = Object.prototype.hasOwnProperty.call(WEAVE, kind) ? WEAVE[kind] : null;
+  if (!d) return { ok: false, msg: 'Nincs ilyen darab' };
+  if (w.kind) return { ok: false, msg: 'A szövőszék még dolgozik' };
+  w.kind = kind; w.t = 0; return { ok: true, msg: `Szövés: ${d.label} (${d.time} mp)` };
+}
+function weaveTick(dt) {
+  const w = player.weave;
+  if (!w.kind || !(dt > 0) || !isFinite(dt)) return;
+  w.t += dt;
+  const d = WEAVE[w.kind];
+  if (w.t >= d.time) {
+    player.money += d.pay; showMsg(`Kész: ${d.label.toLowerCase()}! +${d.pay} Ft`); w.kind = null; w.t = 0; saveEconomy();
+  }
+}
 function orderDish(name) {
   const m = MENU.find(x => x.name === name);
   if (!m) return { ok: false, msg: 'Nincs ilyen étel' };
@@ -548,8 +569,16 @@ function stepMeal(dt) {
   }
 }
 // a menü-vezérlés, EGY helyen (billentyű, E, koppintás; a 3. feladat is ezt használja)
-function menuNav(dir) { const m = player.meal; m.sel = ((m.sel + (dir < 0 ? -1 : 1)) % MENU_ROWS + MENU_ROWS) % MENU_ROWS; }
+function menuNav(dir) {
+  const m = menuKind() === 'gyar' ? player.weave : player.meal, n = menuKind() === 'gyar' ? WEAVE_ROWS : MENU_ROWS;
+  m.sel = ((m.sel + (dir < 0 ? -1 : 1)) % n + n) % n;
+}
 function menuConfirm() {
+  if (menuKind() === 'gyar') {
+    const w = player.weave;
+    if (w.sel < WEAVE_KEYS.length) showMsg(startWeave(WEAVE_KEYS[w.sel]).msg); else standUp();
+    return;
+  }
   const m = player.meal;
   if (m.sel < MENU.length) { showMsg(orderDish(MENU[m.sel].name).msg); return; }
   if (m.sel === ROW_EAT) { if (m.eating) showMsg('Épp eszel'); else if (!eatDish()) showMsg('Még nincs kész étel'); return; }
@@ -557,15 +586,16 @@ function menuConfirm() {
 }
 // a panel sorai képernyő-koordinátában (nem skálázott): { x, y, w, h, headH, rowH, rows: [{ x, y, w, h, i }] }
 function menuLayout(w, h) {
+  const n = menuKind() === 'gyar' ? WEAVE_ROWS : MENU_ROWS;
   const x = 8, y = 34, headH = 18, pw = Math.max(80, Math.min(230, w - 16));
-  const rowH = Math.max(12, Math.min(24, (h - y - 8 - headH) / MENU_ROWS));
-  const rows = []; for (let i = 0; i < MENU_ROWS; i++) rows.push({ x, y: y + headH + i * rowH, w: pw, h: rowH, i });
-  return { x, y, w: pw, h: headH + MENU_ROWS * rowH, headH, rowH, rows };
+  const rowH = Math.max(12, Math.min(24, (h - y - 8 - headH) / n));
+  const rows = []; for (let i = 0; i < n; i++) rows.push({ x, y: y + headH + i * rowH, w: pw, h: rowH, i });
+  return { x, y, w: pw, h: headH + n * rowH, headH, rowH, rows };
 }
 function menuTap(sx, sy) {                               // igaz, ha a koppintás a panelra esett (választ + megerősít)
   const row = menuLayout(W, H).rows.find(q => sx >= q.x && sx <= q.x + q.w && sy >= q.y && sy < q.y + q.h);
   if (!row) return false;
-  player.meal.sel = row.i; menuConfirm(); return true;
+  (menuKind() === 'gyar' ? player.weave : player.meal).sel = row.i; menuConfirm(); return true;
 }
 function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív biztonságos egész darabszám, korlátokkal
   const out = {};
@@ -1060,7 +1090,7 @@ function onUse() {
       return;
     }
     if (r.room && r.room.work) {                         // iroda/gyár: asztal / kijárat
-      if (player.sitting != null) { standUp(); return; }   // ül → feláll
+      if (player.sitting != null) { if (menuActive()) menuConfirm(); else standUp(); return; }   // gyár: ülve a szövés-menü; iroda: feláll
       if (near(L.exit, 40)) { leaveHouse(); return; }
       const T = workLayout(r.rw, r.rh, r.room.work);
       if (trySit(r, T.tables)) return;
@@ -1124,6 +1154,7 @@ function updateInterior(dt) {
   const r = player.inHouse;
   if (player.inBed || player.sitting != null) navClear();   // alvás/ülés megszakítja a koppintásos utat
   stepMeal(dt);                                          // étterem: rendelések elkészülése, evés
+  weaveTick(dt);                                         // gyár: a szövés haladása, kész darab bére
   if (player.inBed) { player.sleepT += dt; if (player.sleepT > 2.2) player.inBed = false; return; }   // rövid alvás, majd felkel
   if (player.eating) {                                   // evés: EAT_TIME után elfogy az étel, és feláll
     if (dt > 0) player.eating.t += dt;
@@ -1203,7 +1234,10 @@ function pickSeat(tables, rw, rh, px, py, occupied) {
 }
 // a szobában mások által foglalt ülőhelyek ([{ table, side }])
 function occupiedSeats(r) { return r.occupied || []; }
-function standUp() { player.sitting = null; player.seat = null; resetMeal(); }
+function standUp() {
+  if (player.weave.kind) showMsg('A félkész darab elveszett');   // felálláskor/kilépéskor a nem kész szövés nem fizet
+  player.sitting = null; player.seat = null; resetMeal(); resetWeave();
+}
 // leülés a legközelebbi szabad helyre; igaz, ha volt asztal a közelben (ha minden helye foglalt: üzenet, állva marad)
 function trySit(r, tables) {
   const p = pickSeat(tables, r.rw, r.rh, player.ix, player.iy, occupiedSeats(r));
@@ -1437,6 +1471,7 @@ function drawDishes(t, side) {
 }
 // a menü-panel (képernyő-koordinátában, a szobán kívül): kiemelt sor, ár, „Eszem”, „Felállok”
 function drawMenuPanel() {
+  if (menuKind() === 'gyar') { drawWeavePanel(); return; }
   const M = menuLayout(W, H), m = player.meal, fs = Math.max(9, Math.min(13, M.rowH - 5));
   ctx.fillStyle = 'rgba(20,16,12,0.88)'; ctx.fillRect(M.x, M.y, M.w, M.h);
   ctx.font = `bold ${fs}px sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
@@ -1448,6 +1483,20 @@ function drawMenuPanel() {
     ctx.fillStyle = it && player.money < it.price ? '#9c8f80' : '#fff';
     ctx.textAlign = 'left'; ctx.fillText(it ? it.label : q.i === ROW_EAT ? `Eszem (${ready} kész)` : 'Felállok', q.x + 8, cy);
     if (it) { ctx.textAlign = 'right'; ctx.fillText(`${it.price} Ft`, q.x + q.w - 8, cy); }
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+// a szövés-panel: a darabok (idő, bér), „Felállok”; szövés közben a folyamat
+function drawWeavePanel() {
+  const M = menuLayout(W, H), w = player.weave, fs = Math.max(9, Math.min(13, M.rowH - 5));
+  ctx.fillStyle = 'rgba(20,16,12,0.88)'; ctx.fillRect(M.x, M.y, M.w, M.h);
+  ctx.font = `bold ${fs}px sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#e8d9a0'; ctx.fillText(touchMode ? 'Szövés – koppints' : 'Szövés – ↑↓ és E', M.x + 8, M.y + M.headH / 2);
+  for (const q of M.rows) {
+    const k = WEAVE_KEYS[q.i], d = k && WEAVE[k], cy = q.y + q.h / 2;
+    if (q.i === w.sel) { ctx.fillStyle = '#c7563f'; ctx.fillRect(q.x + 2, q.y + 1, q.w - 4, q.h - 2); }
+    ctx.fillStyle = w.kind && d ? '#9c8f80' : '#fff';
+    ctx.textAlign = 'left'; ctx.fillText(d ? `${d.label} (${d.time} mp, +${d.pay} Ft)` : 'Felállok', q.x + 8, cy);
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
@@ -1486,10 +1535,45 @@ function drawShop(ox, oy, rw, rh) {
 // iroda/gyár: asztalok + székek
 function drawWork(ox, oy, rw, rh, kind) {
   const L = workLayout(rw, rh, kind);
-  for (const t of L.tables) {
+  for (let i = 0; i < L.tables.length; i++) {
+    const t = L.tables[i];
     drawStools(ox, oy, t);
     ctx.fillStyle = '#7a6a52'; ctx.fillRect(ox + t.x - t.w / 2, oy + t.y - t.h / 2, t.w, t.h);          // asztallap
     ctx.fillStyle = '#5a4d3a'; ctx.fillRect(ox + t.x - t.w / 2, oy + t.y + t.h / 2 - 4, t.w, 4);        // asztal-él
+    if (kind === 'gyar') {                                                                              // szövőszék; a játékosé a folyamatot mutatja
+      const mine = player.sitting === i && player.inHouse && player.inHouse.room && player.inHouse.room.work === 'gyar' && player.weave.kind;
+      drawLoom(ox + t.x, oy + t.y, t.w, t.h, mine ? player.weave.kind : null, mine ? player.weave.t / WEAVE[player.weave.kind].time : 0, time);
+    }
+  }
+}
+// a darab körvonala egységkoordinátákban ([-1,1]²): zokni (szár + láb), pulóver (rövid ujj), szvetter (hosszú ujj, gombsor)
+const LOOM_SHAPES = {
+  zokni: [[-0.45, -1], [0.15, -1], [0.15, 0.2], [0.95, 0.35], [0.95, 1], [-0.45, 1]],
+  pulover: [[-0.4, -1], [0.4, -1], [0.95, -0.55], [0.8, -0.1], [0.4, -0.35], [0.4, 1], [-0.4, 1], [-0.4, -0.35], [-0.8, -0.1], [-0.95, -0.55]],
+  szvetter: [[-0.4, -1], [0.4, -1], [1, 0.1], [0.75, 0.3], [0.4, -0.25], [0.4, 1], [-0.4, 1], [-0.4, -0.25], [-0.75, 0.3], [-1, 0.1]],
+};
+const LOOM_COLORS = { zokni: '#e07aa6', pulover: '#5aa6d6', szvetter: '#9a6fd0' };
+// szövőszék az asztal (w×h, közép: cx, cy) fölött: keret, kifeszített fonalak, a növő szövet (kind = null: üres gép),
+// p = a folyamat 0–1, tm = idő mp-ben (a vetélő mozgásához). Az asztal határán belül marad. NPC-hez is: drawLoom(x, y, w, h, kind, p, tm)
+function drawLoom(cx, cy, w, h, kind, p, tm) {
+  p = Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0; tm = Number.isFinite(tm) ? tm : 0;
+  const x0 = cx - w / 2, y0 = cy - h / 2, fx = x0 + 8, fw = w - 16, top = y0 + 4, bot = y0 + h - 12;   // fonalmező
+  ctx.fillStyle = '#4a3220'; ctx.fillRect(x0 + 2, y0 + 2, 6, h - 6); ctx.fillRect(x0 + w - 8, y0 + 2, 6, h - 6); ctx.fillRect(x0 + 2, y0 + 2, w - 4, 4);   // keret
+  ctx.strokeStyle = '#d8d0bd'; ctx.lineWidth = 1;
+  for (let i = 0; i <= 10; i++) { const x = fx + 2 + (fw - 4) * i / 10; ctx.beginPath(); ctx.moveTo(x, top + 3); ctx.lineTo(x, bot); ctx.stroke(); }   // lánc
+  if (kind && LOOM_SHAPES[kind]) {
+    const bw = Math.min(fw - 8, 56) / 2, bh = (bot - top - 6) / 2, mx = cx, my = (top + 3 + bot) / 2;
+    const pts = LOOM_SHAPES[kind].map(([u, v]) => [mx + u * bw, my + v * bh]);
+    ctx.save(); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(mx - bw, my - bh, bw * 2, bh * 2);                  // a még üres alak
+    const fh = bh * 2 * p; ctx.fillStyle = LOOM_COLORS[kind]; ctx.fillRect(mx - bw, my + bh - fh, bw * 2, fh);   // a kész (alulról növő) szövet
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)'; for (let y = my + bh - 3; y > my + bh - fh; y -= 3) { ctx.beginPath(); ctx.moveTo(mx - bw, y); ctx.lineTo(mx + bw, y); ctx.stroke(); }   // szövésminta
+    ctx.restore();
+    ctx.strokeStyle = '#6a5a48'; ctx.lineWidth = 1; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
+    const sx = fx + 6 + (fw - 12) * (0.5 + 0.5 * Math.sin(tm * 5)), sy = my + bh - bh * 2 * p;                // vetélő a szövet szélén
+    ctx.fillStyle = '#e8c15a'; ctx.fillRect(Math.max(fx, Math.min(fx + fw - 8, sx - 4)), Math.max(top, Math.min(bot - 3, sy - 1)), 8, 3);
+    ctx.fillStyle = '#2a2320'; ctx.fillRect(x0 + 8, y0 + h - 8, w - 16, 5);                                    // folyamatjelző
+    ctx.fillStyle = '#7fd68c'; ctx.fillRect(x0 + 8, y0 + h - 8, (w - 16) * p, 5);
   }
 }
 // horgolás a játékos előtt: fonalgombolyag + horgolótű + félkész darab
@@ -1520,7 +1604,8 @@ function drawRoomHeader(ox, oy, rw, room) {
 function roomScale(r) { return Math.min(1, (W - 16) / r.rw, (H - (r.room && r.room.furnished ? 44 : 62)) / r.rh); }
 // az ülő játékos a választott helyén, az asztal felé fordulva
 function drawSeatedPlayer(ox, oy, s, eat) {
-  const x = ox + s.x, y = oy + s.y, south = s.side === 's';
+  const weaving = player.weave.kind && player.inHouse && player.inHouse.room && player.inHouse.room.work === 'gyar';   // szövés közben a test enyhén ringik
+  const x = ox + s.x + (weaving ? Math.sin(time * 6) * 1.5 : 0), y = oy + s.y + (weaving ? Math.abs(Math.sin(time * 3)) * -1.5 : 0), south = s.side === 's';
   drawPerson(x, y, s.face, player.color, south ? '' : player.name, player.holding, eat);
   if (south) nameTag(x, y + 52, player.name);                // a D-i oldalon a név a játékos alá kerül, hogy ne takarja az asztalt
 }
@@ -1558,7 +1643,6 @@ function drawInterior() {
     if (r.room.school) { const p = put(34, 17); drawOpenBook(p.x, p.y + 9, player.schoolWord); }               // nyitott könyv (a mai szó)
     else if (r.room.dining) { ctx.save(); ctx.translate(ox, oy); drawDishes(t, s.side); ctx.restore(); }   // a rendelt ételek (üresen: terítés)
     else if (r.room.work === 'iroda') { const p = put(46, 13); drawOpenBook(p.x - 10, p.y + 9); drawItem(p.x + 36, p.y, 'ceruza'); }   // iroda: nyitott könyv + ceruza
-    else if (r.room.work) { const p = put(36, 10); drawCrochet(p.x, p.y); }                                    // gyár: kézimunka
     if (s.side === 's') drawSeatedPlayer(ox, oy, s, eat);                                  // a D-i ülő az asztal előtt van
   } else {
     drawPerson(ox + player.ix, oy + player.iy, 0, player.color, player.name, player.holding);
@@ -2986,7 +3070,7 @@ function frame(now) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (player.inHouse) updateInterior(dt);
   else { updatePlayer(dt); updateDriving(dt); }
-  earnTick(dt);                                      // fizetés: iroda/gyár asztalánál ülve
+  earnTick(dt);                                      // fizetés: iroda asztalánál ülve
   updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
   updateTraffic(dt);                                 // a forgalom lépése (házban nem)
   checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
@@ -3003,7 +3087,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, loadEconomy, saveEconomy, earnTick,
+  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
