@@ -790,7 +790,7 @@ check('iskolában a padnál E-re leül, a kijáratnál E-re kilép', (() => {
   const L = G.schoolLayout(G.player.inHouse.rw, G.player.inHouse.rh);
   G.player.ix = L.desks[0].x; G.player.iy = L.desks[0].y; G.onUse();
   const sat = G.player.sitting === 0;
-  G.onUse(); const stood = G.player.sitting === null;     // újra E → feláll
+  G.player.meal.sel = G.MENU.length + 1; G.onUse(); const stood = G.player.sitting === null;     // „Felállok” sor + E → feláll
   G.player.ix = L.exit.x; G.player.iy = L.exit.y; G.onUse();
   const left = !G.player.inHouse;
   return sat && stood && left;
@@ -818,7 +818,7 @@ check('étteremben az asztalnál E-re leül, a kijáratnál E-re kilép', (() =>
   const L = G.restaurantLayout(G.player.inHouse.rw, G.player.inHouse.rh);
   G.player.ix = L.tables[0].x; G.player.iy = L.tables[0].y; G.onUse();
   const sat = G.player.sitting === 0;
-  G.onUse(); const stood = G.player.sitting === null;     // újra E → feláll
+  G.player.meal.sel = G.MENU.length + 1; G.onUse(); const stood = G.player.sitting === null;     // „Felállok” sor + E → feláll
   G.player.ix = L.exit.x; G.player.iy = L.exit.y; G.onUse();
   const left = !G.player.inHouse;
   return sat && stood && left;
@@ -843,10 +843,10 @@ check('drawBedroom létezik és a lakószoba nem dob hibát', (() => {
   let ok = true; try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
   G.leaveHouse(); return ok && typeof G.drawBedroom === 'function';
 })());
-check('drawRestaurant és a terítés (hús/répa/víz) nem dob hibát (ülve és állva)', (() => {
-  if (typeof G.drawRestaurant !== 'function' || typeof G.drawMeal !== 'function') return false;
+check('drawRestaurant és az ételrajz nem dob hibát (ülve és állva)', (() => {
+  if (typeof G.drawRestaurant !== 'function' || typeof G.drawDish !== 'function') return false;
   const h = G.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'etterem');
-  if (!h) { try { G.drawRestaurant(0, 0, 360, 260); G.drawMeal(100, 100); return true; } catch (e) { return false; } }
+  if (!h) { try { G.drawRestaurant(0, 0, 360, 260); G.drawDish(100, 100, 'husleves'); return true; } catch (e) { return false; } }
   G.player.riding = null; G.enterHouse(h); G.player.sitting = null;
   let ok = true; try { G.drawInterior(); G.player.sitting = 0; G.drawInterior(); } catch (e) { ok = false; console.error(e); }
   G.player.sitting = null; G.leaveHouse(); return ok;
@@ -2327,7 +2327,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   test('iskola/étterem: leülés, felállás és kijárat változatlan', () => ['iskola', 'etterem'].every(type => {
     E.enterHouse({ ...base, type }); const r = E.player.inHouse;
     useAt(type === 'iskola' ? E.schoolLayout(r.rw, r.rh).desks[0] : E.restaurantLayout(r.rw, r.rh).tables[0]); if (E.player.sitting !== 0) return false;
-    E.onUse(); if (E.player.sitting !== null) return false;
+    if (type === 'etterem') E.player.meal.sel = E.MENU.length + 1; E.onUse(); if (E.player.sitting !== null) return false;
     useAt(r.exit); return E.player.inHouse === null;
   }));
   test('a rajz evés közben minden fázisban hibátlan, nincs NaN', () => {
@@ -2531,7 +2531,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       P.ix = x; P.iy = y; P.holding = type === 'lakohaz' ? 'kifli' : ''; E.onUse();
       if (P.inHouse !== r || P.sitting !== (type === 'lakohaz' ? 'konyha' : i) || !P.seat || P.seat.side !== side) return false;
       if (P.ix !== P.seat.x || P.iy !== P.seat.y) return false;             // a játékos tényleg az ülőhelyen van
-      if (type === 'lakohaz') { for (let k = 0; k < 70; k++) E.updateInterior(0.05); } else E.onUse();
+      if (type === 'lakohaz') { for (let k = 0; k < 70; k++) E.updateInterior(0.05); } else { if (type === 'etterem') P.meal.sel = E.MENU.length + 1; E.onUse(); }
       return P.sitting === null && P.seat === null && !P.eating;
     }));
   }));
@@ -2560,15 +2560,102 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       return s.side === side && w.bad === 0 && w.n > 20 && w.tr.some(([x, y]) => Math.abs(x - ox - s.x) < 1e-6 && Math.abs(y - oy - s.y) < 1e-6);
     }));
   }));
-  test('drawMeal minden oldalon a 112×64-es asztalon belül marad', () => {
-    const t = { x: 200, y: 150, w: 112, h: 64 }; let ok = true, n = 0;
-    const pt = (x, y) => { n++; if (Math.abs(x - t.x) > t.w / 2 || Math.abs(y - t.y) > t.h / 2) ok = false; };
-    ctxStub.fillRect = ctxStub.strokeRect = (x, y, w, h) => { pt(x, y); pt(x + w, y + h); };
-    ctxStub.moveTo = ctxStub.lineTo = pt; ctxStub.ellipse = (x, y, a, b) => { pt(x - a, y - b); pt(x + a, y + b); };
-    try { for (const side of SIDES) { const p = E.placeAt(t, side, E.MEAL_BOX.hw, E.MEAL_BOX.hh); E.drawMeal(p.x, p.y); } }
-    finally { for (const o of ['fillRect', 'strokeRect', 'moveTo', 'lineTo', 'ellipse']) delete ctxStub[o]; }
-    return ok && n > 20;
+  // --- 2. feladat: étterem-menü, rendelés, étel az asztalon ---
+  const menuNames = ['limonade', 'palacsinta', 'salata', 'fagyi', 'husleves', 'ranthus'];
+  const sitEt = (side = 's', ti = 0) => { const { r, T } = enter('etterem'); [P.ix, P.iy] = at(T[ti], side, 12); E.onUse(); return { r, T, t: T[ti] }; };
+  const keyDown = k => listeners.keydown({ key: k, preventDefault() {} });
+  const tick = secs => { for (let i = 0; i < Math.round(secs / 0.05); i++) E.updateInterior(0.05); };
+  test('MENU: 6 tétel a megadott névvel és árral', () => E.MENU.map(m => m.name).join() === menuNames.join()
+    && E.MENU.map(m => m.price).join() === '80,120,110,90,150,260' && E.MENU.every(m => m.label && m.name.length <= 12 && /^[a-z]+$/.test(m.name)));
+  test('rendelés: levonja az árat, a tétel 2,5 mp múlva ready; menti a pénzt', () => {
+    sitEt(); const r = E.orderDish('palacsinta');
+    if (!r.ok || P.money !== 380 || P.meal.dishes.length !== 1 || P.meal.dishes[0].ready) return false;
+    if (JSON.parse(localStorage.getItem('cica.wallet')) !== 380) return false;
+    tick(2.3); if (P.meal.dishes[0].ready) return false;
+    tick(0.4); return P.meal.dishes[0].ready === true;
   });
+  test('kevés pénz: nem rendel, üzenet, a pénz változatlan, sosem negatív', () => {
+    sitEt(); P.money = 100; const r = E.orderDish('ranthus');
+    return !r.ok && r.msg === 'Nincs elég pénz: kell 260 Ft' && P.money === 100 && P.meal.dishes.length === 0 && !E.orderDish('husleves').ok && P.money === 100;
+  });
+  test('az 5. tétel: „Tele az asztal”, nincs levonás', () => {
+    sitEt(); P.money = 1000; for (let i = 0; i < 4; i++) if (!E.orderDish('limonade').ok) return false;
+    const r = E.orderDish('fagyi'); return !r.ok && r.msg === 'Tele az asztal' && P.money === 1000 - 320 && P.meal.dishes.length === 4;
+  });
+  test('eatDish: nincs ready → false; ready → 3 mp alatt eltűnik; a legrégebbi ready megy előbb', () => {
+    sitEt(); if (E.eatDish()) return false;
+    E.orderDish('fagyi'); tick(1); E.orderDish('salata'); if (E.eatDish()) return false;   // az első még nem kész
+    tick(1.6); if (!P.meal.dishes[0].ready || P.meal.dishes[1].ready) return false;
+    if (!E.eatDish() || !P.meal.eating) return false;
+    tick(1.5); if (P.meal.dishes.length !== 2) return false;
+    tick(1.6); return P.meal.dishes.length === 1 && P.meal.dishes[0].name === 'salata' && !P.meal.eating && P.sitting !== null;
+  });
+  test('Felállok / belépés / kilépés: a meal üres, a játékos áll', () => {
+    sitEt(); E.orderDish('fagyi'); P.meal.sel = 7; E.onUse();
+    if (P.sitting !== null || P.seat || P.meal.dishes.length || P.meal.sel !== 0 || P.meal.eating) return false;
+    sitEt(); E.orderDish('fagyi'); E.enterHouse({ ...base, type: 'etterem' }); if (P.meal.dishes.length) return false;
+    sitEt(); E.orderDish('fagyi'); E.leaveHouse(); return P.meal.dishes.length === 0 && P.meal.eating === null;
+  });
+  test('ülve a fel/le nyíl a menüt váltja (körbeér), a játékost nem mozdítja', () => {
+    sitEt(); const x = P.ix, y = P.iy; P.meal.sel = 0;
+    keyDown('ArrowDown'); keyDown('ArrowDown'); if (P.meal.sel !== 2) return false;
+    keyDown('ArrowUp'); keyDown('ArrowUp'); keyDown('ArrowUp'); if (P.meal.sel !== E.MENU.length + 1) return false;
+    E.keys.ArrowLeft = true; E.keys.ArrowDown = true; tick(1); E.keys.ArrowLeft = false; E.keys.ArrowDown = false;
+    return P.ix === x && P.iy === y;
+  });
+  test('állva a nyíl nem nyúl a menühöz', () => { enter('etterem'); const s = P.meal.sel; keyDown('ArrowDown'); return P.meal.sel === s; });
+  test('E a kiválasztott sort erősíti meg: rendelés, Eszem, Felállok', () => {
+    sitEt(); P.meal.sel = 2; E.onUse(); if (P.meal.dishes.length !== 1 || P.meal.dishes[0].name !== 'salata' || P.money !== 390) return false;
+    P.meal.sel = E.MENU.length; E.onUse(); if (P.meal.eating) return false;       // még nem kész
+    tick(2.6); E.onUse(); if (!P.meal.eating) return false;
+    P.meal.sel = E.MENU.length + 1; E.onUse(); return P.sitting === null;
+  });
+  test('a menüsor koppintása választ és megerősít; a panelen kívüli koppintás nem mozdít', () => {
+    sitEt(); const M = E.menuLayout(E.W, E.H), row = M.rows[4];
+    E.handleTap(row.x + row.w / 2, row.y + row.h / 2); if (P.meal.sel !== 4 || P.meal.dishes.length !== 1 || P.meal.dishes[0].name !== 'husleves') return false;
+    const x = P.ix, y = P.iy; E.handleTap(E.W - 3, E.H - 3); tick(0.5);
+    if (E.nav.goal || P.ix !== x || P.iy !== y || P.sitting === null) return false;
+    const last = M.rows[M.rows.length - 1]; E.handleTap(last.x + 4, last.y + 4);
+    return P.sitting === null;
+  });
+  test('az ételek a játékos oldalán az asztalon belül maradnak (4 tétel, mind a 4 oldal, 6 étel)', () => {
+    const t = { x: 200, y: 150, w: 112, h: 64 };
+    return SIDES.every(side => {
+      let ok = true, n = 0;
+      const pt = (x, y) => { n++; if (x < t.x - t.w / 2 || x > t.x + t.w / 2 || y < t.y - t.h / 2 || y > t.y + t.h / 2) ok = false; };
+      ctxStub.fillRect = ctxStub.strokeRect = (x, y, w, h) => { pt(x, y); pt(x + w, y + h); };
+      ctxStub.moveTo = ctxStub.lineTo = pt; ctxStub.ellipse = (x, y, a, b) => { pt(x - a, y - b); pt(x + a, y + b); }; ctxStub.arc = (x, y, rr) => { pt(x - rr, y - rr); pt(x + rr, y + rr); };
+      try { E.dishSpots(t, side, 4).forEach((p, i) => E.drawDish(p.x, p.y, menuNames[i])); E.dishSpots(t, side, 4).forEach(p => menuNames.forEach(nm => E.drawDish(p.x, p.y, nm))); }
+      finally { for (const o of ['fillRect', 'strokeRect', 'moveTo', 'lineTo', 'ellipse', 'arc']) delete ctxStub[o]; }
+      return ok && n > 50;
+    });
+  });
+  test('drawDish ≤ 30 px széles, NaN-mentes minden tételre', () => menuNames.every(nm => {
+    let minX = Infinity, maxX = -Infinity, bad = 0;
+    const pt = x => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); if (!Number.isFinite(x)) bad++; };
+    ctxStub.fillRect = ctxStub.strokeRect = (x, y, w) => { pt(x); pt(x + w); bad += [x, y, w].some(v => !Number.isFinite(v)); };
+    ctxStub.moveTo = ctxStub.lineTo = (x, y) => { pt(x); bad += !Number.isFinite(y); }; ctxStub.ellipse = (x, y, a) => { pt(x - a); pt(x + a); }; ctxStub.arc = (x, y, rr) => { pt(x - rr); pt(x + rr); };
+    try { E.drawDish(100, 100, nm); } finally { for (const o of ['fillRect', 'strokeRect', 'moveTo', 'lineTo', 'ellipse', 'arc']) delete ctxStub[o]; }
+    return maxX - minX <= 30 && maxX > minX && !bad;
+  }));
+  test('a menü-panel és az ételek rajza NaN nélkül, kis képernyőn is a vásznon belül', () => {
+    try {
+      for (const [w, h] of [[800, 360], [480, 320], [1280, 720]]) {
+        window.innerWidth = w; window.innerHeight = h; E.resize();
+        for (const side of SIDES) {
+          sitEt(side); P.money = 1000; for (const nm of menuNames.slice(0, 4)) E.orderDish(nm); tick(2.6); E.eatDish(); tick(1);
+          const wt = watch(() => E.drawInterior()); if (wt.bad || wt.n < 50) return false;
+          const M = E.menuLayout(E.W, E.H);
+          if (!M.rows.every(rw => rw.x >= 0 && rw.y >= 0 && rw.x + rw.w <= E.W && rw.y + rw.h <= E.H && rw.h >= 10 && Number.isFinite(rw.w))) return false;
+        }
+      }
+      return true;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('iskola/iroda/gyár/otthon ülése változatlan: E feláll, nincs meal-tétel', () => ['iskola', 'iroda', 'gyar'].every(type => {
+    const { T } = enter(type); [P.ix, P.iy] = at(T[0], 's', 12); E.onUse(); if (P.sitting !== 0) return false;
+    keyDown('ArrowDown'); if (P.meal.sel !== 0) return false; E.onUse(); return P.sitting === null;
+  }));
   test('kis képernyőn minden szoba kifér (fejléccel), a koppintás a látott pontra visz', () => {
     try {
       for (const [w, h] of [[800, 360], [667, 375], [480, 320], [1280, 720]]) {

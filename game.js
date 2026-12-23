@@ -405,7 +405,7 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, schoolWord: '', schoolMath: [], money: 500, bag: {}, basket: {}, ate: 0 };
 // ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
 // Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
 // (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
@@ -511,6 +511,62 @@ function earnTick(dt) {
     saveEconomy();
   }
 }
+// ===== Étterem: menü, rendelés, étel az asztalon =====
+// player.meal = { sel, dishes: [{ name, t, ready }], eating: null | { t, dish } }; a sorok: MENU.length db tétel, „Eszem”, „Felállok”
+const MENU = [
+  { name: 'limonade', label: 'Limonádé', price: 80 }, { name: 'palacsinta', label: 'Palacsinta', price: 120 },
+  { name: 'salata', label: 'Saláta', price: 110 }, { name: 'fagyi', label: 'Fagyi', price: 90 },
+  { name: 'husleves', label: 'Húsleves', price: 150 }, { name: 'ranthus', label: 'Rántott hús', price: 260 },
+];
+const MENU_MAX = 4, ORDER_TIME = 2.5;
+const MENU_ROWS = MENU.length + 2, ROW_EAT = MENU.length, ROW_STAND = MENU.length + 1;
+function resetMeal() { const m = player.meal; m.sel = 0; m.dishes.length = 0; m.eating = null; }
+function menuActive() { const r = player.inHouse; return !!(r && r.room && r.room.dining && player.sitting != null); }
+function orderDish(name) {
+  const m = MENU.find(x => x.name === name);
+  if (!m) return { ok: false, msg: 'Nincs ilyen étel' };
+  if (player.meal.dishes.length >= MENU_MAX) return { ok: false, msg: 'Tele az asztal' };
+  if (!(player.money >= m.price)) return { ok: false, msg: `Nincs elég pénz: kell ${m.price} Ft` };
+  player.money -= m.price; player.meal.dishes.push({ name, t: 0, ready: false }); saveEconomy();
+  return { ok: true, msg: `Rendelés: ${m.label} (${m.price} Ft)` };
+}
+function eatDish() {
+  const m = player.meal;
+  if (m.eating) return false;
+  const d = m.dishes.find(x => x.ready);
+  if (!d) return false;
+  m.eating = { t: 0, dish: d }; return true;
+}
+// a rendelések elkészülése és az evés haladása (az updateInterior hívja, ülve is)
+function stepMeal(dt) {
+  if (!(dt > 0) || !isFinite(dt)) return;
+  const m = player.meal;
+  for (const d of m.dishes) if (!d.ready) { d.t += dt; if (d.t >= ORDER_TIME) d.ready = true; }
+  if (m.eating) {
+    m.eating.t += dt;
+    if (m.eating.t >= EAT_TIME) { const i = m.dishes.indexOf(m.eating.dish); if (i >= 0) m.dishes.splice(i, 1); m.eating = null; player.ate++; }
+  }
+}
+// a menü-vezérlés, EGY helyen (billentyű, E, koppintás; a 3. feladat is ezt használja)
+function menuNav(dir) { const m = player.meal; m.sel = ((m.sel + (dir < 0 ? -1 : 1)) % MENU_ROWS + MENU_ROWS) % MENU_ROWS; }
+function menuConfirm() {
+  const m = player.meal;
+  if (m.sel < MENU.length) { showMsg(orderDish(MENU[m.sel].name).msg); return; }
+  if (m.sel === ROW_EAT) { if (m.eating) showMsg('Épp eszel'); else if (!eatDish()) showMsg('Még nincs kész étel'); return; }
+  standUp();
+}
+// a panel sorai képernyő-koordinátában (nem skálázott): { x, y, w, h, headH, rowH, rows: [{ x, y, w, h, i }] }
+function menuLayout(w, h) {
+  const x = 8, y = 34, headH = 18, pw = Math.max(80, Math.min(230, w - 16));
+  const rowH = Math.max(12, Math.min(24, (h - y - 8 - headH) / MENU_ROWS));
+  const rows = []; for (let i = 0; i < MENU_ROWS; i++) rows.push({ x, y: y + headH + i * rowH, w: pw, h: rowH, i });
+  return { x, y, w: pw, h: headH + MENU_ROWS * rowH, headH, rowH, rows };
+}
+function menuTap(sx, sy) {                               // igaz, ha a koppintás a panelra esett (választ + megerősít)
+  const row = menuLayout(W, H).rows.find(q => sx >= q.x && sx <= q.x + q.w && sy >= q.y && sy < q.y + q.h);
+  if (!row) return false;
+  player.meal.sel = row.i; menuConfirm(); return true;
+}
 function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív biztonságos egész darabszám, korlátokkal
   const out = {};
   let left = totalMax === undefined ? Infinity : totalMax;
@@ -552,6 +608,7 @@ function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].labe
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
   keys[e.key] = true;
 });
 window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys._e = false; keys[e.key] = false; });
@@ -593,6 +650,7 @@ function screenToWorld(sx, sy) {
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
+    if (menuActive() && menuTap(sx, sy)) return;         // étteremben ülve a menüsor koppintása
     if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
     const r = player.inHouse, ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
     const k = roomScale(r), lx = W / 2 + (sx - W / 2) / k, ly = H / 2 + (sy - H / 2) / k;
@@ -994,7 +1052,7 @@ function onUse() {
       return;
     }
     if (r.room && r.room.dining) {                       // étterem: asztal / kijárat
-      if (player.sitting != null) { standUp(); return; }   // ül → feláll
+      if (player.sitting != null) { menuConfirm(); return; }   // ül → a kiválasztott menüsor (rendelés / Eszem / Felállok)
       if (near(L.exit, 40)) { leaveHouse(); return; }
       const T = restaurantLayout(r.rw, r.rh);
       if (trySit(r, T.tables)) return;
@@ -1065,6 +1123,7 @@ function updateInterior(dt) {
   if (!player.inHouse) return;
   const r = player.inHouse;
   if (player.inBed || player.sitting != null) navClear();   // alvás/ülés megszakítja a koppintásos utat
+  stepMeal(dt);                                          // étterem: rendelések elkészülése, evés
   if (player.inBed) { player.sleepT += dt; if (player.sleepT > 2.2) player.inBed = false; return; }   // rövid alvás, majd felkel
   if (player.eating) {                                   // evés: EAT_TIME után elfogy az étel, és feláll
     if (dt > 0) player.eating.t += dt;
@@ -1144,7 +1203,7 @@ function pickSeat(tables, rw, rh, px, py, occupied) {
 }
 // a szobában mások által foglalt ülőhelyek ([{ table, side }])
 function occupiedSeats(r) { return r.occupied || []; }
-function standUp() { player.sitting = null; player.seat = null; }
+function standUp() { player.sitting = null; player.seat = null; resetMeal(); }
 // leülés a legközelebbi szabad helyre; igaz, ha volt asztal a közelben (ha minden helye foglalt: üzenet, állva marad)
 function trySit(r, tables) {
   const p = pickSeat(tables, r.rw, r.rh, player.ix, player.iy, occupiedSeats(r));
@@ -1326,21 +1385,71 @@ function drawRestaurant(ox, oy, rw, rh) {
     ctx.fillStyle = '#e8e2d4'; ctx.beginPath(); ctx.ellipse(ox + t.x, oy + t.y - 2, 10, 6, 0, 0, Math.PI * 2); ctx.fill();   // kis tányér (üres asztal)
   }
 }
-// terítés a játékos előtt: hús a tányéron, répa, pohár víz; MEAL_BOX a rajz fél-mérete (a placeAt-hoz)
-const MEAL_BOX = { hw: 43, hh: 14 };
-function drawMeal(cx, cy) {
-  // tányér
-  ctx.fillStyle = '#f2ece0'; ctx.beginPath(); ctx.ellipse(cx, cy, 20, 12, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#c9bfa8'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(cx, cy, 20, 12, 0, 0, Math.PI * 2); ctx.stroke();
-  // hús a tányéron
-  ctx.fillStyle = '#8a4b32'; ctx.beginPath(); ctx.ellipse(cx - 3, cy - 1, 9, 6, 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#6e3a26'; ctx.beginPath(); ctx.ellipse(cx - 3, cy - 1, 4, 2.5, 0.3, 0, Math.PI * 2); ctx.fill();
-  // répa (a tányér mellett jobbra)
-  ctx.fillStyle = '#e07b2c'; ctx.beginPath(); ctx.moveTo(cx + 26, cy - 6); ctx.lineTo(cx + 40, cy + 2); ctx.lineTo(cx + 27, cy + 4); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#3f7d46'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 26, cy - 6); ctx.lineTo(cx + 22, cy - 12); ctx.stroke();   // répazöld
-  // pohár víz (a tányér mellett balra)
-  ctx.fillStyle = '#bfe0ff'; ctx.fillRect(cx - 42, cy - 12, 12, 16);
-  ctx.strokeStyle = '#8fb8dd'; ctx.lineWidth = 1; ctx.strokeRect(cx - 42, cy - 12, 12, 16);
+// ételrajz az asztalon: középpont (cx, cy), legfeljebb 26 × 16 px (a tányér rx 12, ry 7); az ismeretlen név csak tányér
+const DISH_HW = 13, DISH_HH = 8;
+function drawDish(cx, cy, name) {
+  const E = (x, y, rx, ry, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(cx + x, cy + y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); };
+  if (name === 'limonade') {
+    ctx.fillStyle = '#fff3a8'; ctx.fillRect(cx - 5, cy - 6, 10, 13); ctx.strokeStyle = '#d8c46a'; ctx.lineWidth = 1; ctx.strokeRect(cx - 5, cy - 6, 10, 13);
+    ctx.strokeStyle = '#d6342b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 1, cy - 2); ctx.lineTo(cx + 3, cy - 8); ctx.stroke();   // szívószál
+    ctx.fillStyle = '#f2d23a'; ctx.beginPath(); ctx.arc(cx + 5, cy - 5, 3, 0, Math.PI * 2); ctx.fill();                                      // citromkarika
+    return;
+  }
+  if (name === 'fagyi') {
+    ctx.fillStyle = '#d9a35c'; ctx.beginPath(); ctx.moveTo(cx - 4, cy - 1); ctx.lineTo(cx + 4, cy - 1); ctx.lineTo(cx, cy + 8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffb3d1'; ctx.beginPath(); ctx.arc(cx, cy - 3, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d6342b'; ctx.beginPath(); ctx.arc(cx, cy - 6.5, 1.5, 0, Math.PI * 2); ctx.fill();                                      // cseresznye
+    return;
+  }
+  E(0, 0, 12, 7, '#f2ece0'); ctx.strokeStyle = '#c9bfa8'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(cx, cy, 12, 7, 0, 0, Math.PI * 2); ctx.stroke();   // tányér
+  if (name === 'palacsinta') { E(0, 1, 9, 4, '#c98a3c'); E(0, -1, 9, 4, '#e0a850'); E(1, -1, 4, 2, '#b2223a'); }                // 2 palacsinta + lekvár
+  else if (name === 'salata') { E(-3, 0, 5, 3.5, '#4f9a4a'); E(3, -1, 5, 3.5, '#6bbf5a'); E(1, 2, 3.5, 2.5, '#3f7d46'); E(5, 2, 2, 2, '#d6342b'); }
+  else if (name === 'husleves') { E(0, 0, 9, 5, '#d98a3a'); E(-3, -1, 1.6, 1.2, '#e07b2c'); E(3, 1, 1.6, 1.2, '#e07b2c'); E(1, -2, 1.4, 1, '#f2d23a'); }
+  else if (name === 'ranthus') { E(-1, 0, 9, 5, '#d9a23c'); E(-1, -1, 6, 2.5, '#e8c15a'); E(8, 2, 3, 3, '#f2d23a'); }                // szelet + citromgerezd
+}
+// n étel helye az asztalon a játékos oldalán: É/D oldalon egy sor, Ny/K oldalon 2 × 2; mind az asztalon belül marad
+function dishSpots(t, side, n) {
+  const out = [], horiz = side === 'n' || side === 's';
+  const c = placeAt(t, side, horiz ? 4 * DISH_HW : 2 * DISH_HW, horiz ? DISH_HH : 2 * DISH_HH);
+  for (let i = 0; i < n; i++) {
+    if (horiz) out.push({ x: c.x + (i - (n - 1) / 2) * 2 * (DISH_HW + 0.5), y: c.y });
+    else { const cols = n > 1 ? 2 : 1, col = i % 2, row = i >> 1, rows = Math.ceil(n / 2); out.push({ x: c.x + (cols === 1 ? 0 : (col - 0.5) * 2 * (DISH_HW + 0.5)), y: c.y + (row - (rows - 1) / 2) * 2 * (DISH_HH + 0.5) }); }
+  }
+  return out;
+}
+// terítés a játékos előtt (nincs rendelés): tányér, villa, kés
+function drawPlace(cx, cy) {
+  ctx.fillStyle = '#f2ece0'; ctx.beginPath(); ctx.ellipse(cx, cy, 14, 8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#c9bfa8'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(cx, cy, 14, 8, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 20, cy - 6); ctx.lineTo(cx - 20, cy + 6); ctx.moveTo(cx + 20, cy - 6); ctx.lineTo(cx + 20, cy + 6); ctx.stroke();
+}
+// a rendelt ételek (félig átlátszó, amíg nem kész) + az evés közben fogyó étel
+function drawDishes(t, side) {
+  const ds = player.meal.dishes;
+  if (!ds.length) { const p = placeAt(t, side, 20, 8); drawPlace(p.x, p.y); return; }
+  const pos = dishSpots(t, side, ds.length);
+  ds.forEach((d, i) => {
+    const p = pos[i], eat = player.meal.eating && player.meal.eating.dish === d ? eatPose(player.meal.eating.t / EAT_TIME) : null;
+    const k = eat ? Math.max(0.05, eat.scale) : 1;
+    ctx.save(); ctx.globalAlpha = d.ready ? 1 : 0.4; ctx.translate(p.x, p.y); ctx.scale(k, k); drawDish(0, 0, d.name); ctx.restore();
+    if (!d.ready) { ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('…', p.x, p.y + 3); }
+  });
+}
+// a menü-panel (képernyő-koordinátában, a szobán kívül): kiemelt sor, ár, „Eszem”, „Felállok”
+function drawMenuPanel() {
+  const M = menuLayout(W, H), m = player.meal, fs = Math.max(9, Math.min(13, M.rowH - 5));
+  ctx.fillStyle = 'rgba(20,16,12,0.88)'; ctx.fillRect(M.x, M.y, M.w, M.h);
+  ctx.font = `bold ${fs}px sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = '#e8d9a0'; ctx.fillText(touchMode ? 'Menü – koppints' : 'Menü – ↑↓ és E', M.x + 8, M.y + M.headH / 2);
+  const ready = m.dishes.filter(d => d.ready).length;
+  for (const q of M.rows) {
+    const it = MENU[q.i], cy = q.y + q.h / 2;
+    if (q.i === m.sel) { ctx.fillStyle = '#c7563f'; ctx.fillRect(q.x + 2, q.y + 1, q.w - 4, q.h - 2); }
+    ctx.fillStyle = it && player.money < it.price ? '#9c8f80' : '#fff';
+    ctx.textAlign = 'left'; ctx.fillText(it ? it.label : q.i === ROW_EAT ? `Eszem (${ready} kész)` : 'Felállok', q.x + 8, cy);
+    if (it) { ctx.textAlign = 'right'; ctx.fillText(`${it.price} Ft`, q.x + q.w - 8, cy); }
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 // egy bolti áru kis ikonja
 function drawGood(sx, sy, name) {
@@ -1447,7 +1556,7 @@ function drawInterior() {
     const put = (hw, hh) => { const p = placeAt(t, s.side, hw, hh); return { x: ox + p.x, y: oy + p.y }; };   // a saját oldalán, az asztalon belül
     if (s.side !== 's') drawSeatedPlayer(ox, oy, s, eat);
     if (r.room.school) { const p = put(34, 17); drawOpenBook(p.x, p.y + 9, player.schoolWord); }               // nyitott könyv (a mai szó)
-    else if (r.room.dining) { const p = put(MEAL_BOX.hw, MEAL_BOX.hh); drawMeal(p.x, p.y); }                   // terítés (hús, répa, víz)
+    else if (r.room.dining) { ctx.save(); ctx.translate(ox, oy); drawDishes(t, s.side); ctx.restore(); }   // a rendelt ételek (üresen: terítés)
     else if (r.room.work === 'iroda') { const p = put(46, 13); drawOpenBook(p.x - 10, p.y + 9); drawItem(p.x + 36, p.y, 'ceruza'); }   // iroda: nyitott könyv + ceruza
     else if (r.room.work) { const p = put(36, 10); drawCrochet(p.x, p.y); }                                    // gyár: kézimunka
     if (s.side === 's') drawSeatedPlayer(ox, oy, s, eat);                                  // a D-i ülő az asztal előtt van
@@ -1459,6 +1568,7 @@ function drawInterior() {
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Zzz…', W / 2, H / 2);
   }
+  if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
   const what = r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? 'ágy / szekrény / hűtő / asztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
@@ -2893,7 +3003,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, MEAL_BOX, loadEconomy, saveEconomy, earnTick,
+  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
@@ -2916,7 +3026,7 @@ if (typeof global !== 'undefined') {
     moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND, get hudMsg() { return hudMsg; }, showMsg,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
-    roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, drawMeal, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,
+    roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
