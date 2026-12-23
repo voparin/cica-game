@@ -3239,6 +3239,110 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   reset(); E.showMsg('');
 })();
 
+// --- Hóember télen (Task 4) ---
+(function snowmanTests() {
+  const hasApi = typeof G.canBuildSnowman === 'function' && typeof G.buildSnowman === 'function' && typeof G.loadSnowmen === 'function' && typeof G.saveSnowmen === 'function' && typeof G.drawSnowman === 'function' && typeof G.snowmanMelt === 'function';
+  check('hóember: a G kínálja a canBuildSnowman/buildSnowman/load/save/drawSnowman/snowmanMelt felületet', hasApi);
+  if (!hasApi) return;
+  const WINTER = 1680, SUMMER = 720, SPRING_MELT = 1920 + 20, SPRING_GONE = 1920 + 100;   // az 1. év tele / nyara; a 2. év tavaszának elején olvad, utána eltűnt
+  const clock = t => G.setWorldClock(() => t);
+  // szabad pont (nem út, nem víz, nincs akadály), előtte (a=0 → +36 px) is szabad
+  function freeSpot() {
+    for (let r = 150; r < 1500; r += 60) for (let k = 0; k < 24; k++) {
+      const x = SP.x + Math.cos(k / 24 * 6.2832) * r, y = SP.y + Math.sin(k / 24 * 6.2832) * r;
+      if (!G.onRoad(x, y) && !G.onRoad(x + 36, y) && !World.inWater(x, y, 60) && !G.blockedAt(x, y, 70) && !G.blockedAt(x + 36, y, 70) && !G.onRoad(x + 80, y)) return { x, y };
+    }
+    return null;
+  }
+  const F = freeSpot();
+  check('hóember: van szabad kipróbáló hely', !!F);
+  if (!F) return;
+  function reset(t) {
+    clock(t); G.player.x = F.x; G.player.y = F.y; G.player.a = 0; G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
+    G.snowmen.length = 0; G.saveSnowmen(); G.showMsg('');
+  }
+  reset(SUMMER); check('hóember: nyáron nem épül', G.canBuildSnowman() === false);
+  reset(WINTER); check('hóember: télen szabadban, üres kézzel épülhet', G.canBuildSnowman() === true);
+  reset(WINTER); G.player.holding = 'konyv'; check('hóember: tele kézzel nem épül', G.canBuildSnowman() === false);
+  reset(WINTER); G.player.riding = { kind: 'auto', x: F.x, y: F.y, angle: 0, speed: 0, id: 'x' }; check('hóember: járműben nem épül', G.canBuildSnowman() === false);
+  reset(WINTER); G.player.inHouse = { rw: 600, rh: 400 }; check('hóember: házban nem épül', G.canBuildSnowman() === false);
+  reset(WINTER); G.player.x = SP.x; G.player.y = SP.y; check('hóember: úton nem épül', G.onRoad(SP.x, SP.y) && G.canBuildSnowman() === false);
+  check('hóember: vízben nem épül', (() => {
+    reset(WINTER); const c = LAKE[0];
+    if (!World.inWater(c.x, c.y, 0)) return false;
+    G.player.x = c.x; G.player.y = c.y; return G.canBuildSnowman() === false;
+  })());
+  reset(WINTER); check('hóember: 3 E → s == 3, közben üzenetek', (() => {
+    G.onUse(); const a = G.snowmen.length === 1 && G.snowmen[0].s === 1 && /1\/3/.test(G.hudMsg.text);
+    G.onUse(); const b = G.snowmen.length === 1 && G.snowmen[0].s === 2 && /2\/3/.test(G.hudMsg.text);
+    G.onUse(); const c = G.snowmen.length === 1 && G.snowmen[0].s === 3 && /Kész a hóember!/.test(G.hudMsg.text);
+    return a && b && c;
+  })());
+  reset(WINTER); check('hóember: kész hóember mellett az E új hóembert kezd (nem fér a régi mellé → nem épül)', (() => {
+    G.onUse(); G.onUse(); G.onUse();
+    return G.snowmen.length === 1 && G.canBuildSnowman() === false;   // a kész hóember 30 px-en belül akadály
+  })());
+  reset(WINTER); check('hóember: a 41. a legrégebbit törli (legfeljebb 40)', (() => {
+    for (let i = 0; i < 40; i++) G.snowmen.push({ x: F.x + 5000 + i * 100, y: F.y + 5000, s: 3, year: 0 });
+    const first = G.snowmen[0];
+    G.player.x = F.x; G.player.y = F.y; G.buildSnowman();
+    return G.snowmen.length === 40 && !G.snowmen.includes(first) && G.snowmen[39].s === 1;
+  })());
+  reset(WINTER); check('hóember: mentés/betöltés körút (x, y, s, year)', (() => {
+    G.onUse(); G.onUse(); const before = JSON.stringify(G.snowmen.map(m => [m.x, m.y, m.s, m.year]));
+    G.saveSnowmen(); G.snowmen.length = 0; G.loadSnowmen();
+    return G.snowmen.length === 1 && JSON.stringify(G.snowmen.map(m => [m.x, m.y, m.s, m.year])) === before && JSON.parse(localStorage.getItem('cica.snowmen')).length === 1;
+  })());
+  check('hóember: sérült / óriás / másik évi adat → üres', (() => {
+    clock(WINTER); const bad = ['{', 'null', '{"a":1}', '[1,2]', '[{"x":"a","y":1,"s":1,"year":0}]', '[{"x":1e300,"y":1,"s":1,"year":0}]', '[{"x":1,"y":2,"s":9,"year":0}]', '[{"x":1,"y":2,"s":1,"year":5}]', '[{"x":1,"y":2,"s":1}]'];
+    for (const b of bad) { localStorage.setItem('cica.snowmen', b); G.loadSnowmen(); if (G.snowmen.length !== 0) return false; }
+    localStorage.setItem('cica.snowmen', JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ x: i, y: i, s: 3, year: 0 })))); G.loadSnowmen();
+    return G.snowmen.length <= 40;
+  })());
+  check('hóember: tavasszal olvad (a blend alatt), utána eltűnik; nyáron nincs', (() => {
+    reset(WINTER); G.onUse(); G.onUse(); G.onUse(); G.saveSnowmen();
+    clock(SPRING_MELT); G.loadSnowmen();
+    const m = G.snowmanMelt(SPRING_MELT), melting = G.snowmen.length === 1 && m > 0 && m < 1 && G.snowmanMelt(WINTER) === 0;
+    G.snowmen.length && G.buildDrawList();
+    clock(SPRING_GONE); G.buildDrawList();
+    const gone = G.snowmen.length === 0;
+    reset(WINTER); G.onUse(); clock(SUMMER + 1920); G.buildDrawList();
+    return melting && gone && G.snowmen.length === 0;
+  })());
+  check('hóember: akadály a collectObstacles / blockedAt szerint (az útkereső kikerüli)', (() => {
+    reset(WINTER); G.snowmen.push({ x: F.x + 400, y: F.y, s: 3, year: 0 });
+    const blocked = G.blockedAt(F.x + 400, F.y, 12) && G.blockedAt(F.x + 400 + 20, F.y, 12) && !G.blockedAt(F.x + 400 + 60, F.y, 12);
+    const o = G.collectObstacles(F.x + 400, F.y, 100), inCircles = o.circles.some(c => c.x === F.x + 400 && c.y === F.y && c.r === 14);
+    const p = G.findPath(F.x + 300, F.y, F.x + 500, F.y, 12);
+    return blocked && inCircles && !!p && p.every(q => Math.hypot(q.x - (F.x + 400), q.y - F.y) >= 14 + 12 - 1);
+  })());
+  check('hóember: a gyalogos nem sétál át rajta', (() => {
+    reset(WINTER); G.snowmen.push({ x: F.x + 10, y: F.y, s: 3, year: 0 }); G.player.x = F.x + 12; G.player.y = F.y;
+    G.updatePlayer(0.016); return Math.hypot(G.player.x - (F.x + 10), G.player.y - F.y) >= 14;
+  })());
+  check('hóember: a rajzlistában megjelenik (hoember), és a rajz minden szintre NaN-mentes', (() => {
+    reset(WINTER); G.snowmen.push({ x: F.x + 60, y: F.y + 10, s: 2, year: 0 });
+    const e = G.buildDrawList().find(q => q.type === 'hoember');
+    if (!e || e.s !== 2) return false;
+    const bad = []; const names = ['arc', 'ellipse', 'moveTo', 'lineTo', 'fillRect', 'addColorStop', 'createRadialGradient'];
+    for (const n of names) ctxStub[n] = (...a) => { if (a.some(v => typeof v === 'number' && !isFinite(v))) bad.push(n); return { addColorStop() {} }; };
+    for (const s of [1, 2, 3]) for (const melt of [0, 0.5, 0.99]) for (const grow of [0, 0.5, 1]) G.drawSnowman(300, 300, s, melt, grow);
+    for (const n of names) delete ctxStub[n];
+    return bad.length === 0;
+  })());
+  check('hóember: a meglévő E-szabályok télen is változatlanok (kézbeli tárgy letétele, ajtó, felvétel)', (() => {
+    reset(WINTER); G.player.holding = 'konyv'; const n0 = G.groundItems().length; G.onUse();
+    const dropped = G.player.holding === '' && G.groundItems().length === n0 + 1 && G.snowmen.length === 0;
+    G.onUse(); const tookBack = G.player.holding !== '' && G.snowmen.length === 0;   // a letett tárgy felvétele előbbre való a hóembernél
+    G.player.holding = '';
+    reset(WINTER); G.player.x = NEAR[0].x; G.player.y = NEAR[0].y + NEAR[0].h / 2 + 4;
+    const door = G.nearestDoor(G.player.x, G.player.y, 52);
+    if (door) { G.onUse(); const entered = !!G.player.inHouse && G.snowmen.length === 0; G.leaveHouse(); G.player.inHouse = null; return dropped && tookBack && entered; }
+    return dropped && tookBack;
+  })());
+  clock(Date.now() / 1000); G.snowmen.length = 0; G.saveSnowmen(); G.player.holding = ''; G.player.inHouse = null; G.player.x = SP.x; G.player.y = SP.y; G.showMsg('');
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

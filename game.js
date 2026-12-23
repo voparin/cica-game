@@ -151,12 +151,92 @@ function collideTerrain(p, pad) {
   for (let k = 0; k < 4; k++) { let moved = false; for (const c of cs) if (pushOutOfCircle(p, c, pad)) moved = true; if (!moved) break; }
 }
 
+// ===== Hóember télen (a spec „Hóember télen”): helyi, mentett, tavasszal elolvad =====
+// snowmen: [{x, y, s (1..3 szint), year (a tél éve), t0 (csak futásidejű: a legfelső szint növekedésének kezdete)}]
+let snowmen = [];
+const SNOWMAN_R = 14, SNOWMAN_MAX = 40, SNOWMAN_KEY = 'cica.snowmen', SNOWMAN_GROW = 0.6, SNOWMAN_REACH = 60, SNOWMAN_AHEAD = 36, SNOWMAN_GAP = 30, SNOWMAN_LIM = 1e7;
+// A hóember az évszak-órán jár; a segéd egy helyen van, hogy később az idő megállítása (cycleClock) ide kapcsolódhasson.
+function seasonClock() { return worldClock(); }
+function snowYear(t) { return Math.floor(t / (4 * World.C.SEASON_LEN)); }
+// a hóember olvadása 0..1: télen 0; a tavasz elején a hótakaróval együtt nő (a hótakaró 0,5 → 0)
+function snowmanMelt(t) { return World.seasonInfo(t).id === 0 ? Math.max(0, Math.min(1, 1 - 2 * snowCover(t))) : 0; }
+// él-e a hóember az adott időben: az idei télen, vagy a tavaszon (míg a hótakaró el nem fogy) a tavalyi télé
+function snowmanAlive(m, t) {
+  const id = World.seasonInfo(t).id, y = snowYear(t);
+  return (id === 3 && m.year === y) || (id === 0 && m.year === y - 1 && snowCover(t) > 0);
+}
+function snowmenLive() {                              // az elavultak (más év, elolvadt) kiesnek; üres lista → nincs óra-számítás
+  if (!snowmen.length) return snowmen;
+  const t = seasonClock(), n = snowmen.length;
+  snowmen = snowmen.filter(m => snowmanAlive(m, t));
+  if (snowmen.length !== n) saveSnowmen();
+  return snowmen;
+}
+function snowmenNear(x, y, r) { return snowmenLive().filter(m => Math.abs(m.x - x) <= r && Math.abs(m.y - y) <= r); }
+function saveSnowmen() {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(SNOWMAN_KEY, JSON.stringify(snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year })))); } catch (e) { /* nem kritikus */ }
+}
+function loadSnowmen() {                              // hibatűrő: bármi gyanús elem kiesik; csak az érvényes (idei / tavalyi tavaszi) hóemberek maradnak
+  snowmen = [];
+  let list = null;
+  try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SNOWMAN_KEY); if (raw) list = JSON.parse(raw); } catch (e) { return; }
+  if (!Array.isArray(list)) return;
+  const t = seasonClock();
+  for (const m of list) {
+    if (!m || typeof m !== 'object') continue;
+    const { x, y, s, year } = m;
+    if (![x, y].every(v => Number.isFinite(v) && Math.abs(v) <= SNOWMAN_LIM) || !(Number.isInteger(s) && s >= 1 && s <= 3) || !Number.isInteger(year)) continue;
+    if (snowmanAlive({ year }, t)) snowmen.push({ x, y, s, year });
+  }
+  if (snowmen.length > SNOWMAN_MAX) snowmen = snowmen.slice(-SNOWMAN_MAX);
+}
+// a legközelebbi befejezetlen hóember a játékos közelében (azt építjük tovább)
+function unfinishedSnowman() {
+  let best = null, bd = SNOWMAN_REACH;
+  for (const m of snowmenLive()) { const d = Math.hypot(m.x - player.x, m.y - player.y); if (m.s < 3 && d < bd) { bd = d; best = m; } }
+  return best;
+}
+function snowmanSpot() { return { x: player.x + Math.cos(player.a) * SNOWMAN_AHEAD, y: player.y + Math.sin(player.a) * SNOWMAN_AHEAD }; }
+function canBuildSnowman() {
+  if (World.seasonInfo(seasonClock()).id !== 3) return false;
+  if (player.inHouse || player.riding || player.holding) return false;
+  if (onRoad(player.x, player.y) || World.inWater(player.x, player.y, 20)) return false;
+  if (unfinishedSnowman()) return true;               // a félkész hóember folytatható (a szabad hely már akkor megvolt)
+  const p = snowmanSpot();
+  return !onRoad(p.x, p.y) && !World.inWater(p.x, p.y, 20) && !blockedAt(p.x, p.y, SNOWMAN_GAP);   // a hóember is akadály (SNOWMAN_GAP-en belül nincs másik)
+}
+function buildSnowman() {
+  if (!canBuildSnowman()) return false;
+  let m = unfinishedSnowman();
+  if (m) m.s++;
+  else {
+    const p = snowmanSpot();
+    m = { x: Math.round(p.x), y: Math.round(p.y), s: 1, year: snowYear(seasonClock()) };
+    snowmen.push(m);
+    if (snowmen.length > SNOWMAN_MAX) snowmen.splice(0, snowmen.length - SNOWMAN_MAX);   // a legrégebbi eltűnik
+  }
+  m.t0 = time;
+  saveSnowmen();
+  showMsg(m.s >= 3 ? 'Kész a hóember!' : `Hóember épül (${m.s}/3)`);
+  return true;
+}
+// gyalogos kitolása a hóemberekből (a nyilakkal sem sétál át rajta)
+function collideSnowmen(p, pad) {
+  for (const m of snowmenNear(p.x, p.y, SNOWMAN_R + pad + 10)) pushOutOfCircle(p, { x: m.x, y: m.y, r: SNOWMAN_R }, pad);
+}
+
 // ===== Útkeresés (ADR-0016) =====
 // A* egy rácson a kiindulás és a cél köré vett ablakban; az akadályok (házak, fák, tó- és hegykörök) EGYSZER gyűlnek ki.
 // Korlátos (távolság + csomópontszám), hogy sosem fagyaszthassa a játékot; nincs út → null.
 const PATH_CELL = 20, PATH_MAX = 3000, PATH_MARGIN = 240, PATH_NODES = 12000, PATH_SNAP = 8;
 const CLEAR_FOOT = 12, CLEAR_VEH = 40;       // a szereplő/jármű sugara az akadályoktól
-function collectObstacles(cx, cy, r) { return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles: World.circlesIn(cx, cy, r + 60) }; }
+// a hóemberek kör-akadályai (r = SNOWMAN_R); a World megosztott köreit nem módosítjuk: ha van közeli hóember, új tömb készül
+function collectObstacles(cx, cy, r) {
+  let circles = World.circlesIn(cx, cy, r + 60);
+  const sm = snowmenNear(cx, cy, r + 60);
+  if (sm.length) circles = circles.concat(sm.map(m => ({ x: m.x, y: m.y, r: SNOWMAN_R })));
+  return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles };
+}
 function isBlocked(o, x, y, clear) {
   for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
   for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
@@ -754,7 +834,7 @@ function updatePlayer(dt) {
     const d = navStepFoot(dt);                       // koppintásos cél: az útvonalon haladunk
     if (d) { player.x += d.x * SPEED * dt; player.y += d.y * SPEED * dt; player.a = Math.atan2(d.y, d.x); }
   }
-  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); }
+  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); collideSnowmen(player, 10); }
 }
 
 // ===== Közös járműfizika (autó + ló), irányított – ADR-0004 =====
@@ -1156,6 +1236,7 @@ function onUse() {
   const h = nearestDoor(player.x, player.y, 52);         // bőkezű belépési táv, hogy könnyű legyen odaállni
   if (h) { enterHouse(h); return; }
   toggleVehicle();                                       // különben jármű be-/felszállás
+  if (!player.riding) buildSnowman();                    // semmi sincs közel: télen hóember épül (a legalacsonyabb elsőbbség)
 }
 // mozgás a belső szobában (külön koordináták: player.ix, player.iy)
 function updateInterior(dt) {
@@ -1861,6 +1942,8 @@ function buildDrawList() {
     }
     list.push({ type: 'allat', wx, wy, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(wx, wy) });
   }
+  { const sm = seasonClock();
+    for (const m of snowmenNear(player.x, player.y, R)) list.push({ type: 'hoember', wx: m.x, wy: m.y, s: m.s, melt: snowmanMelt(sm), grow: m.t0 == null ? 1 : Math.max(0, Math.min(1, (time - m.t0) / SNOWMAN_GROW)), key: depthKey(m.x, m.y) }); }
   for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
@@ -2805,6 +2888,7 @@ function drawCity() {
     else if (e.type === 'fa') {
       if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 90) drawTree(sx, sy, e.big, treeTint(e.seed, clock), treeSway(e.seed, clock));   // a képernyőn kívüli kimarad
     }
+    else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
     else if (e.type === 'car') {
@@ -2839,6 +2923,34 @@ function treeLimbs(sx, sy, k, sway, up) {               // az ágak útvonala; a
   for (const [x0, y0, x1, y1] of TREE_LIMBS) { ctx.moveTo(sx + x0 * k - sway * y0 / 40, sy + y0 * k - up); ctx.lineTo(sx + x1 * k - sway * y1 / 40, sy + y1 * k - up); }
 }
 // tint: treeTint (évszakos színek, sűrűség, virág, hó); sway: a korona kitérése px-ben (treeSway)
+// hóember: s = szintek száma (1..3), melt = olvadás 0..1 (kisebb, halványabb), grow = a legfelső szint növekedése 0..1
+function drawSnowman(sx, sy, s, melt = 0, grow = 1) {
+  const k = 1 - 0.7 * (melt || 0), gr = Math.max(0, Math.min(1, grow == null ? 1 : grow));
+  const R = [13 * k, 10 * k, 7 * k];                    // alsó, középső, fej
+  const lv = Math.max(1, Math.min(3, s | 0));
+  ctx.save();
+  ctx.globalAlpha = 1 - 0.5 * (melt || 0);
+  drawShadow(sx, sy, 15 * k);
+  let y = sy, top = 0;
+  for (let i = 0; i < lv; i++) {
+    const r = R[i] * (i === lv - 1 ? 0.35 + 0.65 * gr : 1);
+    const cy = y - r;
+    const g = ctx.createRadialGradient(sx - r * 0.35, cy - r * 0.35, r * 0.2, sx, cy, r);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#cfdcea');
+    ctx.fillStyle = g; ctx.strokeStyle = '#9fb3c8'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(sx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    y = cy - r * 0.75; top = cy;
+    if (i === lv - 1) {
+      if (lv === 3 && gr > 0.7) {                       // fej: szén-szem, sárgarépa-orr, kalap
+        ctx.fillStyle = '#2b2b2b';
+        ctx.beginPath(); ctx.arc(sx - r * 0.35, cy - r * 0.2, Math.max(0.8, r * 0.13), 0, Math.PI * 2); ctx.arc(sx + r * 0.35, cy - r * 0.2, Math.max(0.8, r * 0.13), 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f08a24'; ctx.beginPath(); ctx.moveTo(sx, cy); ctx.lineTo(sx + r * 0.9, cy + r * 0.15); ctx.lineTo(sx, cy + r * 0.25); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#3a3a48'; ctx.fillRect(sx - r * 0.9, cy - r * 0.85, r * 1.8, r * 0.25); ctx.fillRect(sx - r * 0.55, cy - r * 1.6, r * 1.1, r * 0.8);
+      } else if (lv >= 2) { ctx.fillStyle = '#2b2b2b'; ctx.beginPath(); ctx.arc(sx, cy, Math.max(0.8, r * 0.1), 0, Math.PI * 2); ctx.fill(); }
+    }
+  }
+  ctx.restore();
+}
 function drawTree(sx, sy, big, tint, sway) {
   const T = tint || treeTint(0, worldClock()), rx = big ? 26 : 20, ry = big ? 30 : 24, cx = sx + (sway || 0), cy = sy - 34, bare = T.density < 0.98;
   drawShadow(sx, sy, big ? 20 : 15, big ? 9 : 7);
@@ -3542,6 +3654,7 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 loadEconomy();                                        // pénztárca, szatyor, hűtők
+loadSnowmen();                                        // a téli hóemberek (csak az érvényesek)
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék
 
@@ -3575,6 +3688,7 @@ if (typeof global !== 'undefined') {
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
+    get snowmen() { return snowmen; }, SNOWMAN_R, SNOWMAN_MAX, seasonClock, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen, drawSnowman, collideSnowmen,
     drawTree, treeTint, treeSway, snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR,
     drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
