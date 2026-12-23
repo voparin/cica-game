@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.25.0 – 2026-12-23
+
+- Új: a hűtő kinyitható. Az `E` a hűtőnél panelt nyit: látszik, mi van benne (ikon + darabszám); soronként kivehető a
+  kézbe, betehető a szatyorból, a kézbeli étel visszatehető; a hűtő ajtaja a szobában is nyitva látszik a tartalommal.
+  Billentyűvel (fel/le + `E`) és koppintással is megy; oldalra lépve vagy máshová koppintva bezárul.
+- Új: fiók. Jobb felül a „👤 Belépés” gomb (név + jelszó, regisztráció, kilépés). Belépve a pénz, a szatyor, a hűtők,
+  a fára tett díszek, a kézbeli étel és a hóemberek a szerverre mentődnek, és bármelyik eszközön visszajönnek.
+  A szerver állása nyer belépéskor; kilépéskor a játék alapállapotra áll. Szerverváltozás nincs (ADR-0026).
+
 ## 0.24.2 – 2026-12-23
 
 - Új: dísz-szekrény a karácsonyfa mellett, polcán 3 fadísszel (piros, kék, arany gömb). Az `E` egyesével kiveszi

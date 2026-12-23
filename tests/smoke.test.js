@@ -3579,6 +3579,126 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   G.resetNight(); G.setWorldClock(() => Date.now() / 1000);
 })();
 
+
+// --- Fiók: belépés / regisztráció, a játékállás (pénz, szatyor, hűtő, díszek, hóemberek) szinkronja a szerverrel (ADR-0026) ---
+(() => {
+  const E = G, sent = [], fakeWs = { send: m => sent.push(m) }, js = () => sent.map(m => JSON.parse(m)), last = t => js().filter(m => m.t === t).pop();
+  const clr = o => { for (const k of Object.keys(o)) delete o[k]; };
+  const fresh = () => { E.acctClear(); sent.length = 0; E.net.ws = fakeWs; E.net.online = true; E.player.money = 500; clr(E.player.bag); clr(E.fridges); clr(E.xmas); E.player.holding = ''; E.snowmen.length = 0; E.player.name = 'Szofi'; };
+  const done = () => { E.acctClear(); E.net.ws = null; E.net.online = false; E.player.name = 'Szofi'; E.player.money = 500; clr(E.player.bag); clr(E.fridges); clr(E.xmas); E.player.holding = ''; E.snowmen.length = 0; E.saveEconomy(); };
+  const test = (name, f) => { let ok = false; try { fresh(); ok = f() === true; } catch (e) { console.error(String(e)); } done(); check('fiók: ' + name, ok); };
+  const PRG = { money: 1234, bag: { kifli: 2 }, hand: 'tojas', fridges: { '5': { tojas: 3 } }, xmas: { '5': [0, 2] }, snowmen: [] };
+
+  test('regisztráció: a játékállást is elküldi, a kérés kicsi kerete (t) elöl áll (a szerver csak így fogad nagy üzenetet)', () => {
+    E.player.money = 777; E.player.bag.virsli = 1; E.acctRegister('Cica Mici', 'titok12');
+    const raw = sent[0], m = JSON.parse(raw);
+    return raw.startsWith('{"t":"register"') && m.name === 'Cica Mici' && m.pass === 'titok12' && m.progress.money === 777 && m.progress.bag.virsli === 1 && m.progress.rev === 1;
+  });
+  test('belépés: csak név + jelszó megy; offline (nincs kapcsolat) érthető üzenet, nem dob hibát', () => {
+    E.acctLogin('Cica Mici', 'titok12'); const a = last('login') && !last('login').progress;
+    E.net.online = false; sent.length = 0; E.acctLogin('x', 'y'); return a && sent.length === 0 && /kapcsolat|szerver/i.test(E.acct.msg);
+  });
+  test('belépés után a szerveren lévő állás lecseréli a helyit (pénz, szatyor, hűtő, díszek, kéz), a token és a rev mentődik', () => {
+    E.acctLogin('Cica Mici', 'titok12');
+    E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'tok.en', progress: PRG, rev: 7 }));
+    const saved = JSON.parse(localStorage.getItem('cica.acct'));
+    return E.player.money === 1234 && E.player.bag.kifli === 2 && E.player.holding === 'tojas' && E.fridges[5].tojas === 3 && E.xmas[5].join() === '0,2'
+      && E.acct.name === 'Cica Mici' && E.acct.rev === 7 && !E.acct.dirty && E.player.name === 'Cica Mici'
+      && saved.token === 'tok.en' && saved.rev === 7 && localStorage.getItem('cica.wallet') === '1234';
+  });
+  test('belépés üres szerver-állással (új fiók): a helyi állás marad, és felmegy a szerverre', () => {
+    E.player.money = 321; E.acctLogin('Cica Mici', 'titok12');
+    E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: null, rev: 0 }));
+    if (E.player.money !== 321 || !E.acct.dirty) return false;
+    E.acctTick(6); const m = last('save'); return !!m && m.progress.money === 321 && m.progress.rev === 1 && js()[js().length - 1].t === 'save';
+  });
+  test('mentés: változás után legfeljebb 5 mp-enként egy üzenet, válaszig nincs újabb, a visszaigazolás után csak új változásra', () => {
+    E.acctLogin('Cica Mici', 'titok12'); E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: PRG, rev: 2 })); sent.length = 0;
+    E.acctTick(10); if (sent.length) return false;                           // nincs változás: nincs mentés
+    E.player.money += 50; E.saveEconomy(); E.acctTick(1); if (sent.length) return false;   // túl korai
+    E.acctTick(5); const n1 = js().filter(m => m.t === 'save').length; if (n1 !== 1 || last('save').progress.rev !== 3 || last('save').progress.money !== 1284) return false;
+    E.acctTick(10); if (js().filter(m => m.t === 'save').length !== 1) return false;       // válaszig vár
+    E.player.money += 1; E.saveEconomy();                                                   // közben újabb változás
+    E.netReceive(JSON.stringify({ t: 'saved', ok: true, rev: 3 })); if (E.acct.rev !== 3 || !E.acct.dirty) return false;
+    E.acctTick(6); if (last('save').progress.rev !== 4 || last('save').progress.money !== 1285) return false;
+    E.netReceive(JSON.stringify({ t: 'saved', ok: true, rev: 4 })); const n = sent.length; E.acctTick(20); return !E.acct.dirty && sent.length === n;
+  });
+  test('vendégként (nincs belépve) a változás nem küld semmit a szerverre', () => {
+    E.player.money = 9; E.saveEconomy(); E.acctTick(30); return sent.length === 0 && !E.acct.dirty;
+  });
+  test('elavult mentés (másik eszközön újabb állás): letölti a szerver állását és azt fogadja el', () => {
+    E.acctLogin('Cica Mici', 'titok12'); E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: PRG, rev: 2 }));
+    E.player.money = 5; E.saveEconomy(); E.acctTick(6); sent.length = 0;
+    E.netReceive(JSON.stringify({ t: 'saved', ok: false, stale: true, rev: 9 }));
+    if (!last('auth') || last('auth').token !== 'a.b') return false;
+    E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: { ...PRG, money: 4000 }, rev: 9 }));
+    return E.player.money === 4000 && E.acct.rev === 9 && !E.acct.dirty;
+  });
+  test('újratöltés (token): kapcsolódáskor auth; a szerver újabb állása (rev) nyer, a helyi el nem mentett változás megmarad', () => {
+    E.acctOnOpen(); if (sent.length) return false;                         // token nélkül nincs auth
+    localStorage.setItem('cica.acct', JSON.stringify({ name: 'Cica Mici', token: 'a.b', rev: 3, dirty: true })); E.acctRestore();
+    E.acctOnOpen(); if (!last('auth') || last('auth').token !== 'a.b') return false;
+    E.player.money = 4242;                                                  // a helyi, el nem mentett állás
+    E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: { ...PRG, money: 1 }, rev: 3 }));
+    if (E.player.money !== 4242 || !E.acct.dirty) return false;           // azonos rev + helyi változás: a helyi marad, feltöltődik
+    E.acctOnOpen(); E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: { ...PRG, money: 99 }, rev: 8 }));
+    return E.player.money === 99 && E.acct.rev === 8 && !E.acct.dirty;
+  });
+  test('lejárt token / hibás belépés: üzenet, a token törlődik (lejáratnál), az állás nem változik', () => {
+    localStorage.setItem('cica.acct', JSON.stringify({ name: 'Cica Mici', token: 'a.b', rev: 3, dirty: false })); E.acctRestore(); E.player.money = 55;
+    E.acctOnOpen(); E.netReceive(JSON.stringify({ t: 'auth_err', msg: 'Lejárt a belépés – lépj be újra', expired: true }));
+    const a = E.acct.token === '' && E.acct.msg.length > 0 && E.player.money === 55 && JSON.parse(localStorage.getItem('cica.acct') || 'null') === null;
+    E.acctLogin('x', 'y'); E.netReceive(JSON.stringify({ t: 'auth_err', msg: 'Hibás név vagy jelszó' }));
+    return a && E.acct.msg === 'Hibás név vagy jelszó' && E.player.money === 55;
+  });
+  test('kilépés: logout üzenet, a token törlődik, a fiók állása NEM marad a gépen (alapállapot), és nem küld több mentést', () => {
+    E.acctLogin('Cica Mici', 'titok12'); E.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: PRG, rev: 2 })); sent.length = 0;
+    E.acctLogout();
+    if (!last('logout')) return false;
+    const n = sent.length; E.acctTick(30); E.player.money += 1; E.saveEconomy(); E.acctTick(30);
+    return sent.length === n && E.acct.token === '' && E.player.money === 501 && E.player.holding === '' && Object.keys(E.fridges).length === 0 && Object.keys(E.xmas).length === 0
+      && Object.keys(E.player.bag).length === 0 && localStorage.getItem('cica.acct') === null && E.player.name === 'Szofi';
+  });
+  test('a szerver állása tisztítva töltődik be: negatív/túl nagy/ismeretlen értékek, __proto__, rossz típus, túl sok elem', () => {
+    const bad = { money: -5, bag: { kifli: 1e12, kavics: 3, tojas: 2.5, repa: 4 }, hand: 'maci', fridges: JSON.parse('{"__proto__":{"kifli":2},"x":{"kifli":1},"7":{"kifli":99,"kavics":1,"tojas":-1}}'),
+      xmas: JSON.parse('{"__proto__":[0],"3":[0,0,1,7,-1,"x",2,1],"a":[1]}'), snowmen: [{ x: 1, y: 2, s: 9, year: 0 }, 'x', null, { x: 'a', y: 1, s: 1, year: 0 }] };
+    E.applyProgress(bad);
+    return E.player.money === 500 && E.player.bag.kifli === 99 && !('kavics' in E.player.bag) && E.player.bag.repa === 4 && Number.isInteger(E.player.bag.tojas || 0)
+      && E.player.holding === '' && Object.keys(E.fridges).join() === '7' && E.fridges[7].kifli === 24 && !('kavics' in E.fridges[7]) && Object.keys(E.xmas).join() === '3' && E.xmas[3].join() === '0,1,2'
+      && E.snowmen.length === 0 && ({}).kifli === undefined;
+  });
+  test('értelmetlen szerver-válasz (nem objektum / tömb / szöveg) nem dob hibát és nem rontja az állást', () => {
+    E.player.money = 321; for (const p of [null, 5, 'x', [], [1, 2]]) E.applyProgress(p);
+    for (const m of ['{rossz', '[]', '"x"', '{"t":"auth_ok","progress":"x"}', '{"t":"saved"}', '{"t":"auth_ok","name":5,"token":7}']) E.netReceive(m);
+    return E.player.money === 321 || E.player.money === 500;
+  });
+  test('a mentett állás mérete korlátos: 1000 hűtő + 1000 díszes ház is a szerver 50 000 karakteres határa alatt marad', () => {
+    for (let i = 0; i < 1000; i++) { E.fridges[100000 + i] = { kifli: 4, tojas: 4, croissant: 4, repa: 4, paradicsom: 4, virsli: 4 }; E.xmas[100000 + i] = [0, 1, 2]; }
+    const pr = E.buildProgress(); return JSON.stringify({ t: 'save', progress: { rev: 1, ...pr } }).length < 50000 && Object.keys(pr.fridges).length <= 150;
+  });
+  test('az űrlap (DOM) felépül és követi a fiók állapotát: gomb felirata, üzenet, bejelentkezett nézet (kamu DOM-mal)', () => {
+    const els = [], mk = () => { const e = { style: {}, textContent: '', append() {}, appendChild() {}, children: [] }; els.push(e); return e; };
+    const doc0 = global.document, g0 = global.G, raf0 = rafCb, L0 = { ...listeners }; let ok = false;
+    global.document = { getElementById: mkCanvas, createElement: mk, body: { appendChild() {}, classList: { toggle() {} } } };
+    try {
+      eval(src); const g = global.G;
+      const open = els[0], info = els[3];                       // sorrend: gomb, panel, cím, infó, ...
+      const a = /Belépés/.test(open.textContent);
+      g.net.ws = fakeWs; g.net.online = true; g.acctLogin('x', 'y'); g.netReceive(JSON.stringify({ t: 'auth_err', msg: 'Hibás név vagy jelszó' }));
+      const b = info.textContent === 'Hibás név vagy jelszó';
+      g.netReceive(JSON.stringify({ t: 'auth_ok', name: 'Cica Mici', token: 'a.b', progress: PRG, rev: 2 }));
+      ok = a && b && /Cica Mici/.test(open.textContent) && /✓/.test(open.textContent);
+      g.acctClear(); g.net.ws = null; g.net.online = false; localStorage.removeItem('cica.acct');
+    } finally { global.document = doc0; global.G = g0; rafCb = raf0; Object.assign(listeners, L0); }
+    return ok;
+  });
+  test('az űrlapba gépelt billentyűk (E, T, nyilak) nem játékparancsok; a vászonra igen', () => {
+    listeners.keydown({ key: 'q', target: { tagName: 'INPUT' } }); const a = !E.keys.q;
+    listeners.keyup({ key: 'q', target: { tagName: 'INPUT' } }); listeners.keydown({ key: 'q', target: { tagName: 'CANVAS' } }); const b = !!E.keys.q;
+    listeners.keyup({ key: 'q', target: { tagName: 'CANVAS' } }); return a && b && !E.keys.q;
+  });
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

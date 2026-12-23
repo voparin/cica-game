@@ -175,21 +175,26 @@ function snowmenNear(x, y, r) { return snowmenLive().filter(m => Math.abs(m.x - 
 function saveSnowmen() {
   if (urlClock) return;                               // a ?ido= kipróbáló munkamenet nem írja felül a valódi mentést
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(SNOWMAN_KEY, JSON.stringify(snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year })))); } catch (e) { /* nem kritikus */ }
+  acctMarkDirty();
 }
-function loadSnowmen() {                              // hibatűrő: bármi gyanús elem kiesik; csak az érvényes (idei / tavalyi tavaszi) hóemberek maradnak
-  snowmen = [];
-  if (urlClock) return;                               // ?ido=: nem olvassa a valódi mentést (mint a loadTimeFreeze)
-  let list = null;
-  try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SNOWMAN_KEY); if (raw) list = JSON.parse(raw); } catch (e) { return; }
-  if (!Array.isArray(list)) return;
+function cleanSnowmen(list) {                         // hibatűrő: bármi gyanús elem kiesik; csak az érvényes (idei / tavalyi tavaszi) hóemberek maradnak
+  const out = [];
+  if (!Array.isArray(list)) return out;
   const t = cycleClock();
   for (const m of list) {
     if (!m || typeof m !== 'object') continue;
     const { x, y, s, year } = m;
     if (![x, y].every(v => Number.isFinite(v) && Math.abs(v) <= SNOWMAN_LIM) || !(Number.isInteger(s) && s >= 1 && s <= 3) || !Number.isInteger(year)) continue;
-    if (snowmanAlive({ year }, t)) snowmen.push({ x, y, s, year });
+    if (snowmanAlive({ year }, t)) out.push({ x, y, s, year });
   }
-  if (snowmen.length > SNOWMAN_MAX) snowmen = snowmen.slice(-SNOWMAN_MAX);
+  return out.length > SNOWMAN_MAX ? out.slice(-SNOWMAN_MAX) : out;
+}
+function loadSnowmen() {
+  snowmen = [];
+  if (urlClock) return;                               // ?ido=: nem olvassa a valódi mentést (mint a loadTimeFreeze)
+  let list = null;
+  try { const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SNOWMAN_KEY); if (raw) list = JSON.parse(raw); } catch (e) { return; }
+  snowmen = cleanSnowmen(list);
 }
 // a legközelebbi befejezetlen hóember a játékos közelében (azt építjük tovább)
 function unfinishedSnowman() {
@@ -533,6 +538,10 @@ const FOODS = {
 };
 const START_MONEY = 500, BASKET_MAX = 9, FRIDGE_MAX = 24, EARN_EVERY = 5, EARN_AMOUNT = 10;
 const XMAS_KEY = 'cica.xmas', ORN_COUNT = 3;
+const ACCT_KEY = 'cica.acct', ACCT_GAP = 5, ACCT_SYNC_MAX = 150, PLAYER_NAME0 = 'Szofi';
+// a fiók (ADR-0026): token + rev; dirty = van el nem küldött változás; pending = függő kérés (login/register/resume); inflight = mentés válaszra vár
+const acct = { name: '', token: '', rev: 0, dirty: false, msg: '', pending: null, inflight: false, since: 99, seq: 0, sentSeq: 0, applying: false, pull: false };
+let acctUiHook = null;
 const xmas = {};   // házseed → a fára akasztott díszek azonosítói (0..2), helyi, mentett
 const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand';
 const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött értékek korlátai (sérült/kézzel írt mentés ellen)
@@ -754,36 +763,37 @@ function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív b
   }
   return out;
 }
-function loadEconomy() {
+function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
+  src = src && typeof src === 'object' ? src : {};
   player.money = START_MONEY; player.holding = '';
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
-  const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
-  try { const m = JSON.parse(get(WALLET_KEY)); if (Number.isSafeInteger(m) && m >= 0) player.money = Math.min(m, MONEY_MAX); } catch (e) { /* sérült: alapérték */ }
-  try { Object.assign(player.bag, cleanCounts(JSON.parse(get(BAG_KEY)), BAG_KIND_MAX)); } catch (e) { /* sérült: üres */ }
-  try {
-    const o = JSON.parse(get(FRIDGE_KEY));
-    if (o && typeof o === 'object' && !Array.isArray(o)) {
-      let n = 0;
-      for (const id of Object.keys(o)) {
-        if (!/^\d+$/.test(id) || n >= FRIDGES_MAX) continue;       // csak szám-azonosító (nincs „__proto__”)
-        const c = cleanCounts(o[id], FRIDGE_MAX, FRIDGE_MAX); if (countSum(c)) { fridges[id] = c; n++; }
-      }
-    }
-  } catch (e) { /* sérült: üres */ }
-  try { const h = JSON.parse(get(HAND_KEY)); if (isFood(h)) player.holding = h; } catch (e) { /* sérült: üres kéz */ }
   for (const k of Object.keys(xmas)) delete xmas[k];
-  try {
-    const o = JSON.parse(get(XMAS_KEY));
-    if (o && typeof o === 'object' && !Array.isArray(o)) {
-      let n = 0;
-      for (const id of Object.keys(o)) {
-        if (!/^\d+$/.test(id) || n >= FRIDGES_MAX || !Array.isArray(o[id])) continue;
-        const ids = [...new Set(o[id].filter(v => Number.isInteger(v) && v >= 0 && v < ORN_COUNT))].sort();
-        if (ids.length) { xmas[id] = ids; n++; }
-      }
+  const m = src.money; if (Number.isSafeInteger(m) && m >= 0) player.money = Math.min(m, MONEY_MAX);
+  Object.assign(player.bag, cleanCounts(src.bag, BAG_KIND_MAX));
+  const o = src.fridges;
+  if (o && typeof o === 'object' && !Array.isArray(o)) {
+    let n = 0;
+    for (const id of Object.keys(o)) {
+      if (!/^\d+$/.test(id) || n >= FRIDGES_MAX) continue;       // csak szám-azonosító (nincs „__proto__”)
+      const c = cleanCounts(o[id], FRIDGE_MAX, FRIDGE_MAX); if (countSum(c)) { fridges[id] = c; n++; }
     }
-  } catch (e) { /* sérült: üres fa */ }
+  }
+  if (isFood(src.hand)) player.holding = src.hand;
+  const x = src.xmas;
+  if (x && typeof x === 'object' && !Array.isArray(x)) {
+    let n = 0;
+    for (const id of Object.keys(x)) {
+      if (!/^\d+$/.test(id) || n >= FRIDGES_MAX || !Array.isArray(x[id])) continue;
+      const ids = [...new Set(x[id].filter(v => Number.isInteger(v) && v >= 0 && v < ORN_COUNT))].sort();
+      if (ids.length) { xmas[id] = ids; n++; }
+    }
+  }
+}
+function loadEconomy() {
+  const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
+  const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY) });
 }
 function saveEconomy() {
   try {
@@ -794,10 +804,12 @@ function saveEconomy() {
     localStorage.setItem(XMAS_KEY, JSON.stringify(xmas));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
   } catch (e) { /* a mentés nem kritikus */ }
+  acctMarkDirty();                                    // belépve: a változás a szerverre is megy (késleltetve)
 }
 function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].label}`).join(', '); }
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
   if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
@@ -3766,6 +3778,124 @@ function takeItem(id) {                                // egységes felvétel az
   const i = localDropped.findIndex(it => it.id === id); if (i >= 0) { localDropped.splice(i, 1); saveLocalItems(); }
 }
 
+// ===== Fiók: belépés / regisztráció és a játékállás szinkronja (ADR-0026) =====
+// A szerver már tudta (register/login/auth/save, token, rev); a kliens a pénzt, szatyrot, hűtőket, díszeket, kézbeli ételt és hóembereket menti.
+// Szabály: belépéskor a szerver állása nyer (ha van); újratöltéskor (token) a nagyobb rev nyer, azonos revnél a helyi el nem mentett változás marad.
+function acctNotify() { if (acctUiHook) { try { acctUiHook(); } catch (e) { /* az űrlap nem kritikus */ } } }
+function acctPersist() {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (acct.token) localStorage.setItem(ACCT_KEY, JSON.stringify({ name: acct.name, token: acct.token, rev: acct.rev, dirty: acct.dirty }));
+    else localStorage.removeItem(ACCT_KEY);
+  } catch (e) { /* nem kritikus */ }
+}
+function acctClear() {                                // a helyi fiók-állapot törlése (hálózat nélkül)
+  acct.name = ''; acct.token = ''; acct.rev = 0; acct.dirty = false; acct.pending = null; acct.inflight = false; acct.pull = false; acct.since = 99; acct.seq = 0; acct.sentSeq = 0; acct.msg = '';
+  acctPersist(); acctNotify();
+}
+function acctRestore() {                              // a mentett token betöltése (sérült → nincs fiók)
+  let o = null;
+  try { o = JSON.parse(typeof localStorage !== 'undefined' ? localStorage.getItem(ACCT_KEY) : null); } catch (e) { o = null; }
+  acct.name = ''; acct.token = ''; acct.rev = 0; acct.dirty = false;
+  if (o && typeof o === 'object' && typeof o.token === 'string' && o.token && o.token.length <= 500 && typeof o.name === 'string' && o.name) {
+    acct.token = o.token; acct.name = o.name.slice(0, 16); acct.rev = Number.isSafeInteger(o.rev) && o.rev >= 0 ? o.rev : 0; acct.dirty = o.dirty === true; acct.since = 0;
+    player.name = acct.name;
+  }
+  acctNotify();
+}
+function acctMarkDirty() {
+  if (!acct.token || acct.applying) return;
+  if (!acct.dirty) acct.since = 0;                    // az első változástól számolt várakozás (ACCT_GAP)
+  acct.dirty = true; acct.seq++; acctPersist();
+}
+function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
+  const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas) };
+  if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
+  return pr;
+}
+function applyProgress(p) {                           // a szerver állása → játék (tisztítva); igaz, ha volt mit alkalmazni
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+  acct.applying = true;
+  try {
+    applyEconomy(p);
+    if (!urlClock) snowmen = cleanSnowmen(p.snowmen);
+    saveEconomy(); saveSnowmen();
+  } finally { acct.applying = false; }
+  return true;
+}
+function acctSend(m) { if (!net.online || !net.ws) return false; try { net.ws.send(JSON.stringify(m)); return true; } catch (e) { return false; } }
+function acctRequest(m, mode) {
+  acct.msg = '';
+  if (!acctSend(m)) { acct.msg = 'Nincs kapcsolat a szerverrel – próbáld később'; acctNotify(); return false; }
+  acct.pending = mode; acctNotify(); return true;
+}
+function acctRegister(name, pass) { return acctRequest({ t: 'register', name, pass, progress: { ...buildProgress(), rev: acct.rev + 1 } }, 'register'); }   // a „t” elöl: a szerver csak így fogad nagy üzenetet
+function acctLogin(name, pass) { return acctRequest({ t: 'login', name, pass }, 'login'); }
+function acctLogout() {
+  acctSend({ t: 'logout' });
+  acctClear();
+  applyProgress({});                                  // alapállapot: a fiók állása nem marad a gépen (és nem szivárog át másik fiókra)
+  player.name = PLAYER_NAME0;
+}
+function acctOnOpen() { if (acct.token && acctSend({ t: 'auth', token: acct.token })) acct.pending = 'resume'; }
+function acctOnAuthOk(m) {
+  if (typeof m.name !== 'string' || typeof m.token !== 'string' || !m.name || !m.token) return;
+  const mode = acct.pending || 'resume'; acct.pending = null;
+  const srvRev = Number.isSafeInteger(m.rev) && m.rev >= 0 ? m.rev : 0;
+  const pr = m.progress && typeof m.progress === 'object' && !Array.isArray(m.progress) ? m.progress : null;
+  acct.name = m.name.slice(0, 16); acct.token = m.token.slice(0, 500); acct.msg = ''; player.name = acct.name;
+  const takeServer = !!pr && (mode !== 'resume' || srvRev > acct.rev || acct.pull);
+  acct.pull = false;
+  if (takeServer) { applyProgress(pr); acct.rev = srvRev; acct.dirty = false; }
+  else { acct.rev = Math.max(acct.rev, srvRev); if (mode !== 'resume') acct.dirty = true; if (acct.dirty) acct.since = 0; }   // belépés üres szerver-állással: a helyi feltöltődik
+  acctPersist(); acctNotify();
+}
+function acctOnSaved(m) {
+  acct.inflight = false;
+  if (m.ok === true && Number.isSafeInteger(m.rev)) { acct.rev = Math.max(acct.rev, m.rev); acct.dirty = acct.seq !== acct.sentSeq; if (acct.dirty) acct.since = 0; }
+  else if (m.stale === true && acct.token) { acct.pull = true; if (acctSend({ t: 'auth', token: acct.token })) acct.pending = 'resume'; }   // másik eszközön újabb állás van: azt töltjük le
+  acctPersist(); acctNotify();
+}
+function acctTick(dt) {                               // változás után legfeljebb ACCT_GAP mp-enként, válaszig egy mentés
+  if (dt > 0) acct.since += dt;
+  if (!acct.token || !acct.dirty || acct.inflight || acct.pending || acct.since < ACCT_GAP) return;
+  if (acctSend({ t: 'save', progress: { rev: acct.rev + 1, ...buildProgress() } })) { acct.inflight = true; acct.since = 0; acct.sentSeq = acct.seq; }
+}
+function acctFlush() { acct.since = ACCT_GAP; acctTick(0); }   // oldal elhagyásakor (ha van változás)
+// az űrlap (DOM): gomb jobb felül + panel; a vászonra nem hat, a gépelés nem játékparancs (lásd a keydown szűrőt)
+function initAcctUi() {
+  if (typeof document === 'undefined' || !document.body || !document.body.appendChild || !document.createElement) return;
+  const el = (tag, css, txt) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt) e.textContent = txt; return e; };
+  const btnCss = 'font:bold 15px sans-serif;padding:8px 12px;margin:4px 4px 0 0;border-radius:8px;border:0;background:#c7563f;color:#fff;cursor:pointer;touch-action:manipulation;';
+  const inCss = 'display:block;width:100%;box-sizing:border-box;font:16px sans-serif;padding:8px;margin:6px 0;border-radius:6px;border:1px solid #888;';
+  const open = el('button', 'position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:5;font:bold 14px sans-serif;padding:6px 10px;border-radius:16px;border:2px solid rgba(255,255,255,.7);background:rgba(30,40,60,.6);color:#fff;touch-action:manipulation;');
+  const panel = el('div', 'display:none;position:fixed;top:calc(44px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:6;width:min(280px,calc(100vw - 16px));padding:12px;border-radius:12px;background:rgba(20,24,36,.95);color:#fff;font:14px sans-serif;');
+  const title = el('div', 'font-weight:bold;margin-bottom:4px;'), info = el('div', 'color:#e8d9a0;min-height:18px;margin:4px 0;');
+  const name = el('input', inCss), pass = el('input', inCss);
+  name.placeholder = 'Név (3–16 karakter)'; name.maxLength = 16; name.autocomplete = 'username';
+  pass.placeholder = 'Jelszó (legalább 6)'; pass.type = 'password'; pass.maxLength = 64; pass.autocomplete = 'current-password';
+  const bLogin = el('button', btnCss, 'Belépés'), bReg = el('button', btnCss, 'Regisztráció'), bOut = el('button', btnCss, 'Kilépés'), bClose = el('button', btnCss + 'background:#555;', 'Bezár');
+  panel.append(title, name, pass, info, bLogin, bReg, bOut, bClose);
+  document.body.appendChild(open); document.body.appendChild(panel);
+  const show = on => { panel.style.display = on ? 'block' : 'none'; if (on) { for (const k of Object.keys(keys)) keys[k] = false; acctNotify(); } };
+  const refresh = () => {
+    const logged = !!acct.token;
+    open.textContent = logged ? '👤 ' + acct.name + (acct.dirty || acct.inflight ? ' …' : ' ✓') : '👤 Belépés';
+    title.textContent = logged ? 'Belépve: ' + acct.name : 'Fiók – a pénzed, hűtőd megmarad';
+    name.style.display = pass.style.display = bLogin.style.display = bReg.style.display = logged ? 'none' : 'block'; bOut.style.display = logged ? 'inline-block' : 'none';
+    info.textContent = acct.pending ? 'Egy pillanat…' : acct.msg || (logged ? (acct.dirty || acct.inflight ? 'Mentés folyamatban…' : 'Minden elmentve') : '');
+  };
+  acctUiHook = refresh;
+  open.onclick = () => show(panel.style.display === 'none');
+  bClose.onclick = () => show(false);
+  bLogin.onclick = () => acctLogin(name.value, pass.value);
+  bReg.onclick = () => acctRegister(name.value, pass.value);
+  bOut.onclick = () => { acctLogout(); show(false); };
+  pass.onkeydown = e => { if (e.key === 'Enter') acctLogin(name.value, pass.value); if (e.key === 'Escape') show(false); };
+  refresh();
+}
+
 function netConnect() {                               // a GitHub Pages-en (statikus oldal) nincs saját szerver
   const loc = window.location, WS = window.WebSocket;
   if (!loc || !WS) return false;
@@ -3777,10 +3907,10 @@ function netConnect() {                               // a GitHub Pages-en (stat
   try { ws = new WS(url); } catch (e) { return false; }
   net.ws = ws;
   net.tries++;
-  ws.onopen = () => { net.online = true; net.tries = 0; };
+  ws.onopen = () => { net.online = true; net.tries = 0; acctOnOpen(); };
   ws.onmessage = ev => netReceive(ev.data);
   ws.onclose = () => {
-    net.online = false; net.others.clear(); net.ws = null; net.id = 0;
+    net.online = false; net.others.clear(); net.ws = null; net.id = 0; acct.inflight = false; acct.pending = null; acctNotify();
     if (net.tries <= 20 && typeof setTimeout === 'function') setTimeout(netConnect, Math.min(30000, 2000 * net.tries));
   };
   ws.onerror = () => { try { ws.close(); } catch (e) { /* a close úgyis újrapróbál */ } };
@@ -3792,6 +3922,12 @@ function netReceive(text) {                           // a szerver üzenetei: he
   try { m = JSON.parse(text); } catch (e) { return; }
   if (!m || typeof m !== 'object') return;
   if (m.t === 'hello') { net.id = m.id; return; }
+  if (m.t === 'auth_ok') { acctOnAuthOk(m); return; }
+  if (m.t === 'auth_err') {
+    const msg = typeof m.msg === 'string' ? m.msg.slice(0, 120) : 'Sikertelen belépés';
+    acct.pending = null; if (m.expired === true) acctClear(); acct.msg = msg; acctNotify(); return;   // lejárt token: törlődik (az állás helyben marad)
+  }
+  if (m.t === 'saved') { acctOnSaved(m); return; }
   if (m.t === 'items' && Array.isArray(m.list)) { net.items = m.list; return; }   // a földön lévő tárgyak megosztott listája
   if (m.t === 'players' && Array.isArray(m.list)) {
     const seen = new Set();
@@ -3807,6 +3943,7 @@ function netReceive(text) {                           // a szerver üzenetei: he
 }
 
 function updateNet(dt) {
+  acctTick(dt);
   if (!net.online || !net.ws) return;
   net.sendT -= dt;
   if (net.sendT > 0) return;
@@ -3838,12 +3975,15 @@ requestAnimationFrame(frame);
 loadEconomy();                                        // pénztárca, szatyor, hűtők
 loadTimeFreeze();                                     // a megállított idő (a hóemberek előtt: azok érvényessége ettől függ)
 loadSnowmen();                                        // a téli hóemberek (csak az érvényesek)
+acctRestore();                                        // a mentett belépés (token); a kapcsolódáskor a szerver állásával egyeztet
+initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
+if (typeof window !== 'undefined') window.addEventListener('pagehide', acctFlush);
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
+  global.G = { acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,

@@ -146,9 +146,18 @@ const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (D
   const fake = await ask(c2, { t: 'auth', token: r1.token.slice(0, -3) + 'abc' });
   check('a hamisított jegyet elutasítja', fake.t === 'auth_err' && fake.expired === true);
   await wait(1100);
+  // a kliens valódi mentése (ADR-0026): 150 ház hűtője + díszei, hóemberek – a „t” elöl áll, így a 2048 karakternél nagyobb üzenetet is fogadja a szerver
+  const fr = {}, xm = {}; for (let i = 0; i < 150; i++) { fr[100000 + i] = { kifli: 4, tojas: 4, croissant: 4, repa: 4, paradicsom: 4, virsli: 4 }; xm[100000 + i] = [0, 1, 2]; }
+  const real = { rev: 5, money: 4321, bag: { uborka: 3 }, hand: 'kifli', fridges: fr, xmas: xm, snowmen: [{ x: 10, y: 20, s: 3, year: 0 }] };
+  const realMsg = JSON.stringify({ t: 'save', progress: real });
+  const rs = await ask(c1, { t: 'save', progress: real });
+  const back = await ask(c2, { t: 'auth', token: r1.token });
+  check('a kliens teljes mentése (> 2048 karakter, < 50 000) elmegy és visszajön ugyanúgy', realMsg.length > 2048 && realMsg.length < 50000 && rs.ok === true && rs.rev === 5
+    && back.t === 'auth_ok' && back.rev === 5 && back.progress.money === 4321 && Object.keys(back.progress.fridges).length === 150 && back.progress.hand === 'kifli');
+  await wait(1100);
   const big = await ask(c1, { t: 'save', progress: { junk: 'x'.repeat(55000), rev: 9 } });
   check('a túl nagy mentést elutasítja', big.t === 'saved' && big.ok === false);
-  check('fiók nélkül nem lehet menteni', await new Promise(res => { b.ws.send(JSON.stringify({ t: 'logout' })); b.ws.send(JSON.stringify({ t: 'save', progress: { money: 1 } })); setTimeout(() => res(true), 300); }) && JSON.parse(fs.readFileSync(path.join(DIR, 'profiles.json'), 'utf8')).profiles[nameId('vadim')].progress.includes('999'));
+  check('fiók nélkül nem lehet menteni', await new Promise(res => { b.ws.send(JSON.stringify({ t: 'logout' })); b.ws.send(JSON.stringify({ t: 'save', progress: { money: 1 } })); setTimeout(() => res(true), 300); }) && JSON.parse(fs.readFileSync(path.join(DIR, 'profiles.json'), 'utf8')).profiles[nameId('vadim')].progress.includes('4321'))   // az utolsó sikeres mentés (a vendég-mentési kísérlet nem írta át);
   let locks = 0; for (let i = 0; i < 6; i++) { const r = await ask(c2, { t: 'login', name: 'vadim', pass: 'rossz' + i }); if (/zárolva/.test(r.msg || '')) locks++; }
   check('5 hibás jelszó után a profil 15 percre zárolva (új kapcsolattal sem lehet tovább találgatni)', locks >= 1 && (await (async () => { const c3 = mk(); await until(() => c3.id); const r = await ask(c3, { t: 'login', name: 'vadim', pass: 'titok1' }); c3.ws.close(); return /zárolva/.test(r.msg || ''); })()));
   check('a vendég-nevet nem lehet regisztrálni, és a túl nagy kezdő-állást sem (ne vesszen el csendben)', /foglalt/.test((await ask(c2, { t: 'register', name: 'Vendég 5', pass: 'titok12' })).msg || '') && (await ask(c2, { t: 'register', name: 'Nagyállás', pass: 'titok12', progress: { junk: 'x'.repeat(52000) } })).t === 'auth_err');
