@@ -1845,7 +1845,7 @@ function buildDrawList() {
   for (const c of viewQuery().terrain.peaks) list.push({ type: 'hegy', wx: c.x, wy: c.y, r: c.r, h: c.h, key: depthKey(c.x, c.y) });
   for (const s of World.signsIn(player.x, player.y, R)) list.push({ type: 'tabla', wx: s.x, wy: s.y, kind: s.kind, text: s.text, key: depthKey(s.x, s.y) });
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
-  for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, key: depthKey(t.x, t.y) });
+  for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, seed: hash32(Math.round(t.x), Math.round(t.y)), key: depthKey(t.x, t.y) });
   const lt = worldClock();
   for (const l of lightsNear(player.x, player.y, R)) {   // közlekedési lámpák: minden póznának külön elem, a saját tengelye állapotával (nem akadály)
     const st = World.lightState(l, lt);
@@ -1903,10 +1903,62 @@ const shade = (hex, f) => {                           // f>0 sötétít, f<0 vil
   return `rgb(${d(r)},${d(g)},${d(b)})`;
 };
 
+const mixHex = (a, b, k) => {                         // két '#rrggbb' szín keveréke (k = 0: a, 1: b), szintén '#rrggbb'
+  if (!(k > 0)) return a;
+  if (k >= 1) return b;
+  const p = parseInt(a.slice(1), 16), q = parseInt(b.slice(1), 16), c = sh => Math.round(((p >> sh) & 255) * (1 - k) + ((q >> sh) & 255) * k);
+  return '#' + (16777216 + (c(16) << 16) + (c(8) << 8) + c(0)).toString(16).slice(1);
+};
+
+// ===== Évszakok: súlyok, szél, lombszín (a World.seasonInfo-ból; tiszta függvényei az időnek) =====
+const SEASON_LABEL = ['🌸 tavasz', '🌻 nyár', '🍂 ősz', '❄️ tél'];
+const LEAF_GREEN = [['#86c25a', '#a9d977'], ['#2f6d38', '#41864a']];            // tavasz, nyár: [lomb, világos folt]
+const LEAF_AUTUMN = [['#d9a62e', '#ecc455'], ['#e07b28', '#f09c4a'], ['#c2402c', '#d9604a'], ['#c98a2b', '#dfa84c'], ['#a84a26', '#c4683c']];   // ősz: fánként a seedből
+const BARK = '#6b4a2e', BLOSSOM_RGB = '248,168,200', SNOW_RGB = '246,250,253';
+// az adott idő évszak-állapota (az utolsó időre memoizálva): w = a négy évszak súlya (a szomszéd felé a `blend` szerint keverve),
+// leaves / flakes = a falevelek / hópelyhek sűrűsége (0..1; tavasszal és nyáron 0, a határokon folytonos)
+let seasonMemo = null;
+function seasonMix(t) {
+  if (seasonMemo && seasonMemo.t === t) return seasonMemo;
+  const s = World.seasonInfo(t), late = s.p >= 0.5, w = [0, 0, 0, 0];
+  w[s.id] = 1 - s.blend; w[late ? s.next : s.prev] += s.blend;
+  const leaves = s.id === 2 ? (late ? 1 : 1 - 2 * s.blend) : s.id === 3 && !late ? 2 * s.blend : 0;
+  const flakes = s.id === 3 ? (late ? 1 - 2 * s.blend : 1 - s.blend) : s.id === 2 && late ? s.blend : 0;
+  const thin = 1 - 0.45 * (s.id === 2 ? s.p : s.id === 3 ? 1 : 0);              // az őszi lomb sűrűsége: az évszak alatt ritkul
+  return seasonMemo = { t, id: s.id, w, leaves, flakes, density: w[0] + w[1] + w[2] * thin, sway: w[2] + 0.5 * w[3], tints: [], wind: null };
+}
+function snowCover(t) { return seasonMix(t).w[3]; }     // a hótakaró erőssége (0..1)
+// szél: dir = a sodrás KÉPERNYŐ-szöge (0 = jobbra, π/2 = lefelé, π = balra), többnyire oldalirányú; gust = erősség (0,25..1) széllökésekkel
+function windInfo(t) {
+  if (!Number.isFinite(t)) t = 0;
+  const v = Math.sin(t / 53) + 0.4 * Math.sin(t / 23.7), b = Math.max(0, 0.6 * Math.sin(t / 2.9) + 0.4 * Math.sin(t / 5.3 + 1));
+  return { dir: Math.PI / 2 - 1.35 * v / Math.sqrt(v * v + 0.15), gust: 0.25 + 0.75 * b * b };
+}
+function windAt(t) { const S = seasonMix(t); return S.wind || (S.wind = windInfo(t)); }
+// egy fa kinézete a seedjéből és az időből (megosztott objektum, ne módosítsd): main/hi = lombszínek, density = a lomb
+// sűrűsége (0 = kopasz), blossom / snow = a virágok / a hó átlátszósága
+function treeTint(seed, t) {
+  const S = seasonMix(t), v = (Number.isFinite(seed) ? Math.abs(Math.floor(seed)) : 0) % LEAF_AUTUMN.length;
+  if (S.tints[v]) return S.tints[v];
+  const pal = [LEAF_GREEN[0], LEAF_GREEN[1], LEAF_AUTUMN[v]], leafy = S.w[0] + S.w[1] + S.w[2];
+  // a színt csak a lombos évszakok keverik: tél felé a lomb nem színeződik, hanem elfogy
+  let a = 0; while (a < 2 && !(S.w[a] > 0)) a++;
+  let b = 2; while (b > a && !(S.w[b] > 0)) b--;
+  const col = i => leafy > 0 ? mixHex(pal[a][i], pal[b][i], b > a ? S.w[b] / leafy : 0) : BARK;
+  return S.tints[v] = { main: col(0), hi: col(1), density: S.density, blossom: S.w[0], snow: S.w[3] };
+}
+// a korona vízszintes kitérése (px) a szélben: csak ősszel és (gyengébben) télen
+function treeSway(seed, t) {
+  const S = seasonMix(t); if (!(S.sway > 0)) return 0;
+  const w = windAt(t);
+  return S.sway * w.gust * (2.8 * Math.cos(w.dir) + 1.6 * Math.sin((Number.isFinite(t) ? t : 0) * 2.6 + (seed || 0) % 63));
+}
+
 // ===== Talaj, utak, tavak, hegyek, táblák (a World-ből; a színek hangolhatók) =====
 const GROUND_COLOR = '#6a9a4c';                       // zöld alap
 const WOOD_COLOR = '#4e7f3b';                         // erdő talaja (sötétebb zöld korong)
 const FIELD_COLORS = ['#c9b46a', '#a8834f', '#b7c46c'];   // mező: érett búza / szántás / zöldülő vetés
+const SNOW_GROUND = '#e6edf3', SNOW_WOOD = '#d3dee6', SNOW_FIELD = '#dde6ed';   // a hótakaró színe: talaj / erdő / mező
 const FIELD_FURROW = 22;                              // a barázdák távolsága (px, világ)
 const ROAD_COLOR = '#5d6066', STREET_COLOR = '#7b7f86';   // országút (sötétebb) / városi utca (világosabb)
 const ROAD_EDGE = '#45484d';                          // az út széle (vékony körvonal)
@@ -1947,24 +1999,25 @@ function isoEllipse(x, y, r) {                        // egy világ-kör izo-ké
 }
 const discOff = (c, extra) => boxOffScreen(c.x - c.r - extra, c.y - c.r - extra, c.x + c.r + extra, c.y + c.r + extra, 0);
 
-// talaj: zöld alap + erdő-korongok + barázdás mezők
+// talaj: zöld alap + erdő-korongok + barázdás mezők; télen hótakaró (a színekbe keverve, így az utána rajzolt út és víz hómentes)
 function drawGround() {
   camUpdate();
-  ctx.fillStyle = GROUND_COLOR; ctx.fillRect(0, 0, W, H);
+  const snow = snowCover(worldClock());
+  ctx.fillStyle = mixHex(GROUND_COLOR, SNOW_GROUND, snow); ctx.fillRect(0, 0, W, H);
   const T = viewQuery().terrain;
-  ctx.fillStyle = WOOD_COLOR; ctx.beginPath();
+  ctx.fillStyle = mixHex(WOOD_COLOR, SNOW_WOOD, snow); ctx.beginPath();
   for (const w of T.woods) if (!discOff(w, 0)) isoEllipse(w.x, w.y, w.r);
   ctx.fill();
-  for (const f of T.fields) drawField(f);
+  for (const f of T.fields) drawField(f, snow);
 }
-function drawField(f) {
+function drawField(f, snow) {
   const x0 = f.x - f.w / 2, y0 = f.y - f.h / 2, x1 = f.x + f.w / 2, y1 = f.y + f.h / 2;
   if (boxOffScreen(x0, y0, x1, y1, 0)) return;
-  const col = FIELD_COLORS[hash32(Math.round(f.x), Math.round(f.y)) % FIELD_COLORS.length];
+  const col = mixHex(FIELD_COLORS[hash32(Math.round(f.x), Math.round(f.y)) % FIELD_COLORS.length], SNOW_FIELD, 0.9 * snow);   // a hó alól kicsit átüt
   ctx.fillStyle = col; ctx.beginPath();
   ctx.moveTo(scrX(x0, y0), scrY(x0, y0)); ctx.lineTo(scrX(x1, y0), scrY(x1, y0));
   ctx.lineTo(scrX(x1, y1), scrY(x1, y1)); ctx.lineTo(scrX(x0, y1), scrY(x0, y1)); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = shade(col, 0.22); ctx.lineWidth = 1.5; ctx.beginPath();   // barázdák: a mező hosszabb oldalával párhuzamosan
+  ctx.strokeStyle = shade(col, 0.22 - 0.14 * snow); ctx.lineWidth = 1.5; ctx.beginPath();   // barázdák: a mező hosszabb oldalával párhuzamosan
   if (f.w >= f.h) for (let y = y0 + FIELD_FURROW / 2; y < y1; y += FIELD_FURROW) { ctx.moveTo(scrX(x0, y), scrY(x0, y)); ctx.lineTo(scrX(x1, y), scrY(x1, y)); }
   else for (let x = x0 + FIELD_FURROW / 2; x < x1; x += FIELD_FURROW) { ctx.moveTo(scrX(x, y0), scrY(x, y0)); ctx.lineTo(scrX(x, y1), scrY(x, y1)); }
   ctx.stroke();
@@ -2742,14 +2795,16 @@ function drawNight(list) {
 function drawCity() {
   windowGlow = Math.min(1, nightState(worldClock()).dark * 1.5);
   drawGround(); drawLakes(); drawRoads(); drawTracks();   // talaj → tavak → utak → keréknyom → rajzlista
-  const list = buildDrawList();
+  const list = buildDrawList(), clock = worldClock();
   for (const e of list) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (e.type === 'hegy') drawMountain(sx, sy, e.r, e.h);
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
     else if (e.type === 'lampa') drawLight(sx, sy, e.state);
-    else if (e.type === 'fa') drawTree(sx, sy, e.big);
+    else if (e.type === 'fa') {
+      if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 90) drawTree(sx, sy, e.big, treeTint(e.seed, clock), treeSway(e.seed, clock));   // a képernyőn kívüli kimarad
+    }
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
     else if (e.type === 'car') {
@@ -2766,6 +2821,7 @@ function drawCity() {
     }
   }
   windowGlow = 0;
+  drawLeaves();                                          // falevelek / hópelyhek: a sötétítés előtt, így éjjel a világgal együtt sötétednek, a fénykörökben látszanak
   drawNight(list);                                       // éjjel: sötétítés és fények a világ fölött (a HUD ezután jön)
 }
 
@@ -2773,11 +2829,102 @@ function drawShadow(sx, sy, rx, ry) {
   ctx.save(); ctx.globalAlpha = 0.25; ctx.fillStyle = '#000';
   ctx.beginPath(); ctx.ellipse(sx, sy + 6, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 }
-function drawTree(sx, sy, big) {
+// a fa részei a törzs tövéhez képest: ágak [x0,y0,x1,y1] (px), lombgömbök és világos foltok [x,y,r] a korona féltengelyeiben, virágok [x,y]
+const TREE_LIMBS = [[0, -18, 0, -56], [0, -26, -16, -44], [0, -30, 15, -48], [-9, -36, -19, -35], [8, -40, 19, -39], [0, -42, -8, -58], [0, -45, 8, -60]];
+const TREE_PUFFS = [[0, -0.05, 0.56], [-0.5, 0.1, 0.48], [0.5, 0.1, 0.48], [-0.3, -0.46, 0.46], [0.3, -0.48, 0.44], [-0.22, 0.5, 0.45], [0.26, 0.5, 0.42]];
+const TREE_LIGHTS = [[-0.24, -0.24, 0.42], [-0.44, 0.02, 0.26], [0.14, -0.52, 0.24]];
+const TREE_BLOSSOMS = [[-0.6, 0], [-0.3, -0.6], [0.1, -0.3], [0.5, -0.45], [0.65, 0.1], [0.25, 0.3], [-0.2, 0.15], [-0.45, 0.45], [0.3, 0.65], [0, -0.75]];
+function treeLimbs(sx, sy, k, sway, up) {               // az ágak útvonala; a szél a magassággal arányosan tolja, `up`: a hó az ágak fölött
+  ctx.beginPath();
+  for (const [x0, y0, x1, y1] of TREE_LIMBS) { ctx.moveTo(sx + x0 * k - sway * y0 / 40, sy + y0 * k - up); ctx.lineTo(sx + x1 * k - sway * y1 / 40, sy + y1 * k - up); }
+}
+// tint: treeTint (évszakos színek, sűrűség, virág, hó); sway: a korona kitérése px-ben (treeSway)
+function drawTree(sx, sy, big, tint, sway) {
+  const T = tint || treeTint(0, worldClock()), rx = big ? 26 : 20, ry = big ? 30 : 24, cx = sx + (sway || 0), cy = sy - 34, bare = T.density < 0.98;
   drawShadow(sx, sy, big ? 20 : 15, big ? 9 : 7);
-  ctx.fillStyle = '#6b4a2e'; ctx.fillRect(sx - 4, sy - 22, 8, 22);         // törzs
-  ctx.fillStyle = '#3f7d46'; ctx.beginPath(); ctx.ellipse(sx, sy - 34, big ? 26 : 20, big ? 30 : 24, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#4f9a57'; ctx.beginPath(); ctx.ellipse(sx - 6, sy - 40, big ? 14 : 11, big ? 16 : 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = BARK; ctx.fillRect(sx - 4, sy - 22, 8, 22);         // törzs
+  if (bare) { ctx.strokeStyle = BARK; ctx.lineWidth = 3; treeLimbs(sx, sy, big ? 1 : 0.84, sway || 0, 0); ctx.stroke(); }   // a ritkuló lomb alól kilátszó ágak
+  if (T.density > 0.02) {                               // lomb: gömbök, a sűrűséggel zsugorodnak (köztük rés nyílik)
+    const f = Math.sqrt(T.density), blobs = (list, col) => {
+      ctx.fillStyle = col; ctx.beginPath();
+      for (const [x, y, r] of list) { const px = cx + x * rx, py = cy + y * ry; ctx.moveTo(px + r * f * rx, py); ctx.ellipse(px, py, r * f * rx, r * f * ry, 0, 0, Math.PI * 2); }
+      ctx.fill();
+    };
+    blobs(TREE_PUFFS, T.main); blobs(TREE_LIGHTS, T.hi);
+  }
+  if (T.blossom > 0) {                                  // rózsaszín virágpöttyök
+    ctx.fillStyle = `rgba(${BLOSSOM_RGB},${T.blossom.toFixed(3)})`; ctx.beginPath();
+    for (const [x, y] of TREE_BLOSSOMS) { const px = cx + x * rx, py = cy + y * ry; ctx.moveTo(px + 2.6, py); ctx.arc(px, py, 2.6, 0, Math.PI * 2); }
+    ctx.fill();
+  }
+  if (T.snow > 0) {                                     // hó az ágak tetején, hósapka és kis kupac a törzs tövében
+    const col = `rgba(${SNOW_RGB},${T.snow.toFixed(3)})`, k = big ? 1 : 0.84, s = sway || 0;
+    ctx.strokeStyle = col; ctx.lineWidth = 2; treeLimbs(sx, sy, k, s, 2.2); ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath();
+    for (const [, , x, y] of TREE_LIMBS) { const px = sx + x * k - s * y / 40, py = sy + y * k - 2.5; ctx.moveTo(px + 5, py); ctx.ellipse(px, py, 5, 3, 0, 0, Math.PI * 2); }
+    ctx.moveTo(sx + 11, sy); ctx.ellipse(sx, sy, 11, 4, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+// ===== Falevelek (ősz) és hópelyhek (tél) =====
+// Csak a képernyőn élő részecskék (képernyő-px): nem mentettek, nem hálózatiak, a házban nincsenek. A windInfo szerint sodródnak,
+// a kamera mozgását követik, és a kilépők helyett a szél felőli szélen jön új. Tavasszal és nyáron a lista üres: nincs lépés és rajz.
+const LEAF_MAX = 80, FLAKE_MAX = 120, LEAF_PAD = 40;     // darabkorlátok; ennyivel a képen kívül tűnik el
+const FLAKE_COLOR = '#ffffff', FLAKE_SHADE = 'rgba(110,140,175,0.45)';   // a pehely és halvány kontúrja (a fehér hótakarón is látszik)
+const particles = [];                                    // { id, kind: 'level'|'pehely', x, y, k (méret 0..1: be- és kiúszás), sp, size, rot, spin, ph, col }
+const leafCam = { x: NaN, y: NaN };                      // a kamera előző helye (izo-px)
+let leafSeq = 0;                                         // sorszám: ebből jön minden részecske „véletlenje”
+function resetLeaves() { particles.length = 0; leafCam.x = NaN; }
+// új részecske: `anywhere` = bárhol a képen (első feltöltés), különben a (dx, dy) elmozdulással szembeni szélen
+function spawnLeaf(kind, anywhere, dx, dy) {
+  const id = ++leafSeq, q = i => rand01(id, i, 977);
+  let x = q(0) * W, y = q(1) * H;
+  if (!anywhere) {
+    const side = Math.abs(dx) * H, flat = Math.abs(dy) * W;
+    if (q(2) * (side + flat) < side) x = dx > 0 ? -LEAF_PAD / 2 : W + LEAF_PAD / 2; else y = dy < 0 ? H + LEAF_PAD / 2 : -LEAF_PAD / 2;
+  }
+  return { id, kind, x, y, k: 0, sp: 0.75 + 0.5 * q(3), size: q(4), rot: q(5) * 6.283, spin: (q(6) - 0.5) * 5, ph: q(7) * 6.283, col: Math.floor(q(8) * LEAF_AUTUMN.length) };
+}
+function updateLeaves(dt) {
+  const t = worldClock(), S = seasonMix(t);
+  if (player.inHouse || !(S.leaves > 0 || S.flakes > 0)) { if (particles.length) resetLeaves(); return; }
+  dt = dt > 0 ? Math.min(dt, 0.05) : 0;
+  const c = iso(player.x, player.y, 0); let mx = c.x - leafCam.x, my = c.y - leafCam.y;   // a kamera elmozdulása
+  if (!(Math.abs(mx) < W / 2 && Math.abs(my) < H / 2)) { mx = my = 0; particles.length = 0; }   // első lépés vagy ugrás: új feltöltés
+  leafCam.x = c.x; leafCam.y = c.y;
+  const w = windAt(t), cs = Math.cos(w.dir), sn = Math.sin(w.dir), big = Math.min(2, Math.max(1, H / 720));
+  const flow = kind => kind === 'level' ? [cs * (50 + 190 * w.gust), 28 + sn * (30 + 90 * w.gust)] : [cs * (20 + 80 * w.gust), 60 * big];   // px/s
+  for (const [kind, max] of [['level', Math.round(LEAF_MAX * S.leaves)], ['pehely', Math.round(FLAKE_MAX * S.flakes)]]) {
+    const [vx, vy] = flow(kind); let n = 0, had = 0;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i]; if (p.kind !== kind) continue;
+      had++;
+      p.ph += dt * 3; p.rot += p.spin * (0.4 + w.gust) * dt;
+      p.x += vx * p.sp * dt + Math.cos(p.ph) * 14 * dt - mx; p.y += vy * p.sp * dt + Math.sin(p.ph * 1.7) * 16 * dt - my;
+      const out = p.x < -LEAF_PAD || p.x > W + LEAF_PAD || p.y < -LEAF_PAD || p.y > H + LEAF_PAD;
+      p.k = n < max ? Math.min(1, p.k + dt * 2) : p.k - dt;                                  // a fölösleg elzsugorodik
+      if (out || p.k < 0) particles.splice(i, 1); else n++;
+    }
+    for (; n < max; n++) particles.push(spawnLeaf(kind, !had, vx * dt - mx, vy * dt - my));
+  }
+}
+function drawLeaves() {
+  if (!particles.length || player.inHouse) return;
+  for (let c = 0; c < LEAF_AUTUMN.length; c++) {         // falevelek: színenként egy útvonal
+    let any = false;
+    for (const p of particles) {
+      if (p.kind !== 'level' || p.col !== c) continue;
+      if (!any) { any = true; ctx.fillStyle = LEAF_AUTUMN[c][0]; ctx.beginPath(); }
+      const l = (5 + 3 * p.size) * p.k, b = l * (0.25 + 0.75 * Math.abs(Math.cos(p.ph))), ux = Math.cos(p.rot), uy = Math.sin(p.rot);   // forgás + billegés (a szélessége változik)
+      ctx.moveTo(p.x - ux * l, p.y - uy * l); ctx.quadraticCurveTo(p.x - uy * b, p.y + ux * b, p.x + ux * l, p.y + uy * l); ctx.quadraticCurveTo(p.x + uy * b, p.y - ux * b, p.x - ux * l, p.y - uy * l);
+    }
+    if (any) ctx.fill();
+  }
+  if (!particles.some(p => p.kind === 'pehely')) return;
+  for (const [col, extra] of [[FLAKE_SHADE, 1], [FLAKE_COLOR, 0]]) {
+    ctx.fillStyle = col; ctx.beginPath();
+    for (const p of particles) if (p.kind === 'pehely') { const r = (1.4 + 1.8 * p.size + extra) * p.k; ctx.moveTo(p.x + r, p.y); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); }
+    ctx.fill();
+  }
 }
 function drawAnimal(sx, sy, a, kind, color, flags) {
   flags = flags || {};
@@ -3243,10 +3390,10 @@ function drawHud() {
   drawSkyHud();
   drawEconomyHud();
 }
-// napszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben
+// napszak- és évszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben + az évszak ikonja és neve
 function skyHudText(t) {
   const { hour, daylight } = World.dayInfo(t), m = Math.floor(hour * 6 + 1e-6) * 10, two = n => String(n).padStart(2, '0');
-  return `${daylight >= 0.5 ? '☀️' : '🌙'} ${two(Math.floor(m / 60))}:${two(m % 60)}`;
+  return `${daylight >= 0.5 ? '☀️' : '🌙'} ${two(Math.floor(m / 60))}:${two(m % 60)} · ${SEASON_LABEL[World.seasonInfo(t).id]}`;
 }
 function drawSkyHud() {
   const text = skyHudText(worldClock());
@@ -3388,6 +3535,7 @@ function frame(now) {
   checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
   checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
   updateNet(dt);
+  updateLeaves(dt);                                  // őszi falevelek / téli hópelyhek (csak képernyő)
   draw();
   requestAnimationFrame(frame);
 }
@@ -3427,7 +3575,8 @@ if (typeof global !== 'undefined') {
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
-    drawTree, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
+    drawTree, treeTint, treeSway, snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR,
+    drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
     DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails,
     updateTracks, drawTracks, resetTracks, trackCount, trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE,

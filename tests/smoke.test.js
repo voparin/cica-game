@@ -2153,7 +2153,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   }));
   test('napszak-jelző: nap/hold ikon és óra, a HUD-ban kirajzolva', () => {
     at(DAY); const d = G.skyHudText(DAY), n = G.skyHudText(NIGHT), log = record(() => G.drawHud());
-    return d === '☀️ 12:00' && n === '🌙 01:00' && G.skyHudText(239.99) === '🌙 23:50' && log.some(c => c.n === 'fillText' && c.args[0] === d);
+    return d === '☀️ 12:00 · 🌸 tavasz' && n === '🌙 01:00 · 🌸 tavasz' && G.skyHudText(239.99) === '🌙 23:50 · 🌸 tavasz' && log.some(c => c.n === 'fillText' && c.args[0] === d);
   });
   test('?ido=: az értelmezés szigorú, a megadott időről indul és halad tovább', () => {
     const f = G.clockFromSearch, c = f('?a=1&ido=130.5'); if (!c) return false;
@@ -2179,6 +2179,176 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     return a && b;
   });
   home(); G.resetNight(); G.setWorldClock(() => Date.now() / 1000);
+})();
+
+// --- Évszakok: lombozat, hótakaró, szél, falevelek, hópelyhek ---
+(() => {
+  const test = (name, fn) => check('évszak: ' + name, (() => { try { return !!fn(); } catch (e) { console.error(e.message); return false; } })());
+  // mind dél; a határok: 480 (tavasz/nyár), 960 (nyár/ősz), 1440 (ősz/tél), 1920 (tél/tavasz)
+  const SPRING = 120, SUMMER = 600, AUTUMN = 1080, WINTER = 1560, SEASONS = [SPRING, SUMMER, AUTUMN, WINTER], YEAR = 1920;
+  const OPS = ['fill', 'stroke', 'fillRect', 'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'arc', 'ellipse', 'save', 'restore', 'translate', 'rotate', 'scale', 'drawImage', 'fillText'];
+  const at = t => G.setWorldClock(() => t);
+  function record(fn) {
+    const log = [];
+    for (const n of OPS) ctxStub[n] = (...args) => { log.push({ n, args, fill: ctxStub.fillStyle, line: ctxStub.strokeStyle }); };
+    try { fn(); } finally { for (const n of OPS) delete ctxStub[n]; }
+    return log;
+  }
+  const finite = log => log.every(c => c.args.every(a => typeof a !== 'number' || Number.isFinite(a)) && !/NaN|undefined/.test(String(c.fill) + String(c.line)));
+  const size = (w, h) => { window.innerWidth = w; window.innerHeight = h; G.resize(); };
+  const home = () => { G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; };
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const far = (a, b) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
+  const run = (t, secs, dt = 0.05) => { for (let i = 0; i < secs / dt; i++) { at(t + i * dt); G.updateLeaves(dt); } };
+  const kinds = () => { const n = { level: 0, pehely: 0 }; for (const p of G.particles) n[p.kind]++; return n; };
+  home();
+
+  test('treeTint: a seedből determinisztikus, évszakonként eltérő fő szín', () => {
+    for (let s = 0; s < 40; s++) for (let t = 0; t < YEAR; t += 60) { const a = JSON.stringify(G.treeTint(s, t)); G.treeTint(s + 1, t + 7); if (JSON.stringify(G.treeTint(s, t)) !== a) return false; }
+    const c = SEASONS.map(t => G.treeTint(7, t).main);
+    return c.every((a, i) => /^#[0-9a-f]{6}$/.test(a) && c.every((b, j) => i === j || far(a, b) > 40));
+  });
+  test('treeTint: ősszel fánként más (≥ 4 szín), tavasszal/nyáron egyforma; a seed bármilyen szám lehet', () => {
+    const n = t => new Set(Array.from({ length: 200 }, (_, i) => G.treeTint(G.hash32(i, 5), t).main)).size;
+    return n(AUTUMN) >= 4 && n(SPRING) === 1 && n(SUMMER) === 1 && [undefined, NaN, -3, 2.5, 4294967295].every(s => /^#/.test(G.treeTint(s, AUTUMN).main));
+  });
+  test('treeTint: virág csak tavasszal, hó csak télen, a lomb ősszel ritkul, télen nincs', () => {
+    const f = t => G.treeTint(3, t), [sp, su, au, wi] = SEASONS.map(f);
+    return sp.blossom === 1 && su.blossom === 0 && au.blossom === 0 && wi.blossom === 0 && sp.snow === 0 && su.snow === 0 && au.snow === 0 && wi.snow === 1
+      && sp.density === 1 && su.density === 1 && au.density < 1 && f(1350).density < au.density && wi.density === 0;
+  });
+  test('treeTint: az évszakhatárokon folytonos (szín, sűrűség, hó, virág)', () => {
+    for (const s of [0, 1, 2, 3, 4]) for (let t = 0; t < YEAR; t += 0.5) {
+      const a = G.treeTint(s, t), b = G.treeTint(s, t + 0.5);
+      if (Math.abs(a.density - b.density) > 0.03 || Math.abs(a.snow - b.snow) > 0.03 || Math.abs(a.blossom - b.blossom) > 0.03) return false;
+      if (a.density > 0.02 && b.density > 0.02 && far(a.main, b.main) > 12) return false;   // (kopasz fánál a lombszín közömbös)
+    }
+    return true;
+  });
+  test('drawTree: minden évszakban, átmenetben, méretben, seeddel és szélben NaN-mentes; tint nélkül is rajzol', () => {
+    for (let t = 0; t <= YEAR; t += 20) for (const big of [true, false]) for (const s of [0, 1, 9]) {
+      const log = record(() => G.drawTree(100, 100, big, G.treeTint(s, t), 3 - s)); if (!finite(log) || log.length < 8) return false;
+    }
+    return SEASONS.every(t => { at(t); const log = record(() => G.drawTree(100, 100, true)); return finite(log) && log.some(c => c.n === 'fill'); });
+  });
+  test('drawTree: a lomb színe a tintből; tavasszal virágpöttyök; télen lomb helyett ágak hóval', () => {
+    const f = t => { const k = G.treeTint(3, t); return { k, log: record(() => G.drawTree(100, 100, true, k)) }; };
+    const crown = ({ k, log }) => log.some(c => c.n === 'fill' && c.fill === k.main), strokes = ({ log }) => log.filter(c => c.n === 'stroke').length;
+    const [sp, su, au, wi] = SEASONS.map(f), pink = ({ log }) => log.some(c => c.n === 'fill' && String(c.fill).startsWith('rgba(' + G.BLOSSOM_RGB));
+    return crown(sp) && crown(su) && crown(au) && !crown(wi) && pink(sp) && !pink(su) && !pink(au) && !pink(wi) && strokes(su) === 0 && strokes(au) > 0 && strokes(wi) > strokes(au);
+  });
+  test('a rajzlista fái seedet kapnak a helyükből (két híváskor azonos)', () => {
+    const f = () => G.buildDrawList().filter(e => e.type === 'fa').map(e => e.seed), a = f(), b = f();
+    return a.length > 0 && a.every(Number.isFinite) && a.join() === b.join() && new Set(a).size > a.length / 2;
+  });
+  test('snowCover: télen 1, tavasz/nyár/ősz közepén 0, a határokon folytonos', () => {
+    let ok = G.snowCover(WINTER) === 1 && [SPRING, SUMMER, AUTUMN].every(t => G.snowCover(t) === 0);
+    for (let t = 0; t < YEAR; t += 0.5) { const a = G.snowCover(t); ok = ok && a >= 0 && a <= 1 && Math.abs(a - G.snowCover(t + 0.5)) < 0.03; }
+    return ok && G.snowCover(1439) > 0.4 && G.snowCover(1441) > 0.4 && Number.isFinite(G.snowCover(NaN));
+  });
+  test('drawGround: télen hótakaró, máskor zöld, átmenetben a kettő közt; az út és a víz színe változatlan', () => {
+    const base = t => { at(t); return record(() => G.drawGround()).find(c => c.n === 'fillRect').fill; };
+    const rest = t => { at(t); return record(() => { G.drawLakes(); G.drawRoads(); }).filter(c => c.n === 'fill' || c.n === 'stroke').map(c => c.fill + '|' + c.line).join(); };
+    const lum = h => rgb(h).reduce((a, b) => a + b, 0), g = base(SUMMER), w = base(WINTER), m = base(1440);
+    return g === '#6a9a4c' && base(SPRING) === g && base(AUTUMN) === g && Math.min(...rgb(w)) > 210 && lum(m) > lum(g) && lum(m) < lum(w) && rest(SUMMER).length > 0 && rest(SUMMER) === rest(WINTER);
+  });
+  test('drawGround: a mezők és az erdők is havasak, NaN nélkül', () => {
+    let fields = 0, ok = true;
+    for (let i = 0; i < 40; i++) {
+      G.player.x = SP.x + i * 700; G.player.y = SP.y + i * 300; at(WINTER); const log = record(() => G.drawGround()); ok = ok && finite(log);
+      for (const c of log) if (c.n === 'fill' && /^#/.test(c.fill)) { fields++; ok = ok && Math.min(...rgb(c.fill)) > 170; }
+    }
+    home(); return ok && fields > 40;
+  });
+  test('windInfo: determinisztikus, tartományban, folytonos, vannak széllökések és irányváltás', () => {
+    let lo = 1, hi = 0, l = 0, r = 0;
+    for (const t0 of [0, 1.77e9]) for (let i = 0; i < 6000; i++) {
+      const t = t0 + i * 0.1, a = G.windInfo(t), b = G.windInfo(t + 0.1);
+      if (JSON.stringify(a) !== JSON.stringify(G.windInfo(t)) || !(a.gust >= 0 && a.gust <= 1) || !(a.dir >= 0 && a.dir <= Math.PI)) return false;
+      if (Math.abs(a.gust - b.gust) > 0.08 || Math.abs(a.dir - b.dir) > 0.08) return false;
+      lo = Math.min(lo, a.gust); hi = Math.max(hi, a.gust); if (Math.cos(a.dir) > 0.5) r++; if (Math.cos(a.dir) < -0.5) l++;
+    }
+    return lo < 0.35 && hi > 0.8 && l > 500 && r > 500 && [NaN, Infinity, undefined].every(t => Number.isFinite(G.windInfo(t).dir) && Number.isFinite(G.windInfo(t).gust));
+  });
+  test('tavasszal és nyáron nincs részecske és nincs rajzhívás (az évszak elejétől a végéig)', () => {
+    for (let t = 0; t < 960; t += 5) { at(t); G.updateLeaves(0.05); if (G.particles.length || record(() => G.drawLeaves()).length) return false; }
+    return true;
+  });
+  test('ősz: 1..80 falevél az őszi lombszínekkel, hópehely nincs', () => {
+    G.resetLeaves(); run(AUTUMN, 20); const k = kinds(), log = record(() => G.drawLeaves());
+    const cols = new Set(log.filter(c => c.n === 'fill').map(c => c.fill)), leafs = new Set(Array.from({ length: 200 }, (_, i) => G.treeTint(i, AUTUMN).main));
+    return k.level > 40 && k.level <= G.LEAF_MAX && G.LEAF_MAX === 80 && k.pehely === 0 && finite(log) && cols.size >= 3 && [...cols].every(c => leafs.has(c));
+  });
+  test('tél: 1..120 hópehely, falevél nincs; az ősz/tél átmenetben mindkettő', () => {
+    G.resetLeaves(); run(WINTER, 20); const w = kinds(), ok = w.pehely > 60 && w.pehely <= G.FLAKE_MAX && G.FLAKE_MAX === 120 && w.level === 0 && finite(record(() => G.drawLeaves()));
+    G.resetLeaves(); run(1435, 10); const m = kinds(); return ok && m.level > 0 && m.pehely > 0;
+  });
+  test('egy teljes éven át a korlátok állnak, a részecskék végesek és a kép közelében maradnak; a határon nem ugrik a darabszám', () => {
+    G.resetLeaves(); let n0 = 0;
+    for (let t = 900; t < 900 + YEAR; t += 0.05) {
+      at(t); G.updateLeaves(0.05); const k = kinds(), n = G.particles.length;
+      if (k.level > 80 || k.pehely > 120 || Math.abs(n - n0) > 12) { console.log(`  (t=${t.toFixed(2)}: ${n0} → ${n})`); return false; } n0 = n;
+      for (const p of G.particles) if (!Number.isFinite(p.x + p.y + p.k) || p.x < -200 || p.x > G.W + 200 || p.y < -200 || p.y > G.H + 200) return false;
+    }
+    return true;
+  });
+  test('a levelek a széllel sodródnak, az új levél a szél felőli szélen lép be', () => {
+    let ok = true, right = 0, left = 0, ups = 0;
+    for (let t = 1030; t < 1370; t += 10) {
+      const c = Math.cos(G.windInfo(t).dir); if (Math.abs(c) < 0.8) continue;
+      G.resetLeaves(); at(t); G.updateLeaves(0.05); const old = G.particles.map(p => ({ p, x: p.x }));
+      const seen = new Set(G.particles.map(p => p.id)); let up = 0, down = 0;
+      for (let i = 0; i < 40; i++) { G.updateLeaves(0.05); for (const p of G.particles) if (!seen.has(p.id)) { seen.add(p.id); if (p.x < 0) c > 0 ? up++ : down++; else if (p.x > G.W) c > 0 ? down++ : up++; } }   // (a felső szélen belépők x-e 0..W)
+      const same = old.filter(o => G.particles.includes(o.p) && seen.has(o.p.id)), mean = same.reduce((a, o) => a + o.p.x - o.x, 0) / same.length;
+      ok = ok && down === 0 && mean * c > 0; ups += up; c > 0 ? right++ : left++;
+    }
+    return ok && right > 0 && left > 0 && ups > 50;
+  });
+  test('a kamera mozgását a részecskék követik (nem tapadnak a képernyőre); nagy ugrás után is tartományban', () => {
+    G.resetLeaves(); at(AUTUMN); G.updateLeaves(0.05); const p = G.particles.find(q => q.x > 300 && q.x < G.W - 300 && q.y > 200 && q.y < G.H - 200), x = p.x;
+    G.player.x += 100; G.player.y -= 100; G.updateLeaves(0.001); const moved = Math.abs(p.x - x + 100) < 2;   // a világ 100 px-szel balra csúszik
+    G.player.x += 90000; G.updateLeaves(0.05); const ok = G.particles.every(q => q.x > -200 && q.x < G.W + 200); home(); return moved && ok;
+  });
+  test('hibás dt (NaN, negatív, 0, óriási) ártalmatlan', () => {
+    G.resetLeaves(); at(AUTUMN); for (const dt of [NaN, -5, 0, undefined, Infinity, 1e6]) { G.updateLeaves(dt); if (!G.particles.every(p => Number.isFinite(p.x + p.y + p.k + p.rot))) return false; }
+    return G.particles.length <= 80 && finite(record(() => G.drawLeaves()));
+  });
+  test('a házban nincs részecske és nincs rajz; kilépve újra van', () => {
+    G.resetLeaves(); at(WINTER); G.updateLeaves(0.05); const out = G.particles.length, h = NEAR[0];
+    G.enterHouse(h); G.updateLeaves(0.05); const n = G.particles.length, log = record(() => G.drawLeaves()); G.leaveHouse(); home();
+    G.updateLeaves(0.05); return out > 0 && n === 0 && log.length === 0 && G.particles.length > 0;
+  });
+  test('éjjel a részecskék a sötétítés ELŐTT rajzolódnak (együtt sötétednek a világgal)', () => {
+    G.resetLeaves(); G.resetNight(); at(1450); G.updateLeaves(0.05); if (!(G.nightState(1450).dark > 0)) return false;
+    const log = record(() => G.drawCity()), i = log.map(c => c.n === 'fill' && c.fill === G.FLAKE_COLOR).lastIndexOf(true), j = log.map(c => c.n === 'fillRect' && c.args[2] === G.W && c.args[3] === G.H).lastIndexOf(true);
+    return i > 0 && j > i;
+  });
+  test('a részecskék nem mentettek és nem hálózatiak', () => {
+    const keys = Object.keys(lsStore).sort().join(), net = Object.keys(G.netState()).join(); run(AUTUMN, 2); return Object.keys(lsStore).sort().join() === keys && Object.keys(G.netState()).join() === net;
+  });
+  test('treeSway: nyáron/tavasszal 0, ősszel kicsi, a szélirányba hajló', () => {
+    let sum = 0, any = false;
+    for (let t = 1030; t < 1370; t += 0.5) { const s = G.treeSway(5, t), c = Math.cos(G.windInfo(t).dir); if (Math.abs(s) > 6) return false; any = any || Math.abs(s) > 1; sum += s * c; }
+    return any && sum > 0 && G.treeSway(5, SPRING) === 0 && G.treeSway(5, SUMMER) === 0;
+  });
+  test('HUD: az évszak ikonja és neve mind a négy évszakban', () => {
+    const want = ['🌸 tavasz', '🌻 nyár', '🍂 ősz', '❄️ tél'];
+    return SEASONS.every((t, i) => { at(t); return G.skyHudText(t) === '☀️ 12:00 · ' + want[i] && record(() => G.drawHud()).some(c => c.n === 'fillText' && c.args[0] === G.skyHudText(t)); });
+  });
+  test('drawCity mind a négy évszakban és a határokon NaN-mentes', () => [...SEASONS, 0, 470, 960, 1440, 1900].every(t => { G.resetLeaves(); run(t, 1); return finite(record(() => G.drawCity())); }));
+  test('teljesítmény: mind a négy évszakban drawCity 4K ≤ 30 ms, 1280×720 képkocka ≤ 6 ms (részecskékkel)', () => {
+    let ok = true;
+    for (const t of [...SEASONS, 1440]) {
+      const time = fn => { const t0 = process.hrtime.bigint(); for (let i = 0; i < 20; i++) { G.player.x = SP.x + i * 6; fn(); } return Number(process.hrtime.bigint() - t0) / 1e6 / 20; };
+      const step = f => () => { G.updateLeaves(0.016); f(); };
+      at(t); G.resetLeaves(); size(3840, 2160); home(); step(G.drawCity)(); const city = time(step(G.drawCity)), n = G.particles.length;
+      size(1280, 720); home(); step(G.draw)(); const frame = time(step(G.draw)); home();
+      console.log(`  (t=${t}: drawCity 4K ${city.toFixed(2)} ms, képkocka ${frame.toFixed(2)} ms, ${n} részecske)`);
+      ok = ok && city <= 30 && frame <= 6;
+    }
+    return ok;
+  });
+  home(); G.resetLeaves(); G.setWorldClock(() => Date.now() / 1000);
 })();
 
 // --- Gazdasági egység: pénztárca, kosár, szatyor, hűtő (bolt-konyha, 1. feladat) ---
