@@ -24,5 +24,8 @@ Szerver-/hálózati változás (a ciklus a közös óra függvénye, így minden
 - Helyi állapot (localStorage `cica.snowmen`: `[{x,y,s,year}]`; betöltéskor csak az aktuális év téli hóemberei érvényesek – tavasszal elolvadnak: elfogynak a `blend` alatt). Rajz a rajzlistában (`'hoember'` típus), kör alakú kis akadály (r ≈ 14) a `collectObstacles`/`isBlocked`-ban; a forgalom/hálózat nem tud róluk. Mások nem látják (ismert korlát).
 - Kéz üres vagy étel/tárgy a kézben: az `E` kézbeli-tárgy szabálya marad (letesz/visszatesz), hóember csak üres kézzel épül.
 
+## Idő megállítása
+A játékos megállíthatja a nap- és évszakváltást (billentyű `T`, érintős HUD-gomb): a ciklus órája (`cycleClock`) befagy, a lámpák/állatok/forgalom a valódi világórán mennek tovább; feloldáskor ugrás nélkül folytatódik. Helyi, mentett (`cica.idofagy`), a többi játékost nem érinti.
+
 ## Megkötések
 `server.js` változatlan; `world.js` csak új tiszta függvényekkel bővül (tesztelt, `tests/world.test.js`); a meglévő tesztek, perf-őrök zöldek; minden újonnan rajzolt világ-elem a `buildDrawList`-en át megy (hóember); nincs `Math.random`/`Date` a világ-függvényekben; a kamu ctx-nek elég a már használt API (a tesztkörnyezet bővíthető, de a `destination-out`/offscreen canvas hiányát a kód tűrje: ha nincs, egyszerű félátlátszó sötétítés + fénykör `lighter` nélkül).
