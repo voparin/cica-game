@@ -62,6 +62,6 @@ változatlan, a `WORLD_VERSION` és a mentett adatok kompatibilisek, a smoke per
 - (−) A félkész szövött darab felálláskor elvész (üzenettel); a kész darab csak fizet, nem tárolódik.
 - (−) Az NPC-k nem szilárdak: a játékos és a sétálók képileg átfedhetik egymást.
 - (−) A szövőszéket ketten is használhatjátok (NPC + játékos, két fél gép).
-- (−) ~480 px-es képernyőn a menüpanel (bal felül) kitakarhatja a szoba bal szélét.
+- (−) Ülve a menüpanel (bal oldalt, 8–238 px) mellé a szoba kicsinyítve a jobb sávba tolódik (`roomView`), így nem takar; kis fekvő telefonon (568×320) a szoba ≈ 0,45× méretű.
 - (−) Leüléskor a játékos az ülőhelyre ugrik (nem sétál oda).
 - (−) A nem-lakóházi szobák nagyobbak, kis képernyőn kicsinyítve látszanak.

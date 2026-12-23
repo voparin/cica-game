@@ -33,7 +33,7 @@ perf-határok érvényesek. A tervet lásd: `docs/superpowers/specs/2026-12-23-b
   440–520 px a ház seedjéből (`enterHouse`; a többi háztípus mérete változatlan). Szabványos arányú ágy
   (62 × 131 px), szőnyeg, nyitott szekrény polcokkal; új konyha a jobb felső sarokban: kétajtós
   `fridge`, `kitchenTable` + `chair`. `E`: kijárat (≤ 40) → ágy (testtől 16 px-en belül) → hűtő (≤ 48:
-  `useFridge`) → asztal (≤ 52) → szekrény-tárgy (≤ 42). `useFridge`: étel a kézben → vissza a hűtőbe;
+  `useFridge`) → asztal (≤ 52; *módosítva: ADR-0024 – az asztal szélétől `SIT_RANGE` = 44 px*) → szekrény-tárgy (≤ 42). `useFridge`: étel a kézben → vissza a hűtőbe;
   különben szatyorból be (fajtánként váltogatva); különben a hűtőből a kézbe (elsőre a legtöbb
   darabút, visszatétel után a következő fajtát). Tele hűtő + teli szatyor + üres kéz: „A hűtő tele
   van” üzenet, de kivesz egyet, különben sosem fogyna. Étellel a kézben a szekrény nem cseréli el az
@@ -42,7 +42,7 @@ perf-határok érvényesek. A tervet lásd: `docs/superpowers/specs/2026-12-23-b
   `EAT_TIME` = 3 mp alatt `EAT_BITES` = 3 harapás (`eatPose`: az étel a szájhoz emelkedik, kicsinyedik,
   morzsa), majd `eatHeld` és a játékos feláll (`drawEating`). Evés/alvás közben az `E` nem csinál mást.
 - **Fizetés (`earnTick`, a `frame()`-ből):** iroda/gyár asztalánál ülve `EARN_EVERY` = 5 mp-enként
-  `EARN_AMOUNT` = 10 Ft („+10 Ft” üzenet), különben a számláló nullázódik.
+  `EARN_AMOUNT` = 10 Ft (*módosítva: ADR-0024 – a gyárban a szövés fizet, az időbér csak az irodában*) („+10 Ft” üzenet), különben a számláló nullázódik.
 - **HUD (`drawEconomyHud`):** jobb felül „💰 N Ft”, szatyor és kosár (összeggel), középen felül a
   rövid üzenetek; a `drawInterior` is ezt hívja, így minden szobában látszik (korábban a szobák nem
   rajzoltak HUD-ot).
@@ -73,6 +73,6 @@ perf-határok érvényesek. A tervet lásd: `docs/superpowers/specs/2026-12-23-b
 - (−) Két böngészőlapon az utolsó mentés nyer (nincs összefésülés).
 - (−) Telefonon az otthon kicsinyítve látszik.
 - (−) A kosár kilépéskor törlődik (nincs lopás, de a kosár nem vihető ki).
-- (−) Pénzt csak az iroda/gyár asztalánál lehet keresni; az árak fixek.
+- (−) Pénzt csak az iroda/gyár asztalánál lehet keresni (*módosítva: ADR-0024 – a gyárban a szövés fizet*); az árak fixek.
 - (−) A pénz/hűtő eszközhöz kötött: másik böngészőben/eszközön nincs meg.
 - (−) Az evés csak a szobában látszik, a többiek nem látják.

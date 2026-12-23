@@ -638,7 +638,8 @@ function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].labe
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
-  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
+  if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
+     menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
   keys[e.key] = true;
 });
 window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys._e = false; keys[e.key] = false; });
@@ -682,8 +683,8 @@ function handleTap(sx, sy) {
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (menuActive() && menuTap(sx, sy)) return;         // étteremben ülve a menüsor koppintása
     if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
-    const r = player.inHouse, ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
-    const k = roomScale(r), lx = W / 2 + (sx - W / 2) / k, ly = H / 2 + (sy - H / 2) / k;
+    const r = player.inHouse, V = roomView(r), ox = V.cx - r.rw / 2, oy = V.cy - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
+    const k = V.k, lx = V.cx + (sx - V.cx) / k, ly = V.cy + (sy - V.cy) / k;
     navSet({ x: Math.max(16, Math.min(r.rw - 16, lx - ox)), y: Math.max(16, Math.min(r.rh - 16, ly - oy)) }, [], true);
     return;
   }
@@ -1076,7 +1077,8 @@ function onUse() {
       if (player.sitting != null) { standUp(); return; }   // ül → feláll
       if (near(L.exit, 40)) { leaveHouse(); return; }
       const S = schoolLayout(r.rw, r.rh);
-      if (near(S.board, 52)) { player.schoolMath = makeMathProblems(); return; }   // táblánál E → új matek
+      const dBoard = edgeDist(S.board, player.ix, player.iy), dDesk = Math.min(...S.desks.map(d => edgeDist(d, player.ix, player.iy)));
+      if (dBoard <= 6 || (dDesk > SIT_RANGE && near(S.board, 52))) { player.schoolMath = makeMathProblems(); return; }   // táblánál E → új matek
       if (trySit(r, S.desks)) { if (player.sitting != null) player.schoolWord = randomWord(); return; }   // padhoz ülve → új szó
       if (near(L.exit, 60)) leaveHouse();
       return;
@@ -1224,9 +1226,13 @@ function roomTables(r) {
 function freeSeats(layoutKind, layout, rw, rh, occupied) { return freeTableSeats(layoutTables(layoutKind, layout), rw, rh, occupied); }
 // a (px, py)-hoz legközelebbi szabad hely azoknál az asztaloknál, amelyek széle SIT_RANGE-en belül van; nincs → null
 function pickSeat(tables, rw, rh, px, py, occupied) {
+  const free = freeTableSeats(tables, rw, rh, occupied).filter(s => edgeDist(tables[s.table], px, py) <= SIT_RANGE);
+  const OPP = { n: 's', s: 'n', w: 'e', e: 'w' };
   let best = null, bd = Infinity;
-  for (const s of freeTableSeats(tables, rw, rh, occupied)) {
-    if (!(edgeDist(tables[s.table], px, py) <= SIT_RANGE)) continue;
+  for (const s of free) {
+    const t = tables[s.table], ex = Math.abs(px - t.x) - t.w / 2, ey = Math.abs(py - t.y) - t.h / 2;
+    const own = ex > ey ? (px < t.x ? 'w' : 'e') : (py < t.y ? 'n' : 's');   // a játékos oldala (a távolabbi tengely szerint)
+    if (s.side === OPP[own] && free.some(o => o.table === s.table && o.side !== own && o.side !== s.side)) continue;   // a szemközti csak végszükségben
     const d = Math.hypot(px - s.x, py - s.y);
     if (d < bd) { bd = d; best = s; }
   }
@@ -1241,7 +1247,11 @@ function standUp() {
 // leülés a legközelebbi szabad helyre; igaz, ha volt asztal a közelben (ha minden helye foglalt: üzenet, állva marad)
 function trySit(r, tables) {
   const p = pickSeat(tables, r.rw, r.rh, player.ix, player.iy, occupiedSeats(r));
-  if (p) { player.sitting = p.table; player.seat = p.seat; player.ix = p.seat.x; player.iy = p.seat.y; navClear(); return true; }
+  if (p) {
+    player.sitting = p.table; player.seat = p.seat; player.ix = p.seat.x; player.iy = p.seat.y; navClear();
+    if (menuActive()) (menuKind() === 'gyar' ? player.weave : player.meal).sel = menuKind() === 'gyar' ? WEAVE_ROWS - 1 : ROW_STAND;   // a „Felállok” soron áll: a szokásos második E feláll, nem vásárol
+    return true;
+  }
   if (!tables.some(t => edgeDist(t, player.ix, player.iy) <= SIT_RANGE)) return false;
   showMsg('Foglalt'); return true;
 }
@@ -1705,15 +1715,6 @@ function drawLoom(cx, cy, w, h, kind, p, tm) {
     ctx.fillStyle = '#7fd68c'; ctx.fillRect(x0 + 8, y0 + h - 8, (w - 16) * p, 5);
   }
 }
-// horgolás a játékos előtt: fonalgombolyag + horgolótű + félkész darab
-function drawCrochet(cx, cy) {
-  ctx.fillStyle = '#d98a3a'; ctx.beginPath(); ctx.arc(cx - 14, cy, 9, 0, Math.PI * 2); ctx.fill();      // fonalgombolyag
-  ctx.strokeStyle = '#b06f28'; ctx.lineWidth = 1;
-  for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(cx - 23, cy + i * 3); ctx.lineTo(cx - 5, cy + i * 3); ctx.stroke(); }   // fonalvonalak
-  ctx.fillStyle = '#e8d9c0'; ctx.fillRect(cx + 2, cy - 6, 20, 12);                                      // félkész horgolt darab
-  ctx.strokeStyle = '#c9b48f'; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(cx + 2 + i * 5, cy - 6); ctx.lineTo(cx + 2 + i * 5, cy + 6); ctx.stroke(); }
-  ctx.strokeStyle = '#9a9a9a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 24, cy + 6); ctx.lineTo(cx + 34, cy - 4); ctx.stroke();   // horgolótű
-}
 // a szoba fejléce: a speciális típus teljes neve + ikon a szoba tetején; a lakóházhoz nincs.
 // visszaadja, hogy rajzolt-e fejlécet (igaz = speciális)
 function drawRoomHeader(ox, oy, rw, room) {
@@ -1730,6 +1731,12 @@ function drawRoomHeader(ox, oy, rw, room) {
   return true;
 }
 // a szoba kis képernyőn (telefon) kicsinyítve fér ki, a képernyő közepe körül; a nem-lakóházi szobák fölött a fejlécnek (30 px) is hely kell
+// a szoba képernyő-elhelyezése: ülve a menüpanel mellett a szoba a panel (x 8…238) melletti sávba kerül (kicsinyítve), hogy ne takarja
+function roomView(r) {
+  let k = roomScale(r), cx = W / 2;
+  if (menuActive()) { const M = menuLayout(W, H), x0 = M.x + M.w + 8; k = Math.min(k, (W - x0 - 4) / r.rw); cx = x0 + (W - x0) / 2; }
+  return { k, cx, cy: H / 2 };
+}
 function roomScale(r) { return Math.min(1, (W - 16) / r.rw, (H - (r.room && r.room.furnished ? 44 : 62)) / r.rh); }
 // az ülő játékos a választott helyén, az asztal felé fordulva
 function drawSeatedPlayer(ox, oy, s, eat) {
@@ -1739,10 +1746,10 @@ function drawSeatedPlayer(ox, oy, s, eat) {
   if (south) nameTag(x, y + 52, player.name);                // a D-i oldalon a név a játékos alá kerül, hogy ne takarja az asztalt
 }
 function drawInterior() {
-  const r = player.inHouse, k = roomScale(r);
+  const r = player.inHouse, V = roomView(r), k = V.k;
   ctx.fillStyle = '#2a2320'; ctx.fillRect(0, 0, W, H);
-  ctx.save(); ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-W / 2, -H / 2);
-  const ox = W / 2 - r.rw / 2, oy = H / 2 - r.rh / 2;         // a szoba középre
+  ctx.save(); ctx.translate(V.cx, V.cy); ctx.scale(k, k); ctx.translate(-V.cx, -V.cy);
+  const ox = V.cx - r.rw / 2, oy = V.cy - r.rh / 2;         // a szoba középre
   const npcs = roomNpcs(r, time), T = roomTables(r);
   ctx.fillStyle = '#4b3f36'; ctx.fillRect(ox, oy, r.rw, r.rh);
   ctx.fillStyle = '#e8d9a0'; ctx.fillRect(ox + r.exit.x - 26, oy + r.exit.y - 14, 52, 20);   // ajtókeret (nagy)
@@ -1786,7 +1793,7 @@ function drawInterior() {
   }
   if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const what = r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? 'ágy / szekrény / hűtő / asztal / kijárat' : 'kijárat';
+  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? 'ágy / szekrény / hűtő / asztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }
@@ -3219,7 +3226,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
+  global.G = { FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, WEAVE, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
@@ -3242,7 +3249,7 @@ if (typeof global !== 'undefined') {
     moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND, get hudMsg() { return hudMsg; }, showMsg,
     toggleVehicle, updateDriving, onUse, ENTER_RANGE,
     enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
-    roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawCrochet, drawGood, drawRoomHeader,
+    roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawGood, drawRoomHeader,
     iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
     depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
     drawPerson, drawCarSprite, drawHorseSprite, drawShadow,

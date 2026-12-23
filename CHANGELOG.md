@@ -18,7 +18,7 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
   eladó, az irodában és a gyárban dolgozók vannak, és csinálják a dolgukat; az általuk foglalt helyre nem ülhetsz.
 - Ismert: az NPC-k, a rendelések és a szövés csak helyiek (a többiek az ajtónál látnak); a félkész szövés
   felálláskor elvész; az NPC-k nem szilárdak (képileg átfedhetik a játékost); a szövőszéket ketten is
-  használhatjátok (két fél gép); ~480 px-es képernyőn a menüpanel kitakarhatja a szoba bal szélét.
+  használhatjátok (két fél gép); ülve a szoba a menüpanel melletti sávba kicsinyítve tolódik, kis telefonon (568×320) ≈ 0,45× méretű.
   Szerver-, hálózati és világváltozás nincs.
 
 ## 0.22.0 – 2026-12-23
