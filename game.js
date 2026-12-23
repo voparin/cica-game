@@ -357,7 +357,14 @@ function animalsIn(cx, cy, radius) {                     // a közeli házak ál
 
 // ===== Átkelő állatok (vadveszély): nyúl, őz, róka, tehén az országúton =====
 // A világ órája (mp) – a World tiszta függvényei paraméterként kapják; a tesztben felülírható (setWorldClock).
-let worldClock = () => Date.now() / 1000;
+// Hibakereséshez az URL ?ido=<mp> paramétere felülírja: a megadott időről indul és onnan halad tovább.
+function clockFromSearch(search) {                       // → óra-függvény, vagy null (nincs / hibás paraméter)
+  const m = /[?&]ido=(-?\d+(?:\.\d+)?)(?:&|$)/.exec(typeof search === 'string' ? search : '');
+  if (!m) return null;
+  const start = Date.now() / 1000, t0 = Number(m[1]);
+  return () => t0 + Date.now() / 1000 - start;
+}
+let worldClock = clockFromSearch(typeof window !== 'undefined' && window.location ? window.location.search : '') || (() => Date.now() / 1000);
 function setWorldClock(fn) { worldClock = fn; }
 // az átkelők listáját helyenként memoizáljuk (megosztott World-objektumok, nem módosítjuk); az állatok helye időfüggő, azt nem
 const crossMemo = { x: NaN, y: NaN, r: 0, list: [] };
@@ -2463,6 +2470,7 @@ function wallLine(h, side, u0, z0, u1, z1) {             // vonal a jelenlegi pa
 }
 function drawWindows(h, side, slots) {
   const px = side === 'px', glass = px ? shade(WALL_GLASS[h.type], 0.2) : WALL_GLASS[h.type];
+  const lit = windowGlow > 0 && houseLit(h) ? `rgba(255,217,138,${(windowGlow * (px ? 0.85 : 1)).toFixed(2)})` : '';   // éjjel meleg fény az üvegen
   const shutter = ['#3f6e57', '#6b4a8a', '#a8403a', '#31566e'][(h.seed >>> 5) & 3];
   for (const s of slots) {
     if (h.type === 'lakohaz') {                          // spaletta (két oldalt) + párkány az ablak alatt
@@ -2471,6 +2479,7 @@ function drawWindows(h, side, slots) {
       wallRect(h, side, s.u0 - 1.5, s.u1 + 1.5, s.z0 - 2, s.z0, px ? '#cbbf9f' : '#efe6d2');
     }
     wallRect(h, side, s.u0, s.u1, s.z0, s.z1, glass);
+    if (lit) wallRect(h, side, s.u0, s.u1, s.z0, s.z1, lit);
   }
   ctx.strokeStyle = h.type === 'gyar' ? '#2e3338' : OUTLINE; ctx.lineWidth = 1; ctx.beginPath();   // egy vonallal: keretek + osztók
   for (const s of slots) {
@@ -2582,9 +2591,159 @@ function drawHouse(h) {
   }
 }
 
+// ===== Éjszaka: sötétítés és fények (a világ fölött, a HUD alatt) =====
+// A sötét réteg egy (fél felbontású, újrahasznosított) offscreen vászon: a fények lágy körként / kúpként kivágva belőle
+// (destination-out), majd halvány színezéssel; végül egyetlen drawImage. Ha nincs offscreen vászon vagy színátmenet:
+// egyszerű félátlátszó sötétítés + halvány fényfoltok. Nappal semmi nem rajzolódik és nem foglalódik.
+const NIGHT_COLOR = '#0b1538', NIGHT_ALPHA = 0.68;       // a teljes éjszaka színe és erőssége
+const NIGHT_SCALE = 0.5;                                 // a réteg felbontása a logikai mérethez képest (a lágy fényekhez elég)
+const NIGHT_MAX = 60, NIGHT_PAD = 220;                   // legfeljebb ennyi fény (a legközelebbiek); a képernyőn kívüli ráhagyás (px)
+const LIT_SHARE = 0.6;                                   // a házak ekkora hányada világít éjjel
+const HEADLIGHT_LEN = 300, HEADLIGHT_CONES = [[0.52, 0.4], [0.36, 0.4], [0.2, 0.45]];   // fénykúp hossza (világ-px); [fél-nyílásszög, erősség]: egymásra rajzolva lágy szélű
+const GLOW = { car: '#fff2c4', house: '#ffcf7a', boat: '#ffdf9a', self: '#cfe0ff' };
+let windowGlow = 0;                                      // az ablakok világítása (0..1) az épp rajzolt drawCity-ben
+let nightLayer = null;                                   // { cv, g, grads } vagy { cv: null } (nem támogatott); az első éjjeli képkocka hozza létre
+function resetNight() { nightLayer = null; }
+function nightState(t) { return { dark: 1 - World.dayInfo(t).daylight }; }   // 0 = nappal, 1 = teljes éjszaka
+function houseLit(h) { return hash32(h.seed, 331) / 4294967296 < LIT_SHARE; }
+function getNightLayer() {
+  if (nightLayer) return nightLayer;
+  nightLayer = { cv: null, g: null, grads: new Map() };
+  try {
+    const cv = document.createElement('canvas'), g = cv.getContext('2d'), probe = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    if (probe && typeof probe.addColorStop === 'function') { nightLayer.cv = cv; nightLayer.g = g; }
+  } catch (e) { /* nincs offscreen vászon: egyszerű sötétítés */ }
+  return nightLayer;
+}
+function unitGlow(L, hex) {                              // egységsugarú, kifelé elhalványuló folt (színenként egyszer; a méretet a transzformáció adja)
+  let gr = L.grads.get(hex);
+  if (!gr) {
+    const n = parseInt(hex.slice(1), 16), rgb = `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+    gr = L.g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(0.45, `rgba(${rgb},0.6)`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    L.grads.set(hex, gr);
+  }
+  return gr;
+}
+// a rajzlistából a látható fények, a játékostól mért távolság szerint: [{ type, wx, wy, a, h, color, cone, d, k }], k = erősség (0..1)
+function nightLights(list, dark) {
+  const out = [];
+  for (const e of list) {
+    const on = e.self || e.traffic || e.moving;          // használt jármű (saját / forgalmi / más játékosé); a parkoló sötét
+    let color = null;
+    if (e.type === 'lampa') color = LIGHT_COLORS[e.state];
+    else if (e.type === 'house') { if (houseLit(e.h)) color = GLOW.house; }
+    else if (e.type === 'car') { if (on) color = GLOW.car; }
+    else if (e.type === 'boat') { if (on) color = GLOW.boat; }
+    else if (e.type === 'player' || (e.type === 'horse' && e.self)) color = GLOW.self;
+    if (!color) continue;
+    const [sx, sy] = worldToScreen(e.wx, e.wy);
+    if (sx < -NIGHT_PAD || sx > W + NIGHT_PAD || sy < -NIGHT_PAD || sy > H + NIGHT_PAD) continue;
+    out.push({ type: e.type, wx: e.wx, wy: e.wy, a: e.a, h: e.h, color, cone: e.type === 'car', d: Math.hypot(e.wx - player.x, e.wy - player.y), k: dark * (e.alpha != null ? e.alpha : 1) });
+  }
+  out.sort((p, q) => p.d - q.d);
+  if (out.length > NIGHT_MAX) {                          // a levágás határán elhalványul, hogy ne ugorjon be/ki
+    const cut = out[NIGHT_MAX].d, band = Math.max(1, cut * 0.3);
+    out.length = NIGHT_MAX;
+    for (const e of out) e.k *= Math.min(1, (cut - e.d) / band);
+  }
+  return out;
+}
+const outlineCache = new WeakMap();                      // ház → izo-körvonal (World.silhouette) és befoglaló doboza
+function houseOutline(h) {
+  let o = outlineCache.get(h);
+  if (!o) {
+    const pts = World.silhouette(h), xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    outlineCache.set(h, o = { pts, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+  }
+  return o;
+}
+function insideOutline(o, x, y) {                        // pont a konvex burokban
+  if (x < o.x0 || x > o.x1 || y < o.y0 || y > o.y1) return false;
+  let sign = 0;
+  for (let i = 0; i < o.pts.length; i++) {
+    const a = o.pts[i], b = o.pts[(i + 1) % o.pts.length], c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    if (c !== 0) { if (sign && (c > 0) !== (sign > 0)) return false; sign = c; }
+  }
+  return true;
+}
+// a ház ablakainak útvonala (a g rétegre); az elöl álló ház által takart ablak kimarad, hogy ne világítson át rajta
+function windowsPath(g, h, houses) {
+  const me = houseOutline(h), front = houses.filter(o => {
+    if (o === h || o.x + o.y <= h.x + h.y) return false;
+    const q = houseOutline(o); return q.x0 < me.x1 && q.x1 > me.x0 && q.y0 < me.y1 && q.y1 > me.y0;
+  });
+  g.beginPath();
+  for (const side of visibleWalls()) for (const s of windowSlots(h, side)) {
+    const um = (s.u0 + s.u1) / 2, zm = (s.z0 + s.z1) / 2, c = side === 'py' ? iso(um, h.y + h.h / 2, zm) : iso(h.x + h.w / 2, um, zm);
+    if (front.some(o => insideOutline(houseOutline(o), c.x, c.y))) continue;
+    const p = wallPt(h, side, s.u0, s.z0), q = wallPt(h, side, s.u1, s.z0), r = wallPt(h, side, s.u1, s.z1), e = wallPt(h, side, s.u0, s.z1);
+    g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.lineTo(r[0], r[1]); g.lineTo(e[0], e[1]); g.closePath();
+  }
+}
+// a fények foltjai a g vászonra; sc: a logikai px → vászon-px arány, hole: kivágás (különben színezés), mul: erősség-szorzó
+function paintLights(g, lights, sc, hole, mul, fillOf) {
+  const spot = (sx, sy, rx, ry, cut, tint) => {
+    const al = (hole ? cut : tint) * mul; if (!(al > 0)) return;
+    g.globalAlpha = al; g.setTransform(sc * rx, 0, 0, sc * ry, sc * sx, sc * sy);
+    g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill();
+  };
+  for (const e of lights) {
+    const k = e.k, [sx, sy] = worldToScreen(e.wx, e.wy);
+    g.fillStyle = fillOf(hole ? '#000000' : e.color);
+    if (e.type === 'lampa') {
+      spot(sx, sy - 27, 28, 28, 0.9 * k, 0.5 * k);       // a lámpafej körül
+      spot(sx, sy, 120, 60, 0.6 * k, 0.24 * k);          // a talajon
+    } else if (e.type === 'house') {                     // a két látható fal előtti derengés
+      const h = e.h, p = wallPt(h, 'py', h.x, h.height * 0.35), q = wallPt(h, 'px', h.y, h.height * 0.35);
+      spot(p[0], p[1], h.w * 0.35 + 40, h.w * 0.25 + 30, 0.45 * k, 0.16 * k);
+      spot(q[0], q[1], h.h * 0.35 + 40, h.h * 0.25 + 30, 0.4 * k, 0.14 * k);
+    } else if (e.cone) {                                 // fényszóró: a talajra vetített körcikk a menetirányba
+      const [fx, fy] = vehPt(sx, sy, e.a, VEH_BODY.auto.hl * 0.9, 0, 8), c = Math.cos(e.a), s = Math.sin(e.a), l = sc * HEADLIGHT_LEN;
+      g.setTransform(l * (c - s) * ISO_X, l * (c + s) * ISO_Y, -l * (c + s) * ISO_X, l * (c - s) * ISO_Y, sc * fx, sc * fy);
+      for (const [w, al] of HEADLIGHT_CONES) {
+        g.globalAlpha = al * (hole ? 1 : 0.3) * k * mul;
+        g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 1, -w, w); g.closePath(); g.fill();
+      }
+      spot(sx, sy - 10, 80, 46, 0.35 * k, 0);            // maga a kocsi is kivehető
+    } else if (e.type === 'boat') {                      // lámpa a csónak orrában
+      const [bx, by] = vehPt(sx, sy, e.a || 0, VEH_BODY.csonak.hl * 0.8, 0, 14);
+      spot(bx, by, 130, 70, 0.8 * k, 0.26 * k);
+    } else spot(sx, sy - 14, 85, 52, 0.6 * k, 0.05 * k);   // a játékos kicsi saját fénye
+  }
+}
+function drawNight(list) {
+  if (player.inHouse) return;                            // a szobában nincs sötétítés
+  const dark = nightState(worldClock()).dark;
+  if (!(dark > 0)) return;                               // nappal: nincs rajz, nincs réteg
+  if (!list) list = buildDrawList();
+  const lights = nightLights(list, dark), L = getNightLayer(), g = L.g;
+  if (!L.cv) {
+    ctx.save(); ctx.globalAlpha = NIGHT_ALPHA * dark; ctx.fillStyle = NIGHT_COLOR; ctx.fillRect(0, 0, W, H);
+    paintLights(ctx, lights, DPR, false, 0.5, c => c);
+    ctx.restore(); return;
+  }
+  const cw = Math.max(1, Math.ceil(W * NIGHT_SCALE)), ch = Math.max(1, Math.ceil(H * NIGHT_SCALE)), glow = c => unitGlow(L, c);
+  if (L.cv.width !== cw) L.cv.width = cw;
+  if (L.cv.height !== ch) L.cv.height = ch;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.clearRect(0, 0, cw, ch);
+  g.globalAlpha = NIGHT_ALPHA * dark; g.fillStyle = NIGHT_COLOR; g.fillRect(0, 0, cw, ch);
+  g.globalCompositeOperation = 'destination-out';
+  paintLights(g, lights, NIGHT_SCALE, true, 1, glow);
+  const houses = []; for (const e of list) if (e.type === 'house') houses.push(e.h);
+  g.setTransform(NIGHT_SCALE, 0, 0, NIGHT_SCALE, 0, 0); g.fillStyle = '#000000';
+  for (const e of lights) if (e.type === 'house') { g.globalAlpha = 0.9 * e.k; windowsPath(g, e.h, houses); g.fill(); }
+  g.globalCompositeOperation = 'source-over';
+  paintLights(g, lights, NIGHT_SCALE, false, 1, glow);
+  ctx.drawImage(L.cv, 0, 0, cw / NIGHT_SCALE, ch / NIGHT_SCALE);
+}
+
 function drawCity() {
+  windowGlow = Math.min(1, nightState(worldClock()).dark * 1.5);
   drawGround(); drawLakes(); drawRoads(); drawTracks();   // talaj → tavak → utak → keréknyom → rajzlista
-  for (const e of buildDrawList()) {
+  const list = buildDrawList();
+  for (const e of list) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (e.type === 'hegy') drawMountain(sx, sy, e.r, e.h);
@@ -2606,6 +2765,8 @@ function drawCity() {
       if (e.bed) { ctx.fillStyle = '#cfe'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('alszik', sx, sy + 16); }
     }
   }
+  windowGlow = 0;
+  drawNight(list);                                       // éjjel: sötétítés és fények a világ fölött (a HUD ezután jön)
 }
 
 function drawShadow(sx, sy, rx, ry) {
@@ -3079,7 +3240,19 @@ function drawHud() {
   ctx.fillText(lines[0], 12, 22);
   ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
+  drawSkyHud();
   drawEconomyHud();
+}
+// napszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben
+function skyHudText(t) {
+  const { hour, daylight } = World.dayInfo(t), m = Math.floor(hour * 6 + 1e-6) * 10, two = n => String(n).padStart(2, '0');
+  return `${daylight >= 0.5 ? '☀️' : '🌙'} ${two(Math.floor(m / 60))}:${two(m % 60)}`;
+}
+function drawSkyHud() {
+  const text = skyHudText(worldClock());
+  ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(6, H - 32, ctx.measureText(text).width + 14, 26);
+  ctx.fillStyle = '#fff'; ctx.fillText(text, 12, H - 14);
 }
 // jobb felül a pénz/szatyor/kosár, középen felül a rövid üzenet (a házban is ezt rajzoljuk)
 function drawEconomyHud() {
@@ -3243,7 +3416,8 @@ if (typeof global !== 'undefined') {
     treesIn, collideTrees, TREE_R, treeBlocksDoor,
     animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
     get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN,
-    crossingAnimalsIn, checkAnimalHits, setWorldClock, get camShake() { return camShake; }, animalHits,
+    crossingAnimalsIn, checkAnimalHits, setWorldClock, clockFromSearch, get worldClock() { return worldClock; },
+    nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, drawSkyHud, draw, get camShake() { return camShake; }, animalHits,
     movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
     updateVehiclePhysics, VEH, VEH_BODY, vehicleReach,
     moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND, get hudMsg() { return hudMsg; }, showMsg,

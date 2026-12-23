@@ -2039,6 +2039,148 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   return best.n >= 10 && avg <= 30;   // helyben ~6 ms, CI-n ~14 ms
 })());
 
+// --- Éjszaka: sötétítés, fények, ?ido= felülírás, napszak-jelző ---
+(() => {
+  const test = (name, fn) => check('éjszaka: ' + name, (() => { try { return !!fn(); } catch (e) { console.error(e.message); return false; } })());
+  const DAY = 120, NIGHT = 10, OPS = ['fill', 'stroke', 'fillRect', 'clearRect', 'beginPath', 'moveTo', 'lineTo', 'closePath', 'arc', 'ellipse', 'save', 'restore', 'drawImage', 'setTransform', 'fillText', 'createRadialGradient'];   // t = 120 mp: dél, 10 mp: 1 óra
+  const at = t => G.setWorldClock(() => t);
+  const finite = log => log.every(c => c.args.every(a => typeof a !== 'number' || Number.isFinite(a)));
+  // a fő (kamu) ctx hívásainak naplója az fn alatt
+  function record(fn) {
+    const log = [];
+    for (const n of OPS) ctxStub[n] = (...args) => { log.push({ n, args, fill: ctxStub.fillStyle }); };
+    try { fn(); } finally { for (const n of OPS) delete ctxStub[n]; }
+    return log;
+  }
+  // valódihoz hasonló offscreen réteg: van színátmenete, a hívásokat a kompozit-móddal együtt naplózza
+  function withLayer(fn) {
+    const env = { canvases: [], log: [], stops: 0 }, old = document.createElement;
+    document.createElement = () => {
+      const c = { globalAlpha: 1, globalCompositeOperation: 'source-over', fillStyle: '' };
+      for (const n of OPS) c[n] = (...args) => { env.log.push({ n, args, op: c.globalCompositeOperation, alpha: c.globalAlpha }); };
+      c.createRadialGradient = () => ({ addColorStop: () => { env.stops++; } });
+      const cv = { width: 0, height: 0, getContext: () => c }; env.canvases.push(cv); return cv;
+    };
+    G.resetNight();
+    try { return fn(env); } finally { document.createElement = old; G.resetNight(); }
+  }
+  const home = () => { G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; };
+  const size = (w, h) => { window.innerWidth = w; window.innerHeight = h; G.resize(); };
+  home();
+
+  test('nightState: éjfélkor 1, délben 0, hajnalban/alkonyatkor sima, monoton átmenet', () => {
+    const d = t => G.nightState(t).dark; let ok = d(0) === 1 && d(DAY) === 0 && d(NIGHT) === 1;
+    for (let t = 50; t < 80; t += 0.5) ok = ok && d(t + 0.5) <= d(t) && d(t) - d(t + 0.5) < 0.05;
+    for (let t = 180; t < 210; t += 0.5) ok = ok && d(t + 0.5) >= d(t) && d(t + 0.5) - d(t) < 0.05;
+    return ok && d(65) > 0 && d(65) < 1 && d(NaN) === 1;
+  });
+  test('nappal a drawNight semmit nem rajzol és nem foglal réteget', () => withLayer(env => {
+    at(DAY); const log = record(() => G.drawNight());
+    G.drawCity();
+    return log.length === 0 && env.canvases.length === 0;
+  }));
+  test('éjjel réteg nélkül (nincs színátmenet) egyszerű, NaN-mentes félátlátszó sötétítés a teljes képre', () => {
+    G.resetNight(); at(NIGHT); const log = record(() => G.drawNight());
+    const f = log.filter(c => c.n === 'fillRect');
+    return f.length === 1 && f[0].args.join() === [0, 0, G.W, G.H].join() && log.some(c => c.n === 'fill') && !log.some(c => c.n === 'drawImage') && finite(log);
+  });
+  test('createElement hibája / hiányzó ctx esetén sem dob', () => {
+    const old = document.createElement; at(NIGHT); let ok = true;
+    for (const f of [undefined, () => { throw new Error('nincs'); }, () => ({ getContext: () => null })]) {
+      document.createElement = f; G.resetNight(); ok = ok && record(() => G.drawNight()).some(c => c.n === 'fillRect');
+    }
+    document.createElement = old; G.resetNight(); return ok;
+  });
+  test('éjjel réteggel: sötét réteg, destination-out fénykörök, egy drawImage a fő vászonra', () => withLayer(env => {
+    at(NIGHT); const log = record(() => G.drawNight());
+    return env.log.some(c => c.n === 'fillRect' && c.op === 'source-over') && env.log.some(c => c.n === 'fill' && c.op === 'destination-out')
+      && log.filter(c => c.n === 'drawImage').length === 1 && env.stops > 0 && finite(env.log) && finite(log);
+  }));
+  test('a réteg és a színátmenetek újrahasznosulnak; a vászon csak méretváltáskor méreteződik át', () => withLayer(env => {
+    at(NIGHT); G.drawNight(); const cv = env.canvases[0], s = env.stops, w0 = cv.width; let sets = 0, w = cv.width;
+    Object.defineProperty(cv, 'width', { get: () => w, set: v => { sets++; w = v; } });
+    for (let i = 0; i < 5; i++) G.drawNight();
+    const same = env.canvases.length === 1 && env.stops === s && sets === 0;
+    size(1000, 500); G.drawNight(); const re = sets === 1 && w < w0; size(1280, 720);
+    return same && re;
+  }));
+  test('a lámpák fénye a lightState színét kapja', () => {
+    const L = World.lightsIn(SP.x, SP.y, 6000)[0]; if (!L) return false;
+    let ok = true;
+    for (let t = 0; t < 24; t += 4) {
+      at(t); G.player.x = L.x; G.player.y = L.y; const st = World.lightState(L, t), ls = G.nightLights(G.buildDrawList(), 1);
+      for (const p of L.poles) { const e = ls.find(q => q.type === 'lampa' && q.wx === p.x && q.wy === p.y); ok = ok && !!e && e.color === G.LIGHT_COLORS[st[p.axis]]; }
+    }
+    home(); return ok;
+  });
+  test('a házak ~60 %-a világít, a seedből (állandó); az ablakok éjjel meleg színűek, nappal nem', () => {
+    const hs = World.housesIn(SP.x, SP.y, 7000), n = hs.filter(G.houseLit).length, h = hs.find(q => G.houseLit(q) && G.windowSlots(q, 'py').length);
+    const dark = hs.find(q => !G.houseLit(q)); if (!h || !dark) return false;
+    const warm = (q, t) => { at(t); G.player.x = q.x; G.player.y = q.y; let k = 0; const old = record(() => G.drawCity()); for (const c of old) if (c.n === 'fill' && String(c.fill).startsWith('rgba(255,217,138')) k++; return k; };
+    const r = n / hs.length > 0.45 && n / hs.length < 0.75 && warm(h, NIGHT) > 0 && warm(h, DAY) === 0; home(); return r;
+  });
+  test('fényszóró: a játékos autója és a forgalmi autók előre világítanak, a parkoló autó nem; a csónaknak lámpája van', () => {
+    const mk = (o) => ({ type: 'car', wx: SP.x, wy: SP.y, a: 0.7, ...o });
+    const f = e => G.nightLights([e], 1)[0];
+    const t = f(mk({ traffic: true })), me = f(mk({ self: true })), boat = f({ type: 'boat', wx: SP.x, wy: SP.y, a: 1, self: true });
+    return t && t.cone === true && t.a === 0.7 && me && me.cone === true && !f(mk({})) && boat && !boat.cone;
+  });
+  test('a gyalogos játékosnak kicsi saját fényköre van (a legközelebbi, mindig megmarad)', () => {
+    at(NIGHT); const ls = G.nightLights(G.buildDrawList(), 1); return ls[0].type === 'player';
+  });
+  test('a fénykúp a jármű menetirányába mutat (a képernyőn is)', () => withLayer(env => {
+    at(NIGHT); let ok = true;
+    for (const a of [0, 1.3, 2.9, -2]) {
+      env.log.length = 0; G.drawNight([{ type: 'car', wx: SP.x, wy: SP.y, a, self: true }]);
+      const cone = env.log.filter(c => c.n === 'setTransform').find(c => Math.abs(c.args[1]) > 1e-6 || Math.abs(c.args[2]) > 1e-6); if (!cone) return false;
+      const p = G.iso(Math.cos(a), Math.sin(a)), [ma, mb] = cone.args;
+      ok = ok && Math.abs(ma * p.y - mb * p.x) < 1e-6 && ma * p.x + mb * p.y > 0;
+    }
+    return ok;
+  }));
+  test('legfeljebb NIGHT_MAX fény 4K-ban, a legközelebbiek, a levágás határán elhalványulva', () => {
+    size(3840, 2160); at(NIGHT); const list = [];
+    for (let i = 0; i < 400; i++) list.push({ type: 'car', wx: SP.x + i, wy: SP.y, a: 0, traffic: true });
+    const ls = G.nightLights(list, 1), ok = ls.length === G.NIGHT_MAX && ls.every(e => e.wx < SP.x + G.NIGHT_MAX) && ls[ls.length - 1].k < 0.1 && ls[0].k > 0.5;
+    size(1280, 720); return ok;
+  });
+  test('a képernyőn kívüli fény kimarad', () => G.nightLights([{ type: 'lampa', wx: SP.x + 9000, wy: SP.y, state: 'zold' }], 1).length === 0);
+  test('a HUD a sötétítés fölött rajzolódik; a házban nincs sötétítés', () => withLayer(env => {
+    at(NIGHT); const log = record(() => G.draw()), i = log.findIndex(c => c.n === 'drawImage'), j = log.findIndex(c => c.n === 'fillText' && /^(Online|Offline)/.test(c.args[0]));
+    const h = NEAR[0]; G.enterHouse(h); env.log.length = 0;
+    const inside = record(() => { G.draw(); G.drawNight(); }); G.leaveHouse(); home();
+    return i >= 0 && j > i && !inside.some(c => c.n === 'drawImage') && env.log.length === 0;
+  }));
+  test('napszak-jelző: nap/hold ikon és óra, a HUD-ban kirajzolva', () => {
+    at(DAY); const d = G.skyHudText(DAY), n = G.skyHudText(NIGHT), log = record(() => G.drawHud());
+    return d === '☀️ 12:00' && n === '🌙 01:00' && G.skyHudText(239.99) === '🌙 23:50' && log.some(c => c.n === 'fillText' && c.args[0] === d);
+  });
+  test('?ido=: az értelmezés szigorú, a megadott időről indul és halad tovább', () => {
+    const f = G.clockFromSearch, c = f('?a=1&ido=130.5'); if (!c) return false;
+    const v = c(); return v >= 130.5 && v < 131.5 && ['', '?ido=', '?ido=abc', '?xido=5', undefined, null].every(s => f(s) === null);
+  });
+  test('?ido=: a játék betöltésekor a világórát állítja (URL-ből)', () => {
+    const g0 = global.G, raf0 = rafCb, L0 = { ...listeners }; let ok = false;
+    window.location.search = '?ido=1450';
+    try { eval(src); const v = global.G.worldClock(); ok = global.G !== g0 && v >= 1450 && v < 1452; }
+    finally { delete window.location.search; global.G = g0; rafCb = raf0; Object.assign(listeners, L0); }
+    return ok;
+  });
+  test('teljesítmény: drawCity 4K éjjel átlag ≤ 30 ms, a drawNight ≤ 6 ms / képkocka (réteggel és réteg nélkül)', () => {
+    const run = () => {
+      size(3840, 2160); home(); at(NIGHT); G.drawCity();
+      const time = fn => { const t0 = process.hrtime.bigint(); for (let i = 0; i < 20; i++) { G.player.x = SP.x + i * 6; fn(); } return Number(process.hrtime.bigint() - t0) / 1e6 / 20; };
+      const city = time(() => G.drawCity()); const list = G.buildDrawList(), night = time(() => G.drawNight(list));
+      size(1280, 720); home(); const frame = time(() => G.draw()); home();
+      console.log(`  (éjjel: drawCity 4K ${city.toFixed(2)} ms, ebből drawNight ${night.toFixed(2)} ms; 1280×720 képkocka ${frame.toFixed(2)} ms)`);
+      return city <= 30 && night <= 6 && frame <= 6;
+    };
+    G.resetNight(); const a = run(), b = withLayer(env => { const r = run(); env.log.length = 0; return r; });
+    return a && b;
+  });
+  home(); G.resetNight(); G.setWorldClock(() => Date.now() / 1000);
+})();
+
 // --- Gazdasági egység: pénztárca, kosár, szatyor, hűtő (bolt-konyha, 1. feladat) ---
 (() => {
   const E = G;
