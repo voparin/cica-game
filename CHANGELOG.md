@@ -2,6 +2,20 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.26.0 – 2026-12-24
+
+- Új: falvak. A települések ~40%-a falu: kisebb, ~4 házzal (lakóház, tanya, bolt), főutcával és keresztutcával; a
+  kezdő település továbbra is város. Minden faluban van bolt és két tanya (gabonasilós tető).
+- Új: tanya. Belépve 6 ágyás, 2 tyúkól, istálló és takarmányláda. Vetés (répa, paradicsom, uborka – vetőmag-menü), öntözés
+  (a növekedés felénél, felére rövidíti a hátralévő időt), aratás (a szatyorba). A növény kint is nő; nincs büntetés,
+  az érett termés vár.
+- Új: állatok. Két tyúk (tojás) és egy tehén (tej): takarmánnyal etethetők, kis idő után kész a termék, gyűjthető.
+- Új: eladás a boltban. Az „💰 ELAD” zónánál az `E` eladja a szatyor egy fajtáját (répa 25, paradicsom 35, uborka 30,
+  tojás 30, tej 40 Ft); a kártyákon nagy kép, nagybetűs szó és `n × ár`.
+- Új: a tanya mentődik (`cica.farm`) és a fiókkal szinkronizálódik (legfeljebb 150 tanya, tömör alakban); kijelentkezéskor törlődik.
+- Javítás: a „👤 Belépés” gomb már nem takarja a pénz-HUD-ot (a pénz a gomb alatt, nagy számmal).
+- Megjegyzés: a térkép megváltozott (falvak); a ház-seedhez kötött régi mentések (hűtő, dísz) a megváltozott házaknál árván maradhatnak (ADR-0027).
+
 ## 0.25.0 – 2026-12-23
 
 - Új: a hűtő kinyitható. Az `E` a hűtőnél panelt nyit: látszik, mi van benne (ikon + darabszám); soronként kivehető a

@@ -127,6 +127,22 @@ követi.
     `kitchenTable` + `chair`, `exit`. A lakóház szobája 620–720 × 440–520 px (`enterHouse`), kis képernyőn
     `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (széltől ≤ 44, `SIT_RANGE`: étellel a
     kézben a közeli oldalra leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
+- Falu, tanya, eladás (ADR-0027): a `world.js`-ben a település típusa `'varos' | 'falu'` (`townKindAt(x, y)`, `C.VILLAGE_PROB` 40%,
+  `VILLAGE_R_MIN/MAX` 220–300; a (0,0) kezdő település mindig város). A falu alaprajza `villagePlan(rx, ry)` (főutca + kereszt-utca +
+  rövid déli utca, két házsor, ~4 ház; a sugár a csatlakozó utakhoz igazodik), a házak `buildVillageHouses`, a típus `villageType(seed)`
+  (lakóház ~60%, tanya ~25%, bolt ~15%), kötelező: 1 bolt + 2 tanya (`VILLAGE_NEED`; a `townHouses1` falunál ezt osztja ki). A `tanya`
+  háztípus csak faluban van (`HOUSE_TYPES`, nem „speciális” a városi kiosztásban; gabonasiló a `HOUSE_FEATURES`-ben). A `game.js` tanyája:
+  `roomFor('tanya')` (`farm: true`), `farmLayout(rw, rh)` (6 ágyás, 2 tyúkól, istálló, takarmányláda, kijárat – egy elrendezés-forrás: rajz,
+  `onUse`, koppintás), `drawFarm`. Állapot: `farm[houseSeed] = { plots: [{ crop, t0, watered } | null ×6], animals: [{ fed, ready } ×3] }`,
+  minden idő `worldClock`-időbélyeg (a növény kint is nő; nincs büntetés), a `farmNow()` a visszaugró órához igazítja. `PLANT` (répa 40 /
+  paradicsom 60 / uborka 80 mp), `sow`/`waterPlot`/`harvestPlot`/`plotPhase`; `ANIMALS` (2 tyúk 45 mp → tojás, tehén 90 mp → tej),
+  `feedAnimal` (takarmány a ládából, a kézben)/`collectAnimal`/`animalState`; vetőmag-menü `menuKind() === 'mag'`. **Eladás:** a
+  `shopLayout().sell` zóna, `SELL_PRICE` (a bolti ár fele, 5-re kerekítve), `sellable`/`sellKind` (a fajta teljes készlete). **Mentés:**
+  `cica.farm` – tömör alak (`packFarm`/`unpackFarm`: `farm[id] = [[ágyás ×6: null | [növény-index, t0, öntözve 0/1]], [[fed, ready] ×3]]`),
+  a betöltés korlátos és tisztított (`/^\d+$/` kulcs, ≤ `FRIDGES_MAX`, ismert növény, véges időbélyeg ≤ most + 1 nap, 6 ágyás, 3 állat).
+  **Fiók:** a `buildProgress().farm` ≤ `ACCT_SYNC_MAX` tanyát visz (~170 karakter/tanya, a `progress` 50 000-es határa alatt), az
+  `applyProgress` ugyanazon a tisztítón megy át, kijelentkezéskor a tanya törlődik. **Új, ház-seedhez kötött mentést korlátosan és
+  tisztítva vegyél fel** (a térkép változásakor az ilyen mentések elárvulhatnak).
 - Napszak, évszak, hóember (ADR-0025): a `world.js` tiszta `World.dayInfo(t)` (`{hour, daylight}`) és
   `World.seasonInfo(t)` (`{id, name, p, next, prev, blend}`; `C.DAY_LEN` 240 s, `C.SEASON_LEN` 480 s, év 1920 s) a
   közös világórából jön, nincs szerver. **A napszaktól/évszaktól függő kód a `cycleClock()`-ot hívja** (megállítva

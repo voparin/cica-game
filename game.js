@@ -544,7 +544,7 @@ const ACCT_KEY = 'cica.acct', ACCT_GAP = 5, ACCT_SYNC_MAX = 150, PLAYER_NAME0 = 
 const acct = { name: '', token: '', rev: 0, dirty: false, msg: '', pending: null, inflight: false, since: 99, seq: 0, sentSeq: 0, applying: false, pull: false };
 let acctUiHook = null;
 const xmas = {};   // házseed → a fára akasztott díszek azonosítói (0..2), helyi, mentett
-const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand';
+const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand', FARM_KEY = 'cica.farm';
 const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött értékek korlátai (sérült/kézzel írt mentés ellen)
 const fridges = {};                                  // houseSeed → { fajta: db }
 let earnAcc = 0;
@@ -758,7 +758,7 @@ function feedAnimal(seed, i) {                       // csak takarmánnyal a ké
   const now = farmNow();
   if (!isAnimalIdx(i) || player.holding !== FEED || animalState(animalAt(seed, i), now) !== 'ehes') return false;
   const a = farmOf(seed).animals[i]; a.fed = now; a.ready = now + ANIMALS[i].every;
-  player.holding = ''; return true;
+  player.holding = ''; saveEconomy(); return true;
 }
 function collectAnimal(seed, i) {                    // kész termék: +1 a szatyorba, az állat újra éhes; tele szatyornál megvár
   const now = farmNow(), a = animalAt(seed, i);
@@ -883,6 +883,36 @@ function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív b
   }
   return out;
 }
+// a tanya tömör mentési alakja (helyi mentés és fiók-szinkron): farm[id] → [[ágyás ×6], [[fed, ready] ×3]],
+// ágyás = null | [növény-index a PLANT_KEYS-ben, t0, öntözve 0/1]; az időbélyeg egész mp-re kerekítve (kicsi marad a progress)
+function packFarm(cap = FRIDGES_MAX) {
+  const out = {}; let n = 0;
+  for (const id of Object.keys(farm)) {
+    const f = farm[id]; if (n >= cap || !/^\d+$/.test(id) || !f || !Array.isArray(f.plots) || !Array.isArray(f.animals)) continue;
+    const plots = f.plots.slice(0, PLOT_COUNT).map(p => p && isPlant(p.crop) && Number.isFinite(p.t0) ? [PLANT_KEYS.indexOf(p.crop), Math.round(p.t0), p.watered ? 1 : 0] : null);
+    const an = f.animals.slice(0, ANIMAL_COUNT).map(a => a && a.fed > 0 && Number.isFinite(a.fed) && Number.isFinite(a.ready) ? [Math.round(a.fed), Math.round(a.ready)] : [0, 0]);
+    if (plots.some(Boolean) || an.some(a => a[0] > 0)) { out[id] = [plots, an]; n++; }
+  }
+  return out;
+}
+function unpackFarm(o) {                              // tisztított betöltés: 6 ágyás, 3 állat, csak ismert növény, véges, ésszerű időbélyeg
+  for (const k of Object.keys(farm)) delete farm[k];
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return;
+  const lim = worldClock() + 86400, okT = t => Number.isFinite(t) && t >= 0 && t <= lim;
+  let n = 0;
+  for (const id of Object.keys(o)) {
+    const e = o[id];
+    if (!/^\d+$/.test(id) || n >= FRIDGES_MAX || !Array.isArray(e) || !Array.isArray(e[0]) || !Array.isArray(e[1])) continue;
+    const plots = Array.from({ length: PLOT_COUNT }, (_, i) => {
+      const p = e[0][i]; if (!Array.isArray(p) || !Number.isInteger(p[0]) || p[0] < 0 || p[0] >= PLANT_KEYS.length || !okT(p[1]) || (p[2] !== 0 && p[2] !== 1)) return null;
+      return { crop: PLANT_KEYS[p[0]], t0: p[1], watered: p[2] === 1 };
+    });
+    const animals = Array.from({ length: ANIMAL_COUNT }, (_, i) => {
+      const a = e[1][i]; return Array.isArray(a) && a[0] > 0 && okT(a[0]) && okT(a[1]) && a[1] >= a[0] ? { fed: a[0], ready: a[1] } : { fed: 0, ready: 0 };
+    });
+    farm[id] = { plots, animals }; n++;
+  }
+}
 function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
   src = src && typeof src === 'object' ? src : {};
   player.money = START_MONEY; player.holding = '';
@@ -900,6 +930,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
     }
   }
   if (isFood(src.hand)) player.holding = src.hand;
+  unpackFarm(src.farm);
   const x = src.xmas;
   if (x && typeof x === 'object' && !Array.isArray(x)) {
     let n = 0;
@@ -913,7 +944,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
 function loadEconomy() {
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
-  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY) });
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY) });
 }
 function saveEconomy() {
   try {
@@ -922,6 +953,7 @@ function saveEconomy() {
     localStorage.setItem(BAG_KEY, JSON.stringify(player.bag));
     localStorage.setItem(FRIDGE_KEY, JSON.stringify(fridges));
     localStorage.setItem(XMAS_KEY, JSON.stringify(xmas));
+    localStorage.setItem(FARM_KEY, JSON.stringify(packFarm()));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
   } catch (e) { /* a mentés nem kritikus */ }
   acctMarkDirty();                                    // belépve: a változás a szerverre is megy (késleltetve)
@@ -4114,7 +4146,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas) };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX) };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return pr;
 }

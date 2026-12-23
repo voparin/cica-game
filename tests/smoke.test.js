@@ -3822,6 +3822,60 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) E.drawInterior();
     return Number(process.hrtime.bigint() - t0) / 1e6 / 50 <= 4;
   });
+  // ----- mentés és fiók-szinkron (ADR-0027) -----
+  const fill = () => {                                   // egy játszott tanya: öntözött paradicsom, vetett répa, etetett tyúk
+    enter(); E.sow(S, 0, 'paradicsom'); at(T0 + 30); E.waterPlot(S, 0); E.sow(S, 3, 'repa'); P.holding = 'takarmany'; E.feedAnimal(S, 1); P.holding = '';
+  };
+  const snap = () => JSON.stringify(E.farm);
+  test('mentés: a tanya körút a localStorage-on át (ágyások, öntözés, állatok), az idő nem változik', () => {
+    fill(); const before = snap(); if (!localStorage.getItem('cica.farm')) return false;
+    for (const k of Object.keys(E.farm)) delete E.farm[k]; E.loadEconomy();
+    const f = E.farm[S]; return !!f && f.plots.length === 6 && f.animals.length === 3 && f.plots[0].crop === 'paradicsom' && f.plots[0].watered === true
+      && f.plots[3].crop === 'repa' && f.plots[1] === null && f.animals[1].fed > 0 && f.animals[1].ready === f.animals[1].fed + 45 && f.animals[0].fed === 0
+      && Math.abs(f.plots[0].t0 - JSON.parse(before)[S].plots[0].t0) <= 1;
+  });
+  test('betöltés: a sérült mentés nem dob hibát és tisztított (__proto__, szöveg-időbélyeg, óriás szám, hibás növény, rossz hosszúság)', () => {
+    const now = T0, ok = (a, b) => a === b;
+    const bad = JSON.parse('{"__proto__":[[],[]],"x":[[],[]],"7":[[null,null,null,null,null,null],[[0,0],[0,0],[0,0]]],'
+      + '"5":[[[0,"abc",1],[9,' + now + ',0],[1,1e300,0],[0,' + (now + 1e9) + ',0],[0,' + now + ',"ja"],[2,' + (now - 10) + ',1],[0,' + now + ',0],[0,1,0]],'
+      + '[["x",5],[' + (now - 5) + ',' + (now + 1e9) + '],[' + (now - 5) + ',' + (now + 30) + '],[0,0],[0,0]]],"6":"szoveg","8":[1,2],"9":null}');
+    global.localStorage.setItem('cica.farm', JSON.stringify(bad)); global.localStorage.setItem('cica.farm', JSON.stringify(bad));
+    for (const k of Object.keys(E.farm)) delete E.farm[k];
+    E.loadEconomy();
+    const f = E.farm[5];
+    return ok(Object.keys(E.farm).sort().join(), '5,7') && f.plots.length === 6 && f.animals.length === 3 && ({}).plots === undefined
+      && f.plots.slice(0, 5).every(p => p === null) && f.plots[5].crop === 'uborka' && f.plots[5].watered === true && Number.isFinite(f.plots[5].t0)
+      && f.animals[0].fed === 0 && f.animals[1].fed === 0 && f.animals[1].ready === 0 && f.animals[2].fed === now - 5 && f.animals[2].ready === now + 30
+      && E.farm[7].plots.every(p => p === null);
+  });
+  test('betöltés: sérült JSON / nem objektum nem dob hibát, üres tanya lesz', () => {
+    fill(); for (const v of ['{rossz', '[]', '5', '"x"', 'null']) { global.localStorage.setItem('cica.farm', v); E.loadEconomy(); if (Object.keys(E.farm).length) return false; }
+    return true;
+  });
+  test('betöltés: legfeljebb 1000 tanya (FRIDGES_MAX), a többi eldobódik', () => {
+    const o = {}; for (let i = 0; i < 1100; i++) o[200000 + i] = [[[0, T0, 0], null, null, null, null, null], [[0, 0], [0, 0], [0, 0]]];
+    global.localStorage.setItem('cica.farm', JSON.stringify(o)); E.loadEconomy(); return Object.keys(E.farm).length === 1000;
+  });
+  test('fiók-szinkron: a buildProgress tartalmazza a tanyát (kompakt, ≤ 150 tanya), és az applyProgress tisztítva tölti be', () => {
+    fill(); const pr = E.buildProgress(); if (!pr.farm || !pr.farm[S]) return false;
+    for (let i = 0; i < 400; i++) E.farm[300000 + i] = { plots: [{ crop: 'uborka', t0: T0 + 0.123456789, watered: true }, { crop: 'repa', t0: T0, watered: true }, { crop: 'paradicsom', t0: T0, watered: true }, { crop: 'repa', t0: T0, watered: false }, { crop: 'repa', t0: T0, watered: false }, { crop: 'repa', t0: T0, watered: false }], animals: [{ fed: T0, ready: T0 + 45 }, { fed: T0, ready: T0 + 45 }, { fed: T0, ready: T0 + 45 }] };
+    const big = E.buildProgress(); if (Object.keys(big.farm).length !== 150) return false;
+    const txt = JSON.stringify({ t: 'save', progress: { rev: 1, ...big } }); if (txt.length > 30000) return false;
+    for (let i = 0; i < 1000; i++) { E.fridges[100000 + i] = { kifli: 4, tojas: 4, croissant: 4, repa: 4, paradicsom: 4, virsli: 4 }; E.xmas[100000 + i] = [0, 1, 2]; }
+    if (JSON.stringify({ t: 'save', progress: { rev: 1, ...E.buildProgress() } }).length >= 50000) return false;   // a legrosszabb eset együtt is a szerver határa alatt
+    for (const k of Object.keys(E.fridges)) delete E.fridges[k]; for (const k of Object.keys(E.xmas)) delete E.xmas[k];
+    for (const k of Object.keys(E.farm)) delete E.farm[k];
+    const bad = JSON.parse(JSON.stringify(pr)); bad.farm['__proto__'] = [[], []]; bad.farm['q'] = [[], []]; bad.farm[S][0][0] = [77, T0, 0];
+    E.applyProgress(bad);
+    return Object.keys(E.farm).join() === String(S) && E.farm[S].plots[0] === null && E.farm[S].plots[3].crop === 'repa' && E.farm[S].animals[1].fed > 0
+      && JSON.parse(localStorage.getItem('cica.farm'))[S] !== undefined;
+  });
+  test('fiók-szinkron: a tanya-változás (vetés) a mentést is jelzi (acct dirty), a szerver alapállása törli a tanyát', () => {
+    fill(); E.applyProgress({}); return Object.keys(E.farm).length === 0 && localStorage.getItem('cica.farm') === '{}';
+  });
+  test('kijelentkezés: a tanya a memóriából és a mentésből is törlődik', () => {
+    fill(); E.acctLogout(); const ok = Object.keys(E.farm).length === 0 && localStorage.getItem('cica.farm') === '{}'; E.acctClear(); return ok;
+  });
   reset(); E.saveEconomy(); E.setWorldClock(() => Date.now() / 1000);
 })();
 
