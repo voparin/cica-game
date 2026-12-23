@@ -25,6 +25,7 @@
     BEZIER_OFFSET: 0.25,                  // a Bézier vezérpont-eltolás legfeljebb ennyi · az út hossza
     SAMPLE: 40,                           // útmintavétel
     ROAD_W_MIN: 110, ROAD_W_MAX: 170,     // országút szélessége
+    DAY_LEN: 240, SEASON_LEN: 480,        // egy nap / egy évszak másodpercben (az év 4 évszak = 1920 mp)
     TOWN_STREET_W: 104,                   // városi utca szélessége
     STREET_GAP_MIN: 300, STREET_GAP_MAX: 380,   // az E–W utcák távolsága
     LOT_W_MIN: 80, LOT_W_MAX: 170,        // telek szélessége
@@ -1126,6 +1127,22 @@
     return { ew: phaseOf(t + l.phase), ns: phaseOf(t + l.phase + LIGHT_CYCLE / 2) };
   }
 
+  // --- napszak és évszak: tiszta, a világórából (t, mp); nem értelmezhető t = 0 ---
+  const finiteT = (t) => (typeof t === 'number' && Number.isFinite(t) ? t : 0);
+  const smooth01 = (x) => { const u = x <= 0 ? 0 : x >= 1 ? 1 : x; return u * u * (3 - 2 * u); };
+  const SEASON_NAMES = ['tavasz', 'nyar', 'osz', 'tel'], SEASON_BLEND = 0.12;
+  function dayInfo(t) {   // {hour 0..24, daylight 0..1}: 21–5 h éjjel 0, 8–18 h nappal 1, közte sima átmenet
+    const m = ((finiteT(t) % C.DAY_LEN) + C.DAY_LEN) % C.DAY_LEN, hour = Math.min(m / C.DAY_LEN * 24, 24 - 1e-9);
+    const daylight = hour < 5 || hour >= 21 ? 0 : hour < 8 ? smooth01((hour - 5) / 3) : hour <= 18 ? 1 : smooth01((21 - hour) / 3);
+    return { hour, daylight };
+  }
+  function seasonInfo(t) {   // {id, name, p 0..1, next, prev, blend 0..0.5}: a blend az évszakhatár körül 0 → 0,5 → 0 (határon 0,5); p < 0,5-nél a `prev`, p ≥ 0,5-nél a `next` felé keverendő
+    const y = 4 * C.SEASON_LEN, m = ((finiteT(t) % y) + y) % y, id = Math.min(3, Math.floor(m / C.SEASON_LEN));
+    const p = Math.min(Math.max((m - id * C.SEASON_LEN) / C.SEASON_LEN, 0), 1 - 1e-9);
+    const blend = p > 1 - SEASON_BLEND ? 0.5 * smooth01((p - (1 - SEASON_BLEND)) / SEASON_BLEND) : p < SEASON_BLEND ? 0.5 * (1 - smooth01(p / SEASON_BLEND)) : 0;
+    return { id, name: SEASON_NAMES[id], p, next: (id + 1) % 4, prev: (id + 3) % 4, blend };
+  }
+
   // --- kezdőpont: a (0,0) város főutcáján, a csomóponttól keletre/nyugatra, szabad helyen ---
   let spawnCache = null;
   function spawnPoint() {
@@ -1146,7 +1163,7 @@
 
   const World = {
     hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState,
+    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState, dayInfo, seasonInfo,
     terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };

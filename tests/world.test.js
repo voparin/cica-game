@@ -896,5 +896,40 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 
+// --- napszak és évszak (tiszta, időparaméteres) ---
+{
+  const D = World.C.DAY_LEN, S = World.C.SEASON_LEN, hr = (h) => h / 24 * D;
+  const dl = (h) => World.dayInfo(hr(h)).daylight;
+  const near = (a, b, e) => Math.abs(a - b) <= e;
+  check('C.DAY_LEN = 240, C.SEASON_LEN = 480', D === 240 && S === 480);
+  check('dayInfo: hour a 0..24 tartományban, 1 nap = 24 h', near(World.dayInfo(hr(7.5)).hour, 7.5, 1e-9) && near(World.dayInfo(0).hour, 0, 1e-9));
+  check('dayInfo periodikus', [0, 13.7, 99, 200.2, 239.9].every((t) => JSON.stringify(World.dayInfo(t)) === JSON.stringify(World.dayInfo(t + D)) || (near(World.dayInfo(t).hour, World.dayInfo(t + D).hour, 1e-6) && near(World.dayInfo(t).daylight, World.dayInfo(t + D).daylight, 1e-9))));
+  check('daylight 0 éjjel (0, 3, 22 h)', dl(0) === 0 && dl(3) === 0 && dl(22) === 0 && dl(21) === 0 && dl(5) === 0);
+  check('daylight 1 nappal (8, 12, 18 h)', dl(8) === 1 && dl(12) === 1 && dl(18) === 1);
+  check('daylight hajnalban/alkonyatkor 0 és 1 között', dl(6.5) > 0 && dl(6.5) < 1 && dl(19.5) > 0 && dl(19.5) < 1);
+  check('daylight monoton nő hajnalban, csökken alkonyatkor', (() => {
+    let up = true, dn = true;
+    for (let h = 5; h < 8; h += 0.05) if (dl(h + 0.05) < dl(h)) up = false;
+    for (let h = 18; h < 21; h += 0.05) if (dl(h + 0.05) > dl(h)) dn = false;
+    return up && dn;
+  })());
+  check('daylight folytonos (kis lépés → kis változás)', (() => { for (let t = 0; t < D; t += 0.05) if (Math.abs(World.dayInfo(t + 0.05).daylight - World.dayInfo(t).daylight) > 0.02) return false; return true; })());
+  const NAMES = ['tavasz', 'nyar', 'osz', 'tel'];
+  check('seasonInfo: mind a négy évszak a helyes időben', NAMES.every((n, i) => { const s = World.seasonInfo(i * S + S / 2); return s.id === i && s.name === n && near(s.p, 0.5, 1e-9) && s.next === (i + 1) % 4; }));
+  check('seasonInfo: az év 1920 mp, periodikus', near(World.seasonInfo(100).p, World.seasonInfo(100 + 4 * S).p, 1e-9) && World.seasonInfo(100).id === World.seasonInfo(100 + 1920).id && 4 * S === 1920);
+  check('seasonInfo: p 0..1, blend 0 az évszak közepén', (() => { const s = World.seasonInfo(S / 2); return s.blend === 0 && World.seasonInfo(0).p === 0; })());
+  check('seasonInfo: blend 0..1 és az évszak határán folytonos', (() => {
+    for (let t = 0; t < 4 * S; t += 0.5) { const a = World.seasonInfo(t), b = World.seasonInfo(t + 0.5); if (Math.abs(a.blend - b.blend) > 0.05) return false; if (a.blend < 0 || a.blend > 1 || a.p < 0 || a.p >= 1) return false; }
+    return true;
+  })());
+  check('seasonInfo: blend az évszak utolsó/első ~12 %-ában nem nulla', World.seasonInfo(S * 0.99).blend > 0 && World.seasonInfo(S * 1.01).blend > 0 && World.seasonInfo(S * 0.5).blend === 0);
+  check('dayInfo/seasonInfo: NaN, negatív, Infinity, 1e15 is tartományban', [NaN, -5, -1e9, Infinity, -Infinity, 1e15, undefined, 'x'].every((t) => {
+    const d = World.dayInfo(t), s = World.seasonInfo(t);
+    return d.hour >= 0 && d.hour < 24 && d.daylight >= 0 && d.daylight <= 1 && s.id >= 0 && s.id <= 3 && NAMES.includes(s.name) && s.p >= 0 && s.p < 1 && s.blend >= 0 && s.blend <= 1 && s.next === (s.id + 1) % 4;
+  }));
+  check('nem értelmezhető t = 0', JSON.stringify(World.dayInfo(NaN)) === JSON.stringify(World.dayInfo(0)) && JSON.stringify(World.seasonInfo(Infinity)) === JSON.stringify(World.seasonInfo(0)));
+  check('nem módosít megosztott objektumot (új objektumot ad)', World.dayInfo(5) !== World.dayInfo(5) && World.seasonInfo(5) !== World.seasonInfo(5));
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
