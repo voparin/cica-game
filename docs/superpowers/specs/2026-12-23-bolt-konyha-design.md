@@ -1,0 +1,23 @@
+# Bolt (kosár, pénztár, pénz) + nagyobb otthon konyhával – terv
+
+## Cél (a felhasználó szavaival)
+„sok minden van a boltban, lehessen kiválasztani dolgokat (kiflit, tojást, croissant-t), berakni kosárba, utána odamenni a pénztárhoz, ott kifizetni a pénztárcából az árut, utána átmenni a házba, ami nagyobb kiterjedésű legyen: szabványos méretű ágy, szőnyeg és polc marad, de legyen konyha hűtőszekrénnyel és asztallal; a hűtőbe be lehet pakolni és ki is lehet pakolni, átvinni az asztalhoz és ott megenni az ennivalót; lehessen látni, hogy eszem". Pénz: jóváhagyva („gogogo"): kis induló összeg + az irodában/gyárban asztalnál ülve idővel fizetés.
+
+## Nem cél
+Hálózati szinkron (pénz, hűtő, evés-állapot: a házban lévőt a többiek az ajtónál állva látják); szerveren mentett haladás (a kliens ma sem tölt fel haladást; a mentés localStorage); éhség/életerő-rendszer; főzés; árazás-dinamika; más házak (iskola/étterem/iroda/gyár) átalakítása.
+
+## Megközelítés
+Kliens-oldali (game.js), szerver nem változik (a `hold` ≤ 12 karakteres név már átmegy; nincs új hálózati mező). Új, tiszta, tesztelhető egység a `game.js`-ben (`economy`: ár-lista `FOODS`, pénztárca, kosár, hűtő, `buy/stash/take/eat` függvények), a szoba-elrendezések egy forrásból (rajz + interakció), a meglévő `bedroomLayout`/`shopLayout` mintájára.
+
+## Szabályok
+- **Ételek** (név ≤ 12 karakter): `kifli`, `tojas`, `croissant` (új), + a bolt meglévő áruja `repa`, `paradicsom`, `virsli`, `uborka`. Ár-lista egész Ft-ban (`FOODS = {name: {price, label}}`), pl. kifli 40, tojás 60, croissant 90, répa 50, paradicsom 70, virsli 120, uborka 60.
+- **Pénztárca:** `player.money`, induló 500 Ft; localStorage (`cica.wallet`), HUD-on látszik (jobb felül, „💰 N Ft" vagy szöveg). Fizetés: iroda/gyár asztalánál ülve 5 mp-enként +10 Ft (ülés közben, korlátos, kijelzett „+10"); nem megy negatívba.
+- **Bolt:** az árupolcokon az áru minden fajtája (új: kifli, tojás, croissant a pékpolcon); az áru mellett `E` (közelség ≤ 40 px) → kosárba teszi egy darabját (kosár: lista, nincs a kézben; megjelenik a HUD-on/a szobában: „Kosár: 2 kifli, 1 tojás – 140 Ft"); ugyanott még `E` → újabb darab (legfeljebb 9 db/fajta). Újra a kosár ikonjánál (vagy a „kosár-visszatevő" zónánál) `E` → kiveszi az utolsó tételt. **Pénztár:** pult + kasszagép a bolt jobb oldalán; a pénztárnál `E` → ha `money ≥ összeg`: levonja, az áru a **szatyorba** (`player.bag`, fajta→darab) kerül, a kosár üres; ha nincs elég pénz: üzenet („Nincs elég pénz: kell N Ft"), a kosár megmarad. Kosárral a boltból kilépni szabad (a kosár a boltban marad/üresedik – egyszerűsítés: kilépéskor a kosár törlődik, nincs lopás).
+- **Szatyor (bag):** fizetés után ide kerül az áru; a HUD mutatja; a kézbe vétel: `E` a szatyornál nincs – a szatyor tartalmát a hűtőbe rakod (otthon) vagy kézbe veszed a hűtőből.
+- **Otthon (lakóház):** nagyobb szoba (kb. 620–720 × 440–520 px, a ház seedjéből determinisztikusan); szabványos méretű ágy (kb. 190×90 cm arányban: a szobában 120×60 px-szerű, a hossza a szoba y-tengelye mentén; a mai 68×(rh−90) helyett); szőnyeg + a nyitott szekrény polcokkal marad; új **konyha** a szoba jobb-felső sarkában: **hűtőszekrény** (magas, 2 ajtó) és **asztal egy székkel**; egy forrásból (`homeLayout(rw, rh)` – a `bedroomLayout` tárgyai + konyha; a kijárat marad az alsó fal közepén).
+- **Hűtő:** `E` a hűtőnél: ha a szatyorban van étel → betesz egyet (a legrégebbit/fajtánként), ha nincs a szatyorban semmi és a hűtőben van → a kezébe vesz egyet (`player.holding = fajta`, a kéz már foglalt → előbb letenni/megenni); kézben étellel a hűtőnél `E` → visszateszi. Hűtő tartalma `fridge[houseSeed]` (fajta→darab), localStorage (`cica.fridge`), házanként külön; a szatyor is menti (`cica.bag`). Korlát: hűtő ≤ 24 db összesen.
+- **Evés:** kézben étellel az asztalnál `E` → leül (`sitting = 'konyha'`), megeszi: ~3 s, 3 harapás animáció (az étel kicsinyedik, a szájhoz emelkedik, apró morzsa/részecske), majd az étel eltűnik és a játékos feláll (vagy ülve marad; E feláll). Közben látszik az evés a szoba nézetében (a `drawPerson` a kézben tartott ételt a szájhoz emeli: `eatPhase`). A többiek nem látják (házban az ajtónál állva látszik a játékos) – ismert korlát.
+- **Kéz/szatyor/kosár állapot** belépéskor/kilépéskor megmarad; kézben étellel is ki lehet menni a házból (a kézbeli tárgy szabálya a meglévő).
+
+## Megkötések
+`world.js` változatlan; a `server.js` változatlan; a `tests/` zöld; perf-őrök ≤ 6 / 4K ≤ 10 / drawCity 4K ≤ 30 ms; a koordináták szoba-lokálisak, egy forrásból (rajz + interakció); az iskola/étterem/iroda/gyár szobái és a `roomFor` más ágai változatlanok; a lakóház szobaméret-változása nem érinti a külső házat/ajtót.
