@@ -21,7 +21,15 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Mentés: a pénz, a szatyor és a hűtő a böngészőben (localStorage: `cica.wallet`, `cica.bag`,
   `cica.fridge`) marad meg; a kliens nem tölt fel haladást. Szerver-, hálózati és világváltozás
   nincs, szerver-kiadás nem kell.
-- Ismert: a kézben tartott étel nincs mentve (újratöltéskor elvész); az evés csak a szobában látszik, a
+- Javítás: étellel a kézben kint az `E` nem leteszi a földre (a szerver csak a könyv/ceruza/társas/maci
+  letételt fogadja el, az étel elveszett volna), hanem visszateszi a szatyorba („Visszatetted a
+  szatyorba”). Szerverváltozás nincs.
+- Mentés: a kézben tartott étel is megmarad (`cica.hand`); az evés és a visszatevés is ment. A betöltött
+  értékek korlátosak (pénz ≤ 10⁹, szatyor ≤ 99 db/fajta, hűtő ≤ 24 db, csak biztonságos egészek, a hűtő
+  kulcsa számjegy). Két böngészőlapon az utolsó mentés nyer.
+- Javítás: a legkisebb boltszobában az áru és a kosárzóna átfedésénél a legközelebbi zóna nyer; a HUD
+  szatyor-/kosársora szűk (telefonos) vásznon összegzésre/„…”-ra rövidül, a boltban nincs külön kosársor.
+- Ismert: az evés csak a szobában látszik, a
   többiek az ajtónál állva látják a játékost; pénzt csak az iroda/gyár asztalánál lehet keresni.
 
 ## 0.21.0 – 2026-12-22

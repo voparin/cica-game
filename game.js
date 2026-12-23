@@ -34,7 +34,7 @@ function setTouchMode(on) {
 setTouchMode(touchMode);
 // a vezérlés-súgó szövege: asztalon nyilak + E, telefonon koppintás + E-gomb
 function controlsHint() {
-  const act = player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy';
+  const act = isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy';
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act;
 }
 // az E-gomb (DOM) az onUse()-t hívja; az első érintésre teljes képernyő (ahol a böngésző engedi)
@@ -414,7 +414,8 @@ const FOODS = {
   repa: { price: 50, label: 'répa' }, paradicsom: { price: 70, label: 'paradicsom' }, virsli: { price: 120, label: 'virsli' }, uborka: { price: 60, label: 'uborka' },
 };
 const START_MONEY = 500, BASKET_MAX = 9, FRIDGE_MAX = 24, EARN_EVERY = 5, EARN_AMOUNT = 10;
-const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge';
+const WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand';
+const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött értékek korlátai (sérült/kézzel írt mentés ellen)
 const fridges = {};                                  // houseSeed → { fajta: db }
 let earnAcc = 0;
 const isFood = n => typeof n === 'string' && Object.prototype.hasOwnProperty.call(FOODS, n);
@@ -483,7 +484,12 @@ function fridgeTake(seed, name) {
 }
 function eatHeld() {
   if (!isFood(player.holding)) return false;
-  player.holding = ''; player.ate++; putBackLast = ''; return true;
+  player.holding = ''; player.ate++; putBackLast = ''; saveEconomy(); return true;
+}
+function foodToBag() {                               // a kézben tartott étel vissza a szatyorba (nem kerül a földre / a szerverre)
+  if (!isFood(player.holding)) return false;
+  player.bag[player.holding] = Math.min(BAG_KIND_MAX, (player.bag[player.holding] || 0) + 1);
+  player.holding = ''; saveEconomy(); showMsg('Visszatetted a szatyorba'); return true;
 }
 // evés a konyhaasztalnál: EAT_TIME mp, EAT_BITES harapás. A póz a p = 0..1 haladásból:
 // lift = mennyire van a szájnál, scale = mennyi maradt az ételből, crumbs = a morzsahullás fázisa (0 = nincs)
@@ -505,22 +511,33 @@ function earnTick(dt) {
     saveEconomy();
   }
 }
-function cleanCounts(o) {                            // ismert étel, pozitív egész darabszám
+function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív biztonságos egész darabszám, korlátokkal
   const out = {};
-  if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of Object.keys(o)) if (isFood(k) && Number.isInteger(o[k]) && o[k] > 0) out[k] = o[k];
+  let left = totalMax === undefined ? Infinity : totalMax;
+  if (o && typeof o === 'object' && !Array.isArray(o)) for (const k of Object.keys(o)) {
+    if (!isFood(k) || !Number.isSafeInteger(o[k]) || o[k] <= 0 || left <= 0) continue;
+    const n = Math.min(o[k], kindMax, left); out[k] = n; left -= n;
+  }
   return out;
 }
 function loadEconomy() {
-  player.money = START_MONEY;
+  player.money = START_MONEY; player.holding = '';
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
-  try { const m = JSON.parse(get(WALLET_KEY)); if (Number.isInteger(m) && m >= 0) player.money = m; } catch (e) { /* sérült: alapérték */ }
-  try { Object.assign(player.bag, cleanCounts(JSON.parse(get(BAG_KEY)))); } catch (e) { /* sérült: üres */ }
+  try { const m = JSON.parse(get(WALLET_KEY)); if (Number.isSafeInteger(m) && m >= 0) player.money = Math.min(m, MONEY_MAX); } catch (e) { /* sérült: alapérték */ }
+  try { Object.assign(player.bag, cleanCounts(JSON.parse(get(BAG_KEY)), BAG_KIND_MAX)); } catch (e) { /* sérült: üres */ }
   try {
     const o = JSON.parse(get(FRIDGE_KEY));
-    if (o && typeof o === 'object' && !Array.isArray(o)) for (const id of Object.keys(o)) { const c = cleanCounts(o[id]); if (countSum(c)) fridges[id] = c; }
+    if (o && typeof o === 'object' && !Array.isArray(o)) {
+      let n = 0;
+      for (const id of Object.keys(o)) {
+        if (!/^\d+$/.test(id) || n >= FRIDGES_MAX) continue;       // csak szám-azonosító (nincs „__proto__”)
+        const c = cleanCounts(o[id], FRIDGE_MAX, FRIDGE_MAX); if (countSum(c)) { fridges[id] = c; n++; }
+      }
+    }
   } catch (e) { /* sérült: üres */ }
+  try { const h = JSON.parse(get(HAND_KEY)); if (isFood(h)) player.holding = h; } catch (e) { /* sérült: üres kéz */ }
 }
 function saveEconomy() {
   try {
@@ -528,6 +545,7 @@ function saveEconomy() {
     localStorage.setItem(WALLET_KEY, JSON.stringify(player.money));
     localStorage.setItem(BAG_KEY, JSON.stringify(player.bag));
     localStorage.setItem(FRIDGE_KEY, JSON.stringify(fridges));
+    localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
   } catch (e) { /* a mentés nem kritikus */ }
 }
 function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].label}`).join(', '); }
@@ -1022,19 +1040,21 @@ function onUse() {
       const S = shopLayout(r.rw, r.rh);
       let best = null, bd = 40;
       for (const g of S.goods) { const d = Math.hypot(player.ix - g.x, player.iy - g.y); if (d < bd) { bd = d; best = g; } }
-      if (best) { if (!basketAdd(best.name)) showMsg('Ebből több nem fér a kosárba'); return; }
-      if (near(S.counter, 56)) { showMsg(checkout().msg); return; }
-      if (near(S.basketSpot, 40)) {
+      const dBasket = Math.hypot(player.ix - S.basketSpot.x, player.iy - S.basketSpot.y);
+      if (dBasket < 40 && dBasket < bd) {                 // a legközelebbi zóna nyer (kis szobában átfedhetnek)
         const ks = Object.keys(player.basket);
         if (ks.length) basketRemove(ks[ks.length - 1]); else showMsg('A kosár üres');
         return;
       }
+      if (best) { if (!basketAdd(best.name)) showMsg('Ebből több nem fér a kosárba'); return; }
+      if (near(S.counter, 56)) { showMsg(checkout().msg); return; }
       return;
     }
     if (Math.hypot(player.ix - r.exit.x, player.iy - r.exit.y) < 40) leaveHouse();   // nem lakószoba
     return;
   }
   // kint: a tárgy letétele/felvétele elsőbbséget élvez
+  if (isFood(player.holding)) { foodToBag(); return; }     // az étel nem kerülhet a földre (a szerver nem fogadja el) → vissza a szatyorba
   if (player.holding) { dropHere(player.holding, player.x, player.y); player.holding = ''; return; }
   {
     let best = null, bd = 44;                              // a legközelebbi letett tárgy
@@ -2659,9 +2679,16 @@ function drawHud() {
 function drawEconomyHud() {
   ctx.font = '14px sans-serif'; ctx.textAlign = 'right';   // jobb felül: pénz, szatyor, kosár
   const eco = [`💰 ${player.money} Ft`];
-  if (countSum(player.bag)) eco.push(`Szatyor: ${listCounts(player.bag)}`);
-  if (countSum(player.basket)) eco.push(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`);
-  const ew = Math.max(...eco.map(t => ctx.measureText(t).width)) + 14;
+  const maxW = Math.max(60, W - 24);                       // ennyi fér a vászonra a doboz szélei nélkül
+  const fit = (full, short) => {                           // a hosszú felsorolás helyett összegzés, végül „…”-ra vágás
+    let t = ctx.measureText(full).width <= maxW ? full : short;
+    while (t.length > 1 && ctx.measureText(t).width > maxW) t = t.slice(0, -2) + '…';
+    return t;
+  };
+  if (countSum(player.bag)) eco.push(fit(`Szatyor: ${listCounts(player.bag)}`, `Szatyor: ${countSum(player.bag)} db`));
+  const inShop = player.inHouse && player.inHouse.room && player.inHouse.room.shop;   // a boltban a drawShop mutatja a kosarat
+  if (countSum(player.basket) && !inShop) eco.push(fit(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`, `Kosár: ${countSum(player.basket)} db – ${basketTotal()} Ft`));
+  const ew = Math.min(W - 12, Math.max(...eco.map(t => ctx.measureText(t).width)) + 14);
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(W - ew - 6, 6, ew, 8 + eco.length * 18);
   ctx.fillStyle = '#fff'; eco.forEach((t, i) => ctx.fillText(t, W - 12, 22 + i * 18));
   ctx.textAlign = 'left';

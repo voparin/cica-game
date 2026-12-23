@@ -93,8 +93,10 @@ követi.
 - Gazdaság és szobák (ADR-0023): a `game.js` kliens-oldali gazdasági egysége: `FOODS` (ár/címke), `player.money`
   (induló 500 Ft), `player.basket` (kosár) / `player.bag` (szatyor), `fridges[houseSeed]` (hűtő, ≤ 24 db);
   `checkout`, `fridgeStash`/`fridgeTake`/`useFridge`, `eatHeld`, `earnTick` (iroda/gyár asztalánál ülve 5 mp-enként
-  +10 Ft). Mentés localStorage-ban: `cica.wallet`, `cica.bag`, `cica.fridge` (`loadEconomy`/`saveEconomy`); a
-  kézben tartott étel nincs mentve. Nincs hálózat/szerver: a pénz, szatyor, hűtő, evés helyi. A HUD-ot a
+  +10 Ft). Mentés localStorage-ban: `cica.wallet`, `cica.bag`, `cica.fridge`, `cica.hand` (a kézben tartott étel; `loadEconomy`/`saveEconomy`);
+  a betöltés korlátos (`Number.isSafeInteger`, pénz ≤ 1e9, szatyor ≤ 99/fajta, hűtő ≤ 24, hűtőkulcs csak számjegy); két lapon az
+  utolsó mentés nyer. **Étellel a kézben kint az `E` a szatyorba teszi vissza (`foodToBag`), nem a földre** – a szerver
+  `ITEM_NAMES` nem fogadná el (szerverváltozás nincs). Nincs hálózat/szerver: a pénz, szatyor, hűtő, evés helyi. A HUD-ot a
   `drawEconomyHud` rajzolja (pénz, szatyor, kosár, üzenet), minden szobában. A zónák **egy elrendezés-függvényből**
   jönnek, amit a rajz és az `onUse` is használ – **új zónát oda vegyél fel**:
   - `shopLayout(rw, rh)` (+ `drawShop`): `shelves`, `goods`, `counter`, `basketSpot`, `exit`. `E`: kijárat (≤ 40) →

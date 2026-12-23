@@ -2360,6 +2360,98 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   reset(); E.saveEconomy();
 })();
 
+// --- Javítások: étel letétele, mentés és korlátok, bolt-zónák, HUD (bolt-konyha, review) ---
+(() => {
+  const E = G;
+  const sum = o => Object.values(o || {}).reduce((a, b) => a + b, 0);
+  const clear = o => { for (const k of Object.keys(o)) delete o[k]; };
+  const reset = () => { E.player.money = 500; clear(E.player.bag); clear(E.player.basket); clear(E.fridges); E.player.holding = ''; E.player.sitting = null; E.player.eating = null; E.player.inBed = false; E.player.inHouse = null; E.player.riding = null; E.player.ate = 0; E.navClear(); };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('javítás: ' + name, ok); };
+  const LS = ['cica.wallet', 'cica.bag', 'cica.fridge', 'cica.hand'];
+  const clearLS = () => LS.forEach(k => global.localStorage.removeItem(k));
+
+  test('kint, online: a kézben tartott étel E-re a szatyorba megy vissza, nem a szerverre (darabszám megmarad)', () => {
+    const sent = [], oldWs = E.net.ws, oldOn = E.net.online, ld = E.localDropped.length;
+    E.net.ws = { send: m => sent.push(m) }; E.net.online = true;
+    try {
+      E.player.bag.kifli = 2; E.player.holding = 'kifli';
+      E.onUse();
+      return sent.length === 0 && E.player.holding === '' && E.player.bag.kifli === 3 && E.localDropped.length === ld && /szatyor/i.test(E.hudMsg.text || '');
+    } finally { E.net.ws = oldWs; E.net.online = oldOn; }
+  });
+  test('kint, offline: az étel sem kerül a földre, és a nem-étel tárgy letétele változatlan', () => {
+    const ld = E.localDropped.length;
+    E.player.holding = 'tojas'; E.onUse();
+    const a = E.player.bag.tojas === 1 && E.localDropped.length === ld;
+    E.player.holding = 'maci'; E.onUse();
+    return a && E.player.holding === '' && E.localDropped.length === ld + 1;
+  });
+  test('controlsHint étellel a kézben nem „tárgy letétele”', () => {
+    E.player.holding = 'kifli'; const a = E.controlsHint(); E.player.holding = 'maci'; const b = E.controlsHint();
+    return !/tárgy letétele/.test(a) && /tárgy letétele/.test(b);
+  });
+  test('a kézben tartott étel mentődik és betöltődik; ismeretlen/nem étel nem', () => {
+    clearLS();
+    E.player.holding = 'tojas'; E.saveEconomy(); E.player.holding = ''; E.loadEconomy();
+    const a = E.player.holding === 'tojas';
+    global.localStorage.setItem('cica.hand', '"kavics"'); E.loadEconomy(); const b = E.player.holding === '';
+    global.localStorage.setItem('cica.hand', '"maci"'); E.loadEconomy(); const c = E.player.holding === '';
+    E.player.holding = 'virsli'; E.saveEconomy(); E.player.holding = ''; E.loadEconomy(); const d = E.player.holding === 'virsli';
+    E.eatHeld(); E.player.holding = ''; E.loadEconomy();                 // az evés után mentve: nincs a kézben
+    clearLS(); return a && b && c && d && E.player.holding === '';
+  });
+  test('loadEconomy: 1e300 és nem biztonságos egészek elvetve, korlátok (pénz ≤ 1e9, szatyor ≤ 99/fajta, hűtő ≤ 24)', () => {
+    clearLS();
+    global.localStorage.setItem('cica.wallet', '1e300'); E.loadEconomy(); const a = E.player.money === 500;
+    global.localStorage.setItem('cica.wallet', '5000000000'); E.loadEconomy(); const b = E.player.money === 1e9;
+    global.localStorage.setItem('cica.bag', '{"kifli":1e300,"tojas":5000,"repa":3}'); E.loadEconomy();
+    const c = !('kifli' in E.player.bag) && E.player.bag.tojas === 99 && E.player.bag.repa === 3;
+    global.localStorage.setItem('cica.fridge', '{"12":{"kifli":30,"tojas":9},"13":{"repa":1e300}}'); E.loadEconomy();
+    const d = sum(E.fridges[12]) === 24 && !('13' in E.fridges);
+    clearLS(); return a && b && c && d;
+  });
+  test('loadEconomy: a „__proto__” és nem számjegy hűtőkulcs nem szennyez', () => {
+    clearLS();
+    global.localStorage.setItem('cica.fridge', '{"__proto__":{"kifli":3},"abc":{"tojas":1},"7":{"uborka":2}}'); E.loadEconomy();
+    const clean = ({}).kifli === undefined && E.fridges.kifli === undefined && Object.getPrototypeOf(E.fridges) === Object.prototype || Object.getPrototypeOf(E.fridges) === null;
+    const keys = Object.keys(E.fridges);
+    clearLS(); return clean && keys.length === 1 && keys[0] === '7' && E.fridges[7].uborka === 2;
+  });
+  test('bolt (rh = 260): a kosárzóna és az áru átfedésénél a legközelebbi zóna nyer', () => {
+    const house = { ...E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'bolt') };
+    E.enterHouse(house); const r = E.player.inHouse, L = E.shopLayout(r.rw, 260);
+    r.rh = 260;
+    // a kosárzóna (50,210) és a kifli (80,164) között, a kosárhoz közelebb
+    E.player.ix = 62; E.player.iy = 190;
+    const d1 = Math.hypot(62 - L.basketSpot.x, 190 - L.basketSpot.y), d2 = Math.hypot(62 - 80, 190 - 164);
+    E.basketAdd('tojas'); E.onUse();
+    const a = d1 < 40 && d2 < 40 && d1 < d2 && sum(E.player.basket) === 0 && !E.player.basket.kifli;   // visszatette a tojást
+    // ugyanott az áruhoz közelebb: az áru nyer
+    E.player.ix = 72; E.player.iy = 176; E.onUse();
+    return a && E.player.basket.kifli === 1;
+  });
+  test('HUD: szűk vásznon (360 px) a szatyor-sor nem lóg ki, nincs NaN/undefined', () => {
+    const oldW = window.innerWidth, oldH = window.innerHeight, texts = [];
+    try {
+      window.innerWidth = 360; window.innerHeight = 200; E.resize();
+      for (const k of ['kifli', 'tojas', 'croissant', 'repa', 'paradicsom', 'virsli', 'uborka']) E.player.bag[k] = 12;
+      ctxStub.fillText = t => texts.push(String(t));
+      E.drawHud();
+      delete ctxStub.fillText;
+      const eco = texts.filter(t => /Szatyor|Ft/.test(t));
+      return eco.some(t => /Szatyor/.test(t)) && eco.every(t => t.length * 7 <= E.W - 12 && !/NaN|undefined/.test(t));
+    } finally { delete ctxStub.fillText; window.innerWidth = oldW; window.innerHeight = oldH; E.resize(); }
+  });
+  test('HUD: a boltban nincs külön „Kosár:” sor (a drawShop mutatja)', () => {
+    const house = { ...E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'bolt') };
+    E.enterHouse(house); E.basketAdd('kifli');
+    const texts = []; ctxStub.fillText = t => texts.push(String(t));
+    try { E.drawHud(); } finally { delete ctxStub.fillText; }
+    return !texts.some(t => /^Kosár:/.test(t));
+  });
+  clearLS(); reset();
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

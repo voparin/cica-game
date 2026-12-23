@@ -65,7 +65,12 @@ perf-határok érvényesek. A tervet lásd: `docs/superpowers/specs/2026-12-23-b
 - (+) Egyetlen elrendezés-forrás szobánként (`homeLayout`, `shopLayout`): új zóna oda kerül, a rajz és
   az interakció együtt marad; nincs szerver-/világváltozás, a perf-határok érintetlenek.
 - (+) A gazdasági egység `G`-n át tesztelhető (kosár, fizetés, hűtő, evés, mentés).
-- (−) A kézben tartott étel nincs mentve: a hűtőből kivett étel oldal-újratöltéskor elvész.
+- (+) A kézben tartott étel mentve van (`cica.hand`), újratöltéskor nem vész el. Kint az `E` az ételt a
+  szatyorba teszi vissza, nem a földre: a szerver `ITEM_NAMES` listája nem tartalmazza, a letétel
+  elveszne (szerverváltozás nélkül).
+- (+) A betöltött mentés korlátos (`Number.isSafeInteger`, pénz ≤ 10⁹, szatyor ≤ 99/fajta, hűtő ≤ 24,
+  hűtőkulcs csak számjegy).
+- (−) Két böngészőlapon az utolsó mentés nyer (nincs összefésülés).
 - (−) Telefonon az otthon kicsinyítve látszik.
 - (−) A kosár kilépéskor törlődik (nincs lopás, de a kosár nem vihető ki).
 - (−) Pénzt csak az iroda/gyár asztalánál lehet keresni; az árak fixek.
