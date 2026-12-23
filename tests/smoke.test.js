@@ -2518,6 +2518,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const enter = (seed = base.seed) => { E.enterHouse({ ...base, seed }); return E.homeLayout(E.player.inHouse.rw, E.player.inHouse.rh); };
   const goTo = z => { E.player.ix = z.x; E.player.iy = z.y; };
   const useAt = z => { goTo(z); E.onUse(); };
+  const useFr = L => { goTo(L.fridge); E.useFridge(E.player.inHouse.house.seed); };   // a hűtő gyors művelete (a panelen kívül is él)
   const run = secs => { for (let i = 0; i < Math.round(secs / 0.05); i++) E.updateInterior(0.05); };
   const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32 ? World.hash32(i, 77) >>> 0 : (i * 2654435761) >>> 0);
 
@@ -2576,11 +2577,58 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const ok = Object.keys(E.xmas).every(k => /^\d+$/.test(k)) && E.xmas[5].join() === '0,1,2' && E.xmas.a === undefined;
     global.localStorage.setItem('cica.xmas', '{rossz'); E.loadEconomy(); return ok && Object.keys(E.xmas).length === 0;
   });
+  test('hűtő-panel: az E kinyitja (menü), a sorok: kivesz / betesz / bezár, a tartalom látszik', () => {
+    const L = enter(); E.fridges[base.seed] = { kifli: 2, uborka: 1 }; E.player.bag.tojas = 3;
+    useAt(L.fridge);
+    if (!E.player.fridgeOpen || !E.menuActive() || E.menuKind() !== 'hut' || E.player.holding) return false;
+    const rows = E.fridgeRows(base.seed);
+    return rows.map(r => r.kind + ':' + (r.name || '') + ':' + (r.n || 0)).join() === 'take:kifli:2,take:uborka:1,put:tojas:3,close::0';
+  });
+  test('hűtő-panel: E a kijelölt sort végrehajtja (kivesz / visszatesz a kézből / betesz a szatyorból / bezár)', () => {
+    const L = enter(), f = () => E.fridges[base.seed]; E.fridges[base.seed] = { kifli: 2 }; E.player.bag.tojas = 2;
+    useAt(L.fridge); E.onUse();                                     // 0. sor: kifli a kézbe
+    if (E.player.holding !== 'kifli' || f().kifli !== 1 || E.fridgeRows(base.seed)[0].kind !== 'hand') return false;
+    E.onUse();                                                      // a kéz-sor: vissza a hűtőbe
+    if (E.player.holding || f().kifli !== 2) return false;
+    E.menuNav(1); E.onUse();                                        // 1. sor = betesz: tojás a szatyorból
+    if (E.player.bag.tojas !== 1 || f().tojas !== 1) return false;
+    E.player.holding = 'maci'; E.player.fridgeSel = 0; E.onUse();   // nem étel van a kézben: nem vehet ki
+    if (E.player.holding !== 'maci' || f().kifli !== 2) return false;
+    E.player.holding = ''; E.player.fridgeSel = E.fridgeRows(base.seed).length - 1; E.onUse();
+    return !E.player.fridgeOpen && !E.menuActive();
+  });
+  test('hűtő-panel: tele hűtőnél a betétel üzenetet ad; a kijelölés sosem lóg ki a sorokból (ürítés után is)', () => {
+    const L = enter(); E.fridges[base.seed] = { kifli: 24 }; E.player.bag.tojas = 1; useAt(L.fridge);
+    E.menuNav(1); E.onUse(); if (E.player.bag.tojas !== 1 || E.fridges[base.seed].kifli !== 24 || !E.hudMsg.text) return false;
+    E.player.fridgeSel = 0; for (let i = 0; i < 24; i++) { E.onUse(); if (E.player.holding) { E.player.fridgeSel = 0; E.onUse(); E.player.fridgeSel = 0; break; } }
+    E.menuNav(-1); E.menuNav(-1); E.menuNav(-1);
+    const n = E.fridgeRows(base.seed).length; return E.player.fridgeSel >= 0 && E.player.fridgeSel < n;
+  });
+  test('hűtő-panel: oldalra lépve, koppintással máshová, kilépéskor és belépéskor bezárul; a fel/le nem mozgat', () => {
+    const L = enter(); useAt(L.fridge); const y0 = E.player.iy;
+    E.keys.ArrowUp = true; run(0.3); E.keys.ArrowUp = false; if (!E.player.fridgeOpen || E.player.iy !== y0) return false;
+    E.keys.ArrowLeft = true; run(0.1); E.keys.ArrowLeft = false; if (E.player.fridgeOpen) return false;
+    useAt(L.fridge); E.handleTap(E.W / 2 + 200, E.H / 2 + 150); run(0.1); if (E.player.fridgeOpen) return false;
+    useAt(L.fridge); E.leaveHouse(); if (E.player.fridgeOpen) return false;
+    useAt(L.fridge); return !!E.player.fridgeOpen === false;
+  });
+  test('hűtő-panel: koppintás a sorra kijelöl és végrehajt; a panelon kívüli koppintás nem', () => {
+    const L = enter(); E.fridges[base.seed] = { kifli: 1, tojas: 1 }; useAt(L.fridge);
+    const M = E.menuLayout(E.W, E.H), q = M.rows[1];
+    if (!E.menuTap(q.x + 5, q.y + 3) || E.player.holding !== 'tojas') return false;
+    return E.menuTap(E.W - 3, E.H - 3) === false;
+  });
+  test('hűtő-panel: kirajzolja a fejlécet, a fajtákat darabszámmal; kamu ctx-szel hibátlan, a hűtőajtó nyitva', () => {
+    const L = enter(), txt = []; E.fridges[base.seed] = { kifli: 2, uborka: 1 }; E.player.bag.tojas = 3; useAt(L.fridge);
+    ctxStub.fillText = t => txt.push(String(t));
+    try { E.drawInterior(); } finally { delete ctxStub.fillText; }
+    return txt.some(t => /Hűtő/.test(t)) && txt.some(t => /kifli.*2/.test(t)) && txt.some(t => /tojás.*3/.test(t)) && txt.some(t => /Bezár/.test(t));
+  });
   test('hűtő: E a szatyorból egyet betesz, a fajtákat sorban váltogatva; a darabszám megmarad', () => {
     const L = enter(); Object.assign(E.player.bag, { kifli: 3, tojas: 2, virsli: 1 });
     const f = () => E.fridges[base.seed];
     for (let i = 1; i <= 6; i++) {
-      useAt(L.fridge);
+      useFr(L);
       if (sum(f()) !== i || sum(E.player.bag) !== 6 - i || E.player.holding) return false;
       if (i === 3 && !(f().kifli === 1 && f().tojas === 1 && f().virsli === 1)) return false;
     }
@@ -2590,31 +2638,31 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const L = enter(); E.fridges[base.seed] = { kifli: 1, tojas: 4, uborka: 2 };
     const seen = [];
     for (let i = 0; i < 3; i++) {
-      useAt(L.fridge); seen.push(E.player.holding); if (sum(E.fridges[base.seed]) !== 6) return false;
-      E.onUse(); if (E.player.holding || sum(E.fridges[base.seed]) !== 7) return false;
+      useFr(L); seen.push(E.player.holding); if (sum(E.fridges[base.seed]) !== 6) return false;
+      E.useFridge(base.seed); if (E.player.holding || sum(E.fridges[base.seed]) !== 7) return false;
     }
     return seen[0] === 'tojas' && [...seen].sort().join() === 'kifli,tojas,uborka';
   });
   test('hűtő: üres hűtő / foglalt kéz üzenetet ad, semmi nem változik', () => {
-    const L = enter(); useAt(L.fridge); const a = E.hudMsg.text === 'Üres a hűtő' && !E.player.holding;
-    E.fridges[base.seed] = { kifli: 2 }; E.player.holding = 'maci'; E.showMsg(''); E.onUse();
+    const L = enter(); useFr(L); const a = E.hudMsg.text === 'Üres a hűtő' && !E.player.holding;
+    E.fridges[base.seed] = { kifli: 2 }; E.player.holding = 'maci'; E.showMsg(''); E.useFridge(base.seed);
     return a && E.player.holding === 'maci' && E.fridges[base.seed].kifli === 2 && !!E.hudMsg.text;
   });
   test('hűtő: 24 db a korlát (betétel és visszatétel is), nem vész el étel és nem szorul be a játékos', () => {
     const L = enter(); E.player.bag.kifli = 26;
-    for (let i = 0; i < 24; i++) useAt(L.fridge);
+    for (let i = 0; i < 24; i++) useFr(L);
     if (sum(E.fridges[base.seed]) !== 24 || E.player.bag.kifli !== 2) return false;
-    E.player.holding = 'tojas'; E.showMsg(''); E.onUse();
+    E.player.holding = 'tojas'; E.showMsg(''); E.useFridge(base.seed);
     if (E.hudMsg.text !== 'A hűtő tele van' || E.player.holding !== 'tojas' || sum(E.fridges[base.seed]) !== 24) return false;
-    E.player.holding = ''; E.showMsg(''); E.onUse();                       // tele hűtő + szatyor + üres kéz: kivesz egyet, hogy ehessen
+    E.player.holding = ''; E.showMsg(''); E.useFridge(base.seed);                       // tele hűtő + szatyor + üres kéz: kivesz egyet, hogy ehessen
     return E.hudMsg.text === 'A hűtő tele van' && E.player.holding === 'kifli' && sum(E.fridges[base.seed]) === 23 && E.player.bag.kifli === 2;
   });
   test('a hűtő tartalma házanként külön, kilépés/belépés és újratöltés után is megvan', () => {
-    let L = enter(101); E.player.bag.kifli = 2; useAt(L.fridge); useAt(L.fridge); useAt(L.exit);
+    let L = enter(101); E.player.bag.kifli = 2; useFr(L); useFr(L); useAt(L.exit);
     if (E.player.inHouse) return false;
-    L = enter(202); useAt(L.fridge); if (E.player.holding || sum(E.fridges[202])) return false;
+    L = enter(202); useFr(L); if (E.player.holding || sum(E.fridges[202])) return false;
     clear(E.fridges); E.loadEconomy();
-    L = enter(101); useAt(L.fridge);
+    L = enter(101); useFr(L);
     return E.player.holding === 'kifli' && E.fridges[101].kifli === 1;
   });
   test('evés: az asztalnál étellel leül, ~3 mp alatt megeszi, ate nő, feláll; közben E/koppintás/nyíl nem hat', () => {
@@ -2658,9 +2706,9 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     for (const n of ['kifli', 'tojas', 'croissant']) useAt(S.goods.find(g => g.name === n));
     useAt(S.counter); if (E.player.money !== 310 || total() !== 3) return false;
     useAt(S.exit); const L = enter();
-    for (let n = 0; n < 3; n++) { useAt(L.fridge); if (total() !== 3) return false; }
+    for (let n = 0; n < 3; n++) { useFr(L); if (total() !== 3) return false; }
     for (let n = 1; n <= 3; n++) {
-      useAt(L.fridge); if (!E.player.holding || total() !== 3) return false;
+      useFr(L); if (!E.player.holding || total() !== 3) return false;
       useAt(L.kitchenTable); run(3.2); if (E.player.ate !== n || total() !== 3) return false;
     }
     return sum(E.fridges[base.seed]) === 0 && sum(E.player.bag) === 0;
@@ -2693,7 +2741,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('az üzenet és a pénz a házban is látszik', () => {
     const L = enter(), txt = []; ctxStub.fillText = t => txt.push(String(t));
-    try { useAt(L.fridge); E.drawInterior(); } finally { delete ctxStub.fillText; }
+    try { useFr(L); E.drawInterior(); } finally { delete ctxStub.fillText; }
     return txt.includes('Üres a hűtő') && txt.some(t => /500 Ft/.test(t));
   });
   test('telefonon (800×360) a teljes szoba kifér, a koppintás a látott pontra visz', () => {
