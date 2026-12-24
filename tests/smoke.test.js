@@ -692,10 +692,10 @@ check('schoolLayout 4-6 padot, táblát és kijáratot ad, mind a szobán belül
   const inside = z => z.x >= 0 && z.y >= 0 && z.x <= 520 && z.y <= 380;
   return Array.isArray(L.desks) && L.desks.length >= 4 && L.desks.length <= 6 && L.desks.every(inside) && L.board && inside(L.board) && L.exit && inside(L.exit);
 })());
-check('SCHOOL_WORDS minden szava csak a tanult betűkből áll (a,o,i,m,e + ékezetesek)', (() => {
-  const allowed = 'aoimeáóíéöőüű'.split('');   // a tanult betűk kis- és ékezetes alakjai
+check('SCHOOL_WORDS minden szava csak a tanult betűkből áll (a á e i m o r t u)', (() => {
+  const allowed = 'aáeimortu'.split('');   // a tanult betűk kis- és ékezetes alakjai
   return Array.isArray(G.SCHOOL_WORDS) && G.SCHOOL_WORDS.length >= 6 &&
-    G.SCHOOL_WORDS.every(w => w.length >= 1 && w.toLowerCase().split('').every(ch => 'oóöőiíaáeému'.includes(ch) || allowed.includes(ch)));
+    G.SCHOOL_WORDS.every(w => w.length >= 1 && w.toLowerCase().split('').every(ch => allowed.includes(ch)));
 })());
 check('makeMathProblems 3-4 példát ad: 1–10 operandusok, 0–10 eredmény, van kész és befejezetlen is', (() => {
   for (let k = 0; k < 20; k++) {
@@ -3072,6 +3072,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('iskola/iroda ülése változatlan: E feláll, nincs meal-tétel', () => ['iskola', 'iroda'].every(type => {
     const { T } = enter(type); [P.ix, P.iy] = at(T[0], 's', 12); E.onUse(); if (P.sitting !== 0) return false;
+    if (type === 'iskola') { if (!P.quiz || P.quiz.sel !== 3) return false; E.onUse(); return P.sitting === null && P.quiz === null; }   // az iskolában a FELÁLLOK soron indul: a második E feláll
     keyDown('ArrowDown'); if (P.meal.sel !== 0) return false; E.onUse(); return P.sitting === null;
   }));
   // --- javítások: menüpanel kis képernyőn, E-súgó, ülőhely-választás, tábla-zóna ---
@@ -4951,6 +4952,49 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
       if (M.rows.length !== 9 || !M.rows.every(q => q.h >= 24 && q.y >= 0 && q.y + q.h <= E.H && q.x + q.w <= E.W)) return false;
       const q = M.rows[2]; P.money = 250; E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return E.decor.own.lampa === true && P.money === 50;
     } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+})();
+
+// --- iskola (ADR-0034): feladatok, csillag, jutalom, szintek, mentés, tanár-taps ---
+(() => {
+  const E = G, P = E.player;
+  const sch = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).find(h => h.type === 'iskola');
+  const reset = () => { P.money = 500; P.inHouse = null; P.sitting = null; P.quiz = null; E.school.stars = 0; E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('iskola: ' + name, ok); };
+  const sit = () => { E.enterHouse(sch); const L = E.schoolLayout(P.inHouse.rw, P.inHouse.rh); P.ix = L.desks[0].x; P.iy = L.desks[0].y + L.desks[0].h / 2 + 12; E.onUse(); return L; };
+  const LET = 'aáeimortu', watch = f => { const o = { bad: 0, texts: [] }; for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText']) delete ctxStub[m]; } return o; };
+  test('a szavak és betűk csak a tanultak (a á e i m o r t u); minden képes szónak van képe', () => Object.keys(E.SCHOOL_PICS).every(w => w.split('').every(c => LET.includes(c))) && Object.values(E.SCHOOL_POOL).every(p => p.every(w => w in E.SCHOOL_PICS)));
+  test('leülve feladat nyílik, a FELÁLLOK soron indul; a panel menü (iskola), a második E feláll', () => { sit(); return P.sitting === 0 && E.menuKind() === 'iskola' && !!P.quiz && P.quiz.sel === 3 && P.quiz.choices.length === 3; });
+  test('300 feladat: mindhárom fajta, 3 különböző válasz, pontosan egy helyes, a szint szerinti szavak/számok; 1. szinten nincs kivonás', () => {
+    const seen = {}; for (let lv = 1; lv <= 2; lv++) { E.school.stars = lv === 1 ? 0 : 5;
+      for (let i = 0; i < 150; i++) { const q = E.newQuiz(); seen[q.type] = true; if (q.level !== lv || new Set(q.choices.map(c => c.key)).size !== 3 || !(q.ans >= 0 && q.ans < 3)) return false;
+        if (q.type === 'kep' && (!E.SCHOOL_POOL[lv].includes(q.word) || q.choices[q.ans].key !== q.word)) return false;
+        if (q.type === 'betu' && (q.choices[q.ans].key !== q.word[q.at].toUpperCase() || !q.choices.every(c => LET.toUpperCase().includes(c.key)))) return false;
+        if (q.type === 'szam') { const res = q.op === '+' ? q.a + q.b : q.a - q.b; if (+q.choices[q.ans].key !== res || res < 0 || res > 10 || q.a < 1 || q.b < 1 || (lv === 1 && q.op !== '+')) return false; } } }
+    return seen.kep && seen.betu && seen.szam; });
+  test('a helyes válasz: ⭐ +1, +20 Ft, új feladat, üzenet; a tanár tapsol; hibára nincs büntetés, PRÓBÁLD ÚJRA, a feladat marad', () => {
+    sit(); const q = P.quiz, wrong = [0, 1, 2].find(i => i !== q.ans); P.money = 100;
+    P.quiz.sel = wrong; E.onUse(); if (P.quiz !== q || E.school.stars !== 0 || P.money !== 100 || !/PRÓBÁLD ÚJRA/.test(E.hudMsg.text) || !q.wrong[wrong]) return false;
+    P.quiz.sel = q.ans; E.onUse(); return E.school.stars === 1 && P.money === 120 && P.quiz !== q && /HELYES/.test(E.hudMsg.text) && P.sitting === 0;
+  });
+  test('az 5. csillag: ISKOLAI CSILLAG jelvény +50 Ft, 2. szint; a rossz válasz után a helyes is kijelölhető; érvénytelen index semmi', () => {
+    sit(); E.school.stars = 4; P.money = 0; const q = P.quiz; if (E.answerQuiz(7).ok || E.answerQuiz(-1).ok || E.answerQuiz(1.5).ok) return false;
+    const r = E.answerQuiz(q.ans); return E.school.stars === 5 && P.money === 70 && E.schoolBadges() === 1 && E.schoolLevel() === 2 && /JELVÉNY.*2\. SZINT/.test(r.msg);
+  });
+  test('billentyű és koppintás: a ↑↓ a sorokat járja (FELÁLLOK is), a koppintás a sorra kiválaszt és megerősít', () => {
+    sit(); const q = P.quiz; E.menuNav(1); if (q.sel !== 0) return false; E.menuNav(-1); if (q.sel !== 3) return false;
+    const M = E.menuLayout(E.W, E.H); if (M.rows.length !== 4 || !M.rows.every(r => r.h >= 24 && r.y + r.h <= E.H)) return false;
+    const r = M.rows[q.ans]; E.handleTap(r.x + r.w / 2, r.y + r.h / 2); return E.school.stars === 1;
+  });
+  test('a FELÁLLOK sor feláll és törli a feladatot; kilépés is', () => { sit(); E.onUse(); if (P.sitting !== null || P.quiz) return false; sit(); E.leaveHouse(); return P.quiz === null; });
+  test('telefonon (568×320) a panel a képen belül, a sorok ≥ 24 px', () => { try { window.innerWidth = 568; window.innerHeight = 320; E.resize(); sit(); const M = E.menuLayout(E.W, E.H); return M.y + M.h <= E.H && M.x + M.w <= E.W && M.rows.every(r => r.h >= 24); } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); } });
+  test('rajz: mindhárom fajta, NaN nélkül; fejléc ⭐/🎖; a tanár-taps látszik 2,5 mp-ig', () => {
+    sit(); for (let i = 0; i < 3; i++) { const q = E.newQuiz(); const w = watch(() => E.drawInterior()); if (w.bad || !w.texts.some(t => /ISKOLA 1\. SZINT/.test(t)) || !w.texts.includes('FELÁLLOK')) return false; }
+    E.setSchoolCheer(1e9); const none = watch(() => E.drawInterior()).texts.includes('👏'); E.setSchoolCheer(-1e9); return !none;
+  });
+  test('mentés: cica.school; a sérült érték 0 (negatív, tört, szöveg, óriás); fiók: buildProgress.school', () => {
+    E.school.stars = 7; E.answerQuiz(0); E.school.stars = 12; E.applySchool(E.cleanStars(JSON.parse(JSON.stringify(E.buildProgress())).school));
+    if (E.school.stars !== 12) return false; return [-1, 1.5, '5', null, 2 ** 60, NaN].every(v => E.cleanStars(v) === 0) && E.cleanStars(33) === 33;
   });
 })();
 

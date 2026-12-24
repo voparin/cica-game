@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.33.0 – 2026-12-24
+
+- Új: az iskolában a padhoz ülve feladat nyílik, 3 nagy válasszal: **kép–szó párosítás** (TORTA → melyik kép?), **betű-vadászat** (TO_TA → melyik betű?) és **számolás almákkal** (3 + 2 = ?). A tanult betűk: a á e i m o r t u.
+- Helyes válaszra ⭐ és +20 Ft jár, a tanár megtapsol (👏). Hibára nincs büntetés („PRÓBÁLD ÚJRA”). Minden 5. csillag ISKOLAI CSILLAG jelvényt (🎖) és +50 Ft-ot ad, és kinyílik a 2. szint (hosszabb szavak, kivonás). A csillagok mentődnek (böngésző + fiók). ADR-0034.
+- Változás: a könyv szavai a tanult új betűkből állnak (mama, tea, torta, tiara, mamut …).
+
 ## 0.32.2 – 2026-12-24
 
 - Új: a játékgyárban NINTENDO konzol is gyártható (38 mp, +140 Ft, saját képpel).
