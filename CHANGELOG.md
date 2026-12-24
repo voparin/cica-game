@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.28.1 – 2026-12-24
+
+- Javítás: házban is van térkép-gomb (🗺️, jobb felül a Belépés-gomb alatt): koppintásra a teljes térkép megnyílik (csak megnézni).
+- Javítás: csónakban a településre koppintás „A CSÓNAK CSAK A TÓIG MEGY” üzenetet ad (nem „IRÁNY: …”-t).
+- Javítás: üzenet közben a súgósor nem látszik, így kis telefonon nem lóg egymásra a két szöveg.
+
 ## 0.28.0 – 2026-12-24
 
 - Új: a játék egy véges szigeten zajlik (5×5 régió, ~13 település), körülötte tenger: homokpart, sekély sáv, hab, hullámok.

@@ -4564,6 +4564,24 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const icon = kind => record(() => G.drawTownIcon(100, 100, 40, kind)).map(c => c.n).join();
     return clean(log) && T.every(t => texts.includes(t.name.toLocaleUpperCase('hu'))) && icon('varos') !== icon('falu') && icon('falu') !== '';
   }));
+  test('csónakban a településre koppintás őszinte üzenetet ad (nem „IRÁNY”): csak a tó széléig megy', () => {
+    const t = T[0], was = P.riding; G.movedVehicles.clear();
+    P.riding = { kind: 'csonak', x: P.x, y: P.y, angle: 0, speed: 0 }; G.openMap(); tapTown(t);
+    const msg = G.hudMsg.text; P.riding = was; G.closeMap(); G.navClear(); G.showMsg('');
+    return /CSÓNAK/.test(msg) && !/^IRÁNY/.test(msg);
+  });
+  test('házban is van térkép-gomb (koppintásra nyit, nem fedi a pénz-sort és a Belépés-gombot), kint nincs', () => onScreens((w, h) => {
+    G.setTouchMode(true); const b = G.houseMapBox();
+    G.enterHouse(NEAR[0]); G.drawEconomyHud(); const eco = G.ecoHudBox(), log = record(() => G.drawHud());
+    const drawn = log.some(c => c.n === 'fillText' && c.args[0] === '🗺️'); G.handleTap(b.x + b.w / 2, b.y + b.h / 2); const opened = G.mapOpen; G.closeMap(); G.leaveHouse();
+    const outDrawn = record(() => G.drawHud()).some(c => c.n === 'fillText' && c.args[0] === '🗺️');
+    return drawn && !outDrawn && opened && inScreen(b) && b.w >= 40 && b.h >= 40 && !hit(b, eco) && !hit(b, { x: w - 208, y: 0, w: 208, h: G.ACCT_BTN_BOTTOM });
+  }));
+  test('üzenet közben a súgósor nem látszik (nem lóg egymásra)', () => onScreens(() => {
+    G.showMsg('IRÁNY: TESZT', 2.5); const withMsg = record(() => G.drawHud()).filter(c => c.n === 'fillText').map(c => String(c.args[0]));
+    G.showMsg('', 0); const without = record(() => G.drawHud()).filter(c => c.n === 'fillText').map(c => String(c.args[0]));
+    return without.length > withMsg.length - 1 && withMsg.length < without.length + 1 && withMsg.includes('IRÁNY: TESZT') && withMsg.length === without.length;
+  }));
   test('kis térkép: kint rajzol, házban nem; nem fedi a többi HUD-dobozt', () => onScreens((w, h) => {
     G.setTouchMode(true); P.money = 500; const b = G.miniMapBox(), log = record(() => G.drawMiniMap()), hud = record(() => G.drawHud());
     const rects = hud.filter(c => c.n === 'fillRect').map(c => ({ x: c.args[0], y: c.args[1], w: c.args[2], h: c.args[3] })), sky = rects.find(r => r.y === h - 32);

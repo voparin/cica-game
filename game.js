@@ -1069,6 +1069,7 @@ function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 
 function handleTap(sx, sy) {
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
+    if (inBox(houseMapBox(), sx, sy)) { openMap(); return; }   // a 🗺️ gomb (csak megnézni)
     if (menuActive() && menuTap(sx, sy)) return;         // étteremben ülve a menüsor koppintása
     if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
     const r = player.inHouse, V = roomView(r), ox = V.cx - r.rw / 2, oy = V.cy - r.rh / 2;     // ugyanaz, mint a drawInterior-ban
@@ -1077,7 +1078,7 @@ function handleTap(sx, sy) {
     return;
   }
   if (timeButtonHit(sx, sy)) { toggleTimeFreeze(); return; }   // a HUD-gomb koppintása nem mozgás
-  if (inBox(miniMapBox(), sx, sy)) { openMap(); return; }      // a kis térkép a térkép gombja
+  if (inBox(miniMapBox(), sx, sy) && !player.inHouse) { openMap(); return; }      // a kis térkép a térkép gombja
   let goal = screenToWorld(sx, sy);
   if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
     goal = clampToWater(goal.x, goal.y, player.riding);
@@ -4244,16 +4245,17 @@ function draw() {
 // HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
 function drawHud() {
   ctx.textAlign = 'left'; ctx.font = '14px sans-serif';
-  const lines = [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', controlsHint()];
+  const msgOn = hudMsg.text && time < hudMsg.until;        // üzenet közben a súgósor nem látszik (különben egymásra lógnának kis képernyőn)
+  const lines = msgOn ? [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)'] : [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', controlsHint()];
   const town = World.townAt(player.x, player.y);
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.fillRect(6, 6, Math.max(...lines.map(t => ctx.measureText(t).width)) + 14, town ? 70 : 42);
   ctx.fillStyle = '#fff';
   ctx.fillText(lines[0], 12, 22);
-  ctx.fillText(lines[1], 12, 40);
+  if (lines[1]) ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
   drawSkyHud();
-  drawMiniMap();
+  drawMiniMap(); drawHouseMapButton();
   drawEconomyHud();
 }
 // napszak- és évszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben + az évszak ikonja és neve
@@ -4297,6 +4299,14 @@ function fullMapView() {
   return { k, ox: W / 2 - (MAP_U0 + MAP_UW / 2) * k, oy: H / 2 - (MAP_V0 + MAP_VH / 2) * k };
 }
 // a kis térkép doboza: a képernyő ~18%-a, bal felül, a szöveges sáv alatt és az idő-gomb fölött; egyben a térkép gombja
+// házban nincs kis térkép: egy kis 🗺️ gomb (jobb felül, a Belépés-gomb alatt) nyitja a teljes térképet (csak megnézni)
+function houseMapBox() { return { x: W - 54, y: ACCT_BTN_BOTTOM + 6, w: 48, h: 46 }; }
+function drawHouseMapButton() {
+  if (!player.inHouse) return;
+  const b = houseMapBox();
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.font = '26px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('🗺️', b.x + b.w / 2, b.y + 32); ctx.textAlign = 'left';
+}
 function miniMapBox() { const s = Math.round(Math.min(180, Math.max(84, 0.18 * W), Math.max(40, H - 90 - MINI_TOP))); return { x: 6, y: MINI_TOP, w: s, h: s }; }
 function miniMapView() {                                 // a játékos mindig középen
   const b = miniMapBox(), k = b.w / MINI_SPAN, c = iso(player.x, player.y, 0);
@@ -4435,7 +4445,8 @@ function mapTap(sx, sy) {
   let best = null, bd = Infinity;
   for (const e of mapTowns(fullMapView())) { const d = Math.hypot(sx - e.x, sy - e.y); if (inBox(e.hit, sx, sy) && d < bd) { bd = d; best = e; } }
   if (!best || player.inHouse) return;
-  navToTown(best.t); closeMap(); showMsg(`IRÁNY: ${best.name}`);
+  navToTown(best.t); closeMap();
+  showMsg(player.riding && player.riding.kind === 'csonak' ? 'A CSÓNAK CSAK A TÓIG MEGY' : `IRÁNY: ${best.name}`);   // csónakkal nem lehet a településre jutni
 }
 // A cél a település közepe: ott futnak össze az országutak, így mindig szabad. Az útkereső csak PATH_MAX-ig lát, ezért messzebbről
 // az országúton visz az út: a legközelebbi útponthoz, onnan a települések közti legrövidebb úton (Dijkstra az utak végpontjain).
@@ -4797,7 +4808,7 @@ netConnect();                                         // többjátékos mód, ha
 if (typeof global !== 'undefined') {
   global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
-    worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
+    houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
