@@ -39,3 +39,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0032](0032-jarmuszalon.md) | Járműszalon (új háztípus városonként egy): saját autó / ló vásárlása, a jármű a szalon előtt áll (kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |
 | [0033](0033-otthon-butor.md) | Otthon („ITT LAKOM”) és bútor: bútor a boltban, elhelyezés az otthon 6 helyére, mentés + fiók (kliens-oldali) | Elfogadva | 2026-12-24 |
 | [0034](0034-iskola-feladatok.md) | Iskolai feladatok: kép–szó, betű-vadászat, számolás képekkel; csillag, jutalom, jelvény, 2. szint (kliens-oldali) | Elfogadva | 2026-12-24 |
+| [0035](0035-strand.md) | Homokos strand: napágyak, fagyis kocsi, bérelhető vízibicikli bóják között, átöltöző fülke (egy strand a kezdőváros mellett, kliens-oldali) | Elfogadva | 2026-12-25 |

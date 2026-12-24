@@ -36,7 +36,8 @@ setTouchMode(touchMode);
 function controlsHint() {
   const snow = World.seasonInfo(cycleClock()).id === 3 && !player.inHouse && !player.riding && !player.holding;
   const yt = !player.inHouse && !player.riding && !menuActive() ? yardTarget(player.x, player.y) : null;   // az udvaron az E az ágyást / állatot / ládát használja (ezt mutatja a súgó is)
-  const act = menuActive() ? 'kiválasztott sor' : yt ? (yt.kind === 'plot' ? 'ágyás' : yt.kind === 'animal' ? 'állat' : 'takarmány')
+  const bt = !player.inHouse && !player.riding && !menuActive() && player.lounge == null ? beachTarget(player.x, player.y) : null;   // a strandon az E a napágyat / kocsit / bérlést / fülkét használja
+  const act = menuActive() ? 'kiválasztott sor' : player.lounge != null ? 'felkelés' : bt ? ({ agy: 'napozás', fagyi: 'fagyi', berles: 'vízibicikli', fulke: 'átöltözés' })[bt.kind] : yt ? (yt.kind === 'plot' ? 'ágyás' : yt.kind === 'animal' ? 'állat' : 'takarmány')
     : isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
@@ -557,7 +558,7 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, weave: { sel: 0, kind: null, t: 0, done: 0, last: null }, schoolWord: '', schoolMath: [], fridgeOpen: false, fridgeSel: 0, seedPlot: null, seedYard: null, clothesOpen: false, clothSel: 0, salonOpen: false, salonSel: 0, furnOpen: false, furnSel: 0, quiz: null, seedSel: 0, money: 500, bag: {}, basket: {}, ate: 0 };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, weave: { sel: 0, kind: null, t: 0, done: 0, last: null }, schoolWord: '', schoolMath: [], fridgeOpen: false, fridgeSel: 0, seedPlot: null, seedYard: null, clothesOpen: false, clothSel: 0, salonOpen: false, salonSel: 0, furnOpen: false, furnSel: 0, quiz: null, lounge: null, list: null, seedSel: 0, money: 500, bag: {}, basket: {}, ate: 0 };
 // ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
 // Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
 // (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
@@ -582,6 +583,7 @@ const CLOTH_BY_CODE = Object.freeze(Object.fromEntries(CLOTH_KEYS.map(k => [CLOT
 const wardrobe = {}, wear = {};                        // birtokolt ruhák, viselt ruhák (hely → id); helyi, mentett (cica.clothes), a fiókkal szinkronizált
 function outfitCode(w = wear) { return CLOTH_KEYS.filter(k => w[CLOTHES[k].slot] === k).map(k => CLOTHES[k].code).join(''); }   // pl. „snp”: a hálózati mező (legs) és a rajz bemenete
 function cleanOutfit(s) { return typeof s === 'string' ? [...new Set(s.slice(0, 9).split('').filter(c => hasOwn(CLOTH_BY_CODE, c)))].join('') : ''; }   // a másiktól kapott kód tisztítva
+function buyClothMsg(id) { return buyCloth(id).msg; }
 function buyCloth(id) {                                // vásárlás (elég pénz kell) és azonnali felvétel; birtokolt ruha: fel-/levétel
   if (!isCloth(id)) return { ok: false, msg: '' };
   const c = CLOTHES[id];
@@ -605,6 +607,235 @@ function applyClothes(src) { const c = cleanClothes(src); for (const k of Object
 const packClothes = () => ({ own: CLOTH_KEYS.filter(k => wardrobe[k]), wear: { ...wear } });
 function openClothes() { player.clothesOpen = true; player.clothSel = 0; navClear(); }
 function closeClothes() { player.clothesOpen = false; }
+// ===== Strand (ADR-0035): napágyak, fagylaltos kocsi, vízibicikli-bérlés, átöltöző fülke =====
+// A geometriát a World.beach() adja (egy elrendezés-forrás: rajz, akadályok, E-zónák, öböl). Minden kliens-oldali, nincs szerverváltozás.
+const BEACH_R = 700, BEACH_ICE = Object.freeze([
+  { id: 'fagyi_v', label: 'VANÍLIA', price: 60, scoops: ['#fff3c4'] }, { id: 'fagyi_e', label: 'EPER', price: 70, scoops: ['#ff9fc0'] },
+  { id: 'fagyi_c', label: 'CSOKI', price: 70, scoops: ['#7b4a2c'] }, { id: 'fagyi_k', label: 'KÉT GOMBÓC', price: 110, scoops: ['#ff9fc0', '#7b4a2c'] },
+]);
+const ICE_IDS = BEACH_ICE.map(r => r.id), isIce = n => ICE_IDS.includes(n);
+const RENT_PRICE = 100, RENT_TIME = 180, ICE_EAT = 4;     // bérlés: 100 Ft, 3 perc; a fagyi 4 mp alatt elfogy
+let rental = null, iceT0 = 0;                              // rental = { until } (a vízibicikli), iceT0 = a fagyi felvételének ideje
+const beach = () => World.beach();
+function beachNear(x, y, r = BEACH_R) { const b = beach(); return b && Math.abs(x - (b.sand.x0 + b.sand.x1) / 2) < r + 330 && Math.abs(y - b.sc) < r + 330 ? b : null; }
+const beachSolidCache = new WeakMap();
+function beachSolids(b) {                                  // a szilárd építmények (kocsi, bódé, fülke) – ugyanaz a téglalap, mint a rajzé
+  let r = beachSolidCache.get(b); if (!r) beachSolidCache.set(b, r = [b.truck, b.booth, b.cabin]);
+  return r;
+}
+// ---- zónák az E-hez: { kind, i, d (a szélétől mért táv), act } a legközelebbi, ha elég közel van ----
+function beachTarget(px, py) {
+  const b = beachNear(px, py, 120); if (!b) return null;
+  let best = null, bd = 44;
+  const pick = (d, o) => { if (d < bd) { bd = d; best = o; } };
+  b.loungers.forEach((l, i) => pick(edgeDist(l, px, py) - 4, { kind: 'agy', i, act: () => lieDown(i) }));
+  pick(edgeDist(b.truck, px, py), { kind: 'fagyi', act: openIceMenu });
+  pick(edgeDist(b.booth, px, py), { kind: 'berles', act: openRentMenu });
+  pick(edgeDist(b.cabin, px, py), { kind: 'fulke', act: openCabin });
+  return best;
+}
+// ---- napozás ----
+function lieDown(i) {
+  const b = beach(), l = b && b.loungers[i]; if (!l) return;
+  player.lounge = i; player.x = l.x; player.y = l.y; player.a = Math.PI; navClear(); showMsg('NAPOZOL – ☀  (mozdulj a felkeléshez)');
+}
+function getUp() { if (player.lounge == null) return; const b = beach(), l = b && b.loungers[player.lounge]; if (l) { player.x = l.x + 30; player.y = l.y + 44; } player.lounge = null; }
+// ---- általános lista-panel (kép + név + ár soronként) – a fagylaltos kocsi és a bérlés használja ----
+function openList(kind, title, rows) { player.list = { kind, title, rows, sel: rows.length - 1 }; navClear(); }   // a BEZÁR soron indul: a szokásos második E zár
+function closeList() { player.list = null; }
+function openIceMenu() { openList('fagyi', 'FAGYI', [...BEACH_ICE.map(r => ({ id: r.id, label: r.label, price: r.price })), { id: '', label: 'BEZÁR' }]); }
+function openRentMenu() { openList('berles', 'VÍZIBICIKLI', [{ id: 'bicikli', label: '3 PERC', price: RENT_PRICE }, { id: '', label: 'BEZÁR' }]); }
+function listConfirm() {
+  const L = player.list; if (!L) return; const row = L.rows[L.sel];
+  if (!row || !row.id) { closeList(); return; }
+  const r = L.kind === 'fagyi' ? buyIce(row.id) : rentPedal();
+  showMsg(r.msg); if (r.ok) closeList();
+}
+function buyIce(id) {                                      // a fagyi a kézbe kerül, és pár mp alatt elfogy (nincs szemét, nincs mentés)
+  const row = BEACH_ICE.find(r => r.id === id); if (!row) return { ok: false, msg: '' };
+  if (player.holding) return { ok: false, msg: 'ELŐBB TEDD LE, AMI A KEZEDBEN VAN' };
+  if (!(player.money >= row.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
+  player.money -= row.price; player.holding = id; iceT0 = time; saveEconomy();
+  return { ok: true, msg: `${row.label} FAGYI – FINOM!` };
+}
+function iceTick() { if (isIce(player.holding) && time - iceT0 >= ICE_EAT) { player.holding = ''; showMsg('MEGETTED, FINOM VOLT!'); } }
+function drawCone(cx, cy, k, scoops) {                     // fagyi-tölcsér (k = nagyítás), a gombócok alulról felfelé
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
+  ctx.fillStyle = '#d9a35c'; ctx.beginPath(); ctx.moveTo(-5, -1); ctx.lineTo(5, -1); ctx.lineTo(0, 12); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#b07a3a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-3, 2); ctx.lineTo(2, 7); ctx.moveTo(3, 2); ctx.lineTo(-2, 7); ctx.stroke();
+  scoops.forEach((c, i) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0, -4 - i * 7, 5.5, 0, Math.PI * 2); ctx.fill(); });
+  ctx.fillStyle = '#d6342b'; ctx.beginPath(); ctx.arc(0, -4 - scoops.length * 7 + 1, 1.6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+// ---- vízibicikli-bérlés ----
+function rentPedal() {
+  const b = beach(); if (!b) return { ok: false, msg: '' };
+  if (rental) return { ok: false, msg: 'MÁR BÉRELSZ' };
+  if (!(player.money >= RENT_PRICE)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
+  player.money -= RENT_PRICE; saveEconomy();
+  rental = { until: time + RENT_TIME };
+  const v = { x: b.spawn.x, y: b.spawn.y, angle: b.spawn.a, a: b.spawn.a, speed: 0, kind: 'csonak', ped: true, color: '#ff8fb8', id: 'rent' };
+  player.x = v.x; player.y = v.y; player.a = v.a; player.riding = v; navClear();
+  return { ok: true, msg: 'JÓ SZÓRAKOZÁST! 3 PERC' };
+}
+function endRental(msg) {                                   // vége: a bicikli visszamegy a mólóhoz, a játékos a partra kerül (nincs büntetés)
+  const b = beach(); rental = null;
+  if (player.riding && player.riding.ped) { player.riding = null; if (b) { player.x = b.landing.x; player.y = b.landing.y; } navClear(); }
+  if (msg) showMsg(msg, 3.5);
+}
+function rentalTick() {
+  if (!rental) return;
+  if (!(player.riding && player.riding.ped)) { rental = null; return; }   // másképp kiszállt (pl. újratöltés): a bérlés megszűnik
+  if (time >= rental.until) endRental('AZ IDŐ LEJÁRT – A BICIKLI VISSZAMENT');
+}
+const rentalLeft = () => (rental ? Math.max(0, Math.ceil(rental.until - time)) : 0);
+function clampToBay(x, y) { const b = beach(), m = BOAT_WATER; if (!b) return null; return { x: Math.max(b.bay.x0 + m, Math.min(b.bay.x1 - m, x)), y: Math.max(b.bay.y0 + m, Math.min(b.bay.y1 - m, y)) }; }
+function movePedal(v, dx, dy, dt) {                        // a bója-keretben marad: a szélén tengelyenként csúszik, szemből megáll
+  const n = Math.max(1, Math.min(400, Math.ceil(Math.hypot(dx, dy) / BOAT_STEP))), sx = dx / n, sy = dy / n, m = BOAT_WATER;
+  let hit = false, stuck = false;
+  for (let i = 0; i < n; i++) {
+    if (World.inBay(v.x + sx, v.y + sy, m)) { v.x += sx; v.y += sy; continue; }
+    hit = true;
+    if (sx && World.inBay(v.x + sx, v.y, m)) { v.x += sx; continue; }
+    if (sy && World.inBay(v.x, v.y + sy, m)) { v.y += sy; continue; }
+    stuck = true; break;
+  }
+  if (stuck) v.speed *= 0.5; else if (hit) v.speed *= Math.max(0, 1 - 1.2 * (dt > 0 ? dt : 0));
+}
+// ---- rajz ----
+const SAND_BEACH = '#f0dca4', SAND_WET = '#d9c58a';
+function drawBeachGround() {
+  const b = beachNear(player.x, player.y); if (!b) return;
+  const sn = snowCover(cycleClock()), sand = mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn), wet = mixHex(SAND_WET, SNOW_SAND, 0.8 * sn), S = b.sand;
+  fillIsoPoly(rectPoly((S.x0 + S.x1) / 2, (S.y0 + S.y1) / 2, S.x1 - S.x0, S.y1 - S.y0), sand);
+  fillIsoPoly(rectPoly(S.x0 + 24, b.sc, 56, S.y1 - S.y0), wet);                                       // nedves homok a vízvonalnál
+  for (let i = 0; i < 26; i++) {                                                                      // kagylók és tengeri csillagok (a seedből, fix helyen)
+    const x = S.x0 + 70 + World.rand01(i, 1, 501) * (S.x1 - S.x0 - 90), y = S.y0 + 10 + World.rand01(i, 2, 502) * (S.y1 - S.y0 - 20), [sx, sy] = worldToScreen(x, y);
+    if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+    ctx.fillStyle = i % 3 === 0 ? '#e8a09a' : '#fff4e0'; ctx.beginPath(); ctx.ellipse(sx, sy, 3.2, 1.8, 0.4, 0, Math.PI * 2); ctx.fill();
+  }
+  const P = b.pier, Z = 5;                                                                            // a móló: deszkák a víz fölött
+  fillIsoPoly(rectPoly((P.x0 + P.x1) / 2, P.y, P.x1 - P.x0, P.w), '#9a6a3c');
+  for (let x = P.x0 + 8; x < P.x1; x += 18) fillIsoPoly(rectPoly(x, P.y, 2, P.w), '#7a4f2a');
+  for (const k of [-1, 1]) for (let x = P.x0 + 6; x < P.x1; x += 40) { const [px, py] = worldToScreen(x, P.y + k * P.w / 2); ctx.fillStyle = '#6b4a2c'; ctx.fillRect(px - 1.5, py - 9, 3, 9); }
+  const t = worldClock();
+  for (const q of b.buoys) {                                                                          // bóják: piros-fehér, ringanak
+    const [sx, sy] = worldToScreen(q.x, q.y); if (sx < -20 || sx > W + 20 || sy < -20 || sy > H + 20) continue;
+    const bob = Math.sin(t * 2 + q.x * 0.05 + q.y * 0.03) * 1.6;
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + 3, 9, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e0453a'; ctx.beginPath(); ctx.arc(sx, sy - 3 + bob, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(sx - 6, sy - 4 + bob, 12, 2.5);
+  }
+}
+function pushBeachItems(list, R) {
+  const b = beachNear(player.x, player.y, R); if (!b) return;
+  b.loungers.forEach((l, i) => list.push({ type: 'strand', kind: 'agy', l, occ: player.lounge === i, wx: l.x, wy: l.y, key: depthKey(l.x, l.y) }));
+  for (const k of ['truck', 'booth', 'cabin']) { const o = b[k]; list.push({ type: 'strand', kind: k, o, wx: o.x, wy: o.y, key: depthKey(o.x, o.y) }); }
+}
+function boxPts(o, z0, z1) {                                // egy téglalap-test négy sarka a talajon (z0) és a tetőn (z1)
+  const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y0 = o.y - o.h / 2, y1 = o.y + o.h / 2;
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => ({ g: worldToScreen(x, y, z0), t: worldToScreen(x, y, z1) }));
+}
+function drawBoxSolid(o, z, wall, roof, shadeK = 0.18) {    // egyszerű izo-doboz: a két kamera felőli fal + tető
+  const q = boxPts(o, 0, z), P = (a, c) => [a[0], a[1], c[0], c[1]];
+  const side = (i, j, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(...q[i].g); ctx.lineTo(...q[j].g); ctx.lineTo(...q[j].t); ctx.lineTo(...q[i].t); ctx.closePath(); ctx.fill(); };
+  side(1, 2, shade(wall, shadeK)); side(2, 3, wall);
+  ctx.fillStyle = roof; ctx.beginPath(); q.forEach((c, i) => i ? ctx.lineTo(...c.t) : ctx.moveTo(...c.t)); ctx.closePath(); ctx.fill();
+  return q;
+}
+function drawLounger(e) {
+  const l = e.l, [sx, sy] = worldToScreen(l.x, l.y), col = l.color;
+  ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.beginPath(); ctx.ellipse(sx, sy + 3, 30, 13, 0, 0, Math.PI * 2); ctx.fill();
+  const bed = { x: l.x, y: l.y, w: 64, h: 30 };
+  const q = drawBoxSolid(bed, 7, '#f6f1e3', col, 0.12);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath();                                       // csíkok a fekvőlapon
+  for (const f of [-0.5, 0, 0.5]) { const a = worldToScreen(l.x + f * 26, l.y - 13, 7), c = worldToScreen(l.x + f * 26, l.y + 13, 7); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); }
+  ctx.stroke();
+  const [px, py] = worldToScreen(l.x + 34, l.y - 14, 0);                                              // napernyő: pózna + csíkos ernyő a fej felett
+  ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py - 54); ctx.stroke();
+  const top = py - 54;
+  for (let k = 0; k < 6; k++) { const a0 = Math.PI + k * Math.PI / 6, a1 = a0 + Math.PI / 6; ctx.fillStyle = k % 2 ? '#fff' : col; ctx.beginPath(); ctx.moveTo(px, top); ctx.arc(px, top, 30, a0, a1); ctx.closePath(); ctx.fill(); }
+  if (e.occ) {                                                                                        // a napozó: fekszik a napágyon
+    const [hx, hy] = worldToScreen(l.x + 20, l.y, 11);
+    ctx.fillStyle = player.color; ctx.fillRect(hx - 30, hy - 4, 30, 9); ctx.fillStyle = '#f9d5b5'; ctx.beginPath(); ctx.arc(hx + 3, hy, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2a1c14'; ctx.fillRect(hx + 1, hy - 2, 2, 2);
+    ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('☀', hx + 8, hy - 26 - Math.abs(Math.sin(time * 2)) * 4);
+    nameTag(hx - 10, hy + 28, player.name);
+  }
+}
+function drawIceTruck(e) {
+  const o = e.o, q = drawBoxSolid(o, 40, '#9fd8f0', '#e8f6ff', 0.15);
+  const [wx, wy] = worldToScreen(o.x - o.w / 2, o.y, 22);                                           // kiszolgáló-ablak a tenger felé néző oldalon
+  ctx.fillStyle = '#ffe9c8'; ctx.fillRect(wx - 16, wy - 14, 32, 24);
+  ctx.strokeStyle = '#f2a3c0'; ctx.lineWidth = 3; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(wx - 16 + i * 8, wy - 14); ctx.lineTo(wx - 12 + i * 8, wy - 24); ctx.stroke(); }
+  drawCone(wx, wy - 40, 1.8, ['#ff9fc0', '#fff3c4']);                                                // nagy fagyi a tetőn
+  const [cx, cy] = worldToScreen(o.x, o.y + o.h / 2, 10);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('FAGYI', cx, cy + 12);
+  ctx.fillStyle = '#222'; for (const k of [-1, 1]) { const [tx, ty] = worldToScreen(o.x + k * 22, o.y + o.h / 2, 2); ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawBooth(e) {
+  const o = e.o; drawBoxSolid(o, 30, '#ffd37a', '#e0453a', 0.15);
+  const [sx, sy] = worldToScreen(o.x, o.y, 36);
+  ctx.fillStyle = '#e0453a'; ctx.beginPath(); ctx.moveTo(sx - 30, sy + 4); ctx.lineTo(sx, sy - 14); ctx.lineTo(sx + 30, sy + 4); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.fillRect(sx - 6, sy - 4, 12, 7);
+  drawPedalBoat(sx, sy - 22, 0.4, '#ff8fb8', '', { icon: true });                                 // a bódé jele: kicsi vízibicikli a tetőn
+  const [tx, ty] = worldToScreen(o.x, o.y + o.h / 2, 12); ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('BÉRLÉS', tx, ty + 12);
+}
+function drawCabin(e) {
+  const o = e.o; drawBoxSolid(o, 46, '#f4a6c4', '#fff', 0.14);
+  const q = boxPts(o, 0, 46); ctx.fillStyle = '#fff';
+  for (const f of [0.3, 0.7]) { const a = [q[2].g[0] + (q[3].g[0] - q[2].g[0]) * f, q[2].g[1] + (q[3].g[1] - q[2].g[1]) * f]; ctx.fillRect(a[0] - 2, a[1] - 44, 4, 44); }   // csíkok a falon
+  const [dx, dy] = worldToScreen(o.x - o.w / 2, o.y, 0);                                              // függöny az ajtó helyén (a tenger felől)
+  ctx.fillStyle = '#7fc4e8'; ctx.fillRect(dx - 11, dy - 36, 22, 36); ctx.fillStyle = '#5aa0c8'; for (let i = 0; i < 4; i++) ctx.fillRect(dx - 10 + i * 6, dy - 36, 2, 36);
+  const [tx, ty] = worldToScreen(o.x, o.y + o.h / 2, 24); ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ÁTÖLTÖZŐ', tx, ty + 12);
+}
+function drawStrand(sx, sy, e) { if (e.kind === 'agy') drawLounger(e); else if (e.kind === 'truck') drawIceTruck(e); else if (e.kind === 'booth') drawBooth(e); else if (e.kind === 'cabin') drawCabin(e); }
+// a vízibicikli: pasztell test, csíkos napellenző, elöl hattyúfej; a pedálkerekek menet közben forognak (flags.icon: kis jelkép, víz nélkül)
+function drawPedalBoat(sx, sy, a, color, name, flags) {
+  flags = flags || {}; const L = 60, Wd = 34, Z = 10, seed = flags.seed || 0, bob = flags.icon ? 0 : boatBob(seed), body = color || '#ff8fb8';
+  const P = (lx, ly, lz) => vehPt(sx, sy, a, lx, ly, lz + bob), W0 = (lx, ly) => vehPt(sx, sy, a, lx, ly, 0);
+  if (!flags.icon) {
+    ctx.save(); ctx.globalAlpha = 0.35; ctx.strokeStyle = '#e8f6ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(sx, sy + 2, 40 + bob, 20 + bob * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    if (flags.moving) { ctx.save(); ctx.strokeStyle = '#f4fbff'; ctx.lineWidth = 2; const ph = (time * 3) % 1; for (let k = 0; k < 3; k++) { const u = (k + ph) / 3, back = -L / 2 - 6 - u * 40, sp = Wd / 2 + u * 20; ctx.globalAlpha = 0.5 * (1 - u); const p0 = W0(back, -sp), p1 = W0(back + 12, 0), p2 = W0(back, sp); ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke(); } ctx.restore(); }
+  }
+  const hull = (z, k) => [P(L / 2, 0, z), P(L * 0.32, Wd / 2 * k, z), P(-L * 0.4, Wd / 2 * k, z), P(-L / 2, Wd * 0.3 * k, z), P(-L / 2, -Wd * 0.3 * k, z), P(-L * 0.4, -Wd / 2 * k, z), P(L * 0.32, -Wd / 2 * k, z)];
+  const lo = hull(0, 0.8), hi = hull(Z, 1);
+  for (let i = 0; i < hi.length; i++) { const j = (i + 1) % hi.length; fillPoly([lo[i], lo[j], hi[j], hi[i]], shade(body, 0.14 + 0.1 * (i % 2))); }
+  fillPoly(hi, shade(body, -0.1));
+  fillPoly([P(8, -Wd / 2 + 3, Z + 1), P(8, Wd / 2 - 3, Z + 1), P(-12, Wd / 2 - 3, Z + 1), P(-12, -Wd / 2 + 3, Z + 1)], '#fff6e0');   // ülőke
+  const spin = flags.moving ? time * 6 : 0;                                                           // pedálkerekek a két oldalon
+  for (const side of [-1, 1]) { const c = P(-14, side * (Wd / 2 + 2), Z - 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; for (let k = 0; k < 3; k++) { const an = spin + k * 2.094; ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(c[0] + Math.cos(an) * 6, c[1] + Math.sin(an) * 3); ctx.stroke(); } }
+  const neck = [P(L / 2 - 6, 0, Z), P(L / 2 + 6, 0, Z + 12), P(L / 2 + 8, 0, Z + 22)];               // hattyúnyak + fej + csőr
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(neck[0][0], neck[0][1]); ctx.quadraticCurveTo(neck[1][0], neck[1][1], neck[2][0], neck[2][1]); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(neck[2][0], neck[2][1], 6, 0, Math.PI * 2); ctx.fill();
+  const bk = P(L / 2 + 16, 0, Z + 21); ctx.strokeStyle = '#ff9f43'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(neck[2][0], neck[2][1]); ctx.lineTo(bk[0], bk[1]); ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(neck[2][0] + 1, neck[2][1] - 1, 1.2, 0, Math.PI * 2); ctx.fill();
+  const c1 = P(6, -Wd / 2 + 2, Z + 20), c2 = P(6, Wd / 2 - 2, Z + 20), c3 = P(-14, Wd / 2 - 2, Z + 20), c4 = P(-14, -Wd / 2 + 2, Z + 20);   // csíkos napellenző
+  ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2; for (const [g, t] of [[P(6, -Wd / 2 + 2, Z), c1], [P(6, Wd / 2 - 2, Z), c2], [P(-14, Wd / 2 - 2, Z), c3], [P(-14, -Wd / 2 + 2, Z), c4]]) { ctx.beginPath(); ctx.moveTo(g[0], g[1]); ctx.lineTo(t[0], t[1]); ctx.stroke(); }
+  fillPoly([c1, c2, c3, c4], '#fff'); for (let k = 0; k < 4; k++) { const f0 = k / 4, f1 = (k + 0.5) / 4; fillPoly([[c1[0] + (c4[0] - c1[0]) * f0, c1[1] + (c4[1] - c1[1]) * f0], [c1[0] + (c4[0] - c1[0]) * f1, c1[1] + (c4[1] - c1[1]) * f1], [c2[0] + (c3[0] - c2[0]) * f1, c2[1] + (c3[1] - c2[1]) * f1], [c2[0] + (c3[0] - c2[0]) * f0, c2[1] + (c3[1] - c2[1]) * f0]], body); }
+  if (!flags.icon) nameTag(sx, sy, name);
+}
+// a panelok soronkénti képe: fagyi-tölcsér / vízibicikli
+function drawListIcon(kind, id, cx, cy, size) {
+  if (kind === 'fagyi') { const r = BEACH_ICE.find(q => q.id === id); if (r) drawCone(cx, cy - 2, size / 26, r.scoops); }
+  else if (kind === 'berles') drawPedalBoat(cx, cy + 4, 0.5, '#ff8fb8', '', { icon: true });
+}
+function drawListPanel() {
+  const M = menuLayout(W, H), L = player.list; if (!L) return;
+  ctx.fillStyle = 'rgba(20,16,12,0.88)'; ctx.fillRect(M.x, M.y, M.w, M.h);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 15px sans-serif'; ctx.fillStyle = '#e8d9a0';
+  ctx.fillText(`${L.title} – ${touchMode ? 'koppints' : '↑↓ és E'}`, M.x + 10, M.y + M.headH / 2);
+  for (const q of M.rows) {
+    const r = L.rows[q.i], cy = q.y + q.h / 2; if (!r) continue;
+    ctx.fillStyle = q.i === L.sel ? '#c7563f' : 'rgba(255,255,255,0.1)'; ctx.fillRect(q.x + 3, q.y + 2, q.w - 6, q.h - 4);
+    if (r.id) drawListIcon(L.kind, r.id, q.x + 26, cy, Math.min(34, q.h - 6)); else drawCloseX(q.x + 26, cy, 6);
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.min(16, q.h - 12)}px sans-serif`; ctx.textAlign = 'left'; ctx.fillText(r.label, q.x + 52, cy);
+    if (r.price) { ctx.textAlign = 'right'; ctx.fillStyle = player.money >= r.price ? '#9fe6a8' : '#f0a0a0'; ctx.fillText(`${r.price} Ft`, q.x + q.w - 10, cy); }
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+// az átöltöző fülke: a ruha-panel kint is megnyílik; itt csak a már megvett ruhát lehet fel- / levenni
+function openCabin() { openClothes(); }
 // ===== Járműszalon (ADR-0032): saját autó / ló vásárlása =====
 // A vásárolt jármű a szalon előtt áll (movedVehicles, id „own:<n>”: a meglévő jármű-mentés viszi, `cica.vehicles2`). Fix árak, nincs büntetés.
 const SALON = Object.freeze([
@@ -878,7 +1109,7 @@ const MENU = [
 const MENU_MAX = 4, ORDER_TIME = 2.5;
 const MENU_ROWS = MENU.length + 2, ROW_EAT = MENU.length, ROW_STAND = MENU.length + 1;
 function resetMeal() { const m = player.meal; m.sel = 0; m.dishes.length = 0; m.eating = null; }
-function menuKind() { const r = player.inHouse; if (!r) return player.seedPlot != null && player.seedYard != null ? 'mag' : null; if (player.fridgeOpen) return 'hut'; if (player.clothesOpen && r.room && r.room.shop) return 'ruha'; if (player.salonOpen && r.room && r.room.salon) return 'szalon'; if (player.furnOpen && r.room && r.room.shop) return 'butor'; return r && r.room && player.sitting != null ? (r.room.school ? 'iskola' : r.room.dining ? 'etterem' : r.room.work === 'gyar' ? 'gyar' : null) : null; }
+function menuKind() { const r = player.inHouse; if (player.list) return 'lista'; if (!r) return player.clothesOpen ? 'ruha' : player.seedPlot != null && player.seedYard != null ? 'mag' : null; if (player.fridgeOpen) return 'hut'; if (player.clothesOpen && r.room && r.room.shop) return 'ruha'; if (player.salonOpen && r.room && r.room.salon) return 'szalon'; if (player.furnOpen && r.room && r.room.shop) return 'butor'; return r && r.room && player.sitting != null ? (r.room.school ? 'iskola' : r.room.dining ? 'etterem' : r.room.work === 'gyar' ? 'gyar' : null) : null; }
 function menuActive() { return menuKind() !== null; }
 // ===== Tanya: ágyások – vetés, öntözés, aratás =====
 // farm[házseed] = { plots: [{ crop, t0, watered } | null ×6], animals: [{ fed, ready } ×3] }; minden idő worldClock-időbélyeg (mp),
@@ -1053,6 +1284,7 @@ function stepMeal(dt) {
 }
 // a menü-vezérlés, EGY helyen (billentyű, E, koppintás; a 3. feladat is ezt használja)
 function menuNav(dir) {
+  if (menuKind() === 'lista') { const L = player.list, n = L.rows.length; L.sel = ((L.sel + (dir < 0 ? -1 : 1)) % n + n) % n; return; }
   if (menuKind() === 'iskola') { const q = player.quiz; if (q) q.sel = ((q.sel + (dir < 0 ? -1 : 1)) % 4 + 4) % 4; return; }
   if (menuKind() === 'butor') { const n = DECOR_KEYS.length + 1; player.furnSel = ((player.furnSel + (dir < 0 ? -1 : 1)) % n + n) % n; return; }
   if (menuKind() === 'szalon') { const n = SALON.length + 1; player.salonSel = ((player.salonSel + (dir < 0 ? -1 : 1)) % n + n) % n; return; }
@@ -1063,10 +1295,11 @@ function menuNav(dir) {
   m.sel = ((m.sel + (dir < 0 ? -1 : 1)) % n + n) % n;
 }
 function menuConfirm() {
+  if (menuKind() === 'lista') { listConfirm(); return; }
   if (menuKind() === 'iskola') { const q = player.quiz; if (!q || q.sel >= 3) standUp(); else showMsg(answerQuiz(q.sel).msg); return; }
   if (menuKind() === 'butor') { const id = DECOR_KEYS[player.furnSel]; if (!id) closeFurniture(); else showMsg(buyDecor(id).msg); return; }
   if (menuKind() === 'szalon') { if (player.salonSel >= SALON.length) closeSalon(); else showMsg(buyVehicle(player.salonSel).msg); return; }
-  if (menuKind() === 'ruha') { const id = CLOTH_KEYS[player.clothSel]; if (!id) closeClothes(); else showMsg(buyCloth(id).msg); return; }
+  if (menuKind() === 'ruha') { const id = CLOTH_KEYS[player.clothSel]; if (!id) closeClothes(); else if (!player.inHouse && !wardrobe[id]) showMsg('MÉG NINCS – A BOLTBAN VEHETED MEG'); else showMsg(buyClothMsg(id)); return; }
   if (menuKind() === 'mag') { seedConfirm(); return; }
   if (menuKind() === 'hut') { fridgeConfirm(); return; }
   if (menuKind() === 'gyar') {
@@ -1082,9 +1315,9 @@ function menuConfirm() {
 // a panel sorai képernyő-koordinátában (nem skálázott): { x, y, w, h, headH, rowH, rows: [{ x, y, w, h, i }] }
 function menuLayout(w, h) {
   const seeds = menuKind() === 'mag' || menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor';   // a vetőmag- és ruha-menü sorai ujjnyi magasak (kép + szó)
-  const n = menuKind() === 'iskola' ? 4 : menuKind() === 'ruha' ? CLOTH_KEYS.length + 1 : menuKind() === 'butor' ? DECOR_KEYS.length + 1 : menuKind() === 'szalon' ? SALON.length + 1 : seeds ? SEED_ROWS : menuKind() === 'hut' ? fridgeRows(fridgeSeed()).length : menuKind() === 'gyar' ? myProducts().length + 1 : MENU_ROWS;
-  const maxH = menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor' ? 42 : menuKind() === 'iskola' ? 42 : menuKind() === 'etterem' ? 34 : seeds ? 60 : menuKind() === 'gyar' ? 32 : 24;   // a gyári sorokban ikon is van: magasabbak
-  const x = 8, y = 34, headH = menuKind() === 'iskola' ? 96 : seeds ? 28 : 18, pw = Math.max(80, Math.min(230, w - 16));
+  const n = menuKind() === 'lista' ? player.list.rows.length : menuKind() === 'iskola' ? 4 : menuKind() === 'ruha' ? CLOTH_KEYS.length + 1 : menuKind() === 'butor' ? DECOR_KEYS.length + 1 : menuKind() === 'szalon' ? SALON.length + 1 : seeds ? SEED_ROWS : menuKind() === 'hut' ? fridgeRows(fridgeSeed()).length : menuKind() === 'gyar' ? myProducts().length + 1 : MENU_ROWS;
+  const maxH = menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor' ? 42 : menuKind() === 'iskola' || menuKind() === 'lista' ? 42 : menuKind() === 'etterem' ? 34 : seeds ? 60 : menuKind() === 'gyar' ? 32 : 24;   // a gyári sorokban ikon is van: magasabbak
+  const x = 8, y = 34, headH = menuKind() === 'iskola' ? 96 : seeds || menuKind() === 'lista' ? 28 : 18, pw = Math.max(80, Math.min(230, w - 16));
   if (menuKind() === 'hut' && (h - y - 8 - headH) / n < 24) {   // sok sor alacsony képernyőn: két keskenyebb oszlop, hogy a sorok koppinthatók maradjanak
     const per = Math.ceil(n / 2), tw = Math.min(308, w - 16), rh2 = Math.max(12, Math.min(30, (h - y - 8 - headH) / per)), rows = [];
     for (let i = 0; i < n; i++) rows.push({ x: x + (i < per ? 0 : tw / 2), y: y + headH + (i % per) * rh2, w: tw / 2, h: rh2, i });
@@ -1097,7 +1330,7 @@ function menuLayout(w, h) {
 function menuTap(sx, sy) {                               // igaz, ha a koppintás a panelra esett (választ + megerősít)
   const row = menuLayout(W, H).rows.find(q => sx >= q.x && sx <= q.x + q.w && sy >= q.y && sy < q.y + q.h);
   if (!row) return false;
-  if (menuKind() === 'iskola') { if (player.quiz) player.quiz.sel = row.i; } else if (menuKind() === 'butor') player.furnSel = row.i; else if (menuKind() === 'szalon') player.salonSel = row.i; else if (menuKind() === 'ruha') player.clothSel = row.i; else if (menuKind() === 'mag') player.seedSel = row.i; else if (menuKind() === 'hut') player.fridgeSel = row.i; else (menuKind() === 'gyar' ? player.weave : player.meal).sel = row.i;
+  if (menuKind() === 'lista') player.list.sel = row.i; else if (menuKind() === 'iskola') { if (player.quiz) player.quiz.sel = row.i; } else if (menuKind() === 'butor') player.furnSel = row.i; else if (menuKind() === 'szalon') player.salonSel = row.i; else if (menuKind() === 'ruha') player.clothSel = row.i; else if (menuKind() === 'mag') player.seedSel = row.i; else if (menuKind() === 'hut') player.fridgeSel = row.i; else (menuKind() === 'gyar' ? player.weave : player.meal).sel = row.i;
   menuConfirm(); return true;
 }
 function cleanCounts(o, kindMax, totalMax) {         // ismert étel, pozitív biztonságos egész darabszám, korlátokkal
@@ -1259,7 +1492,7 @@ function handleTap(sx, sy) {
   if (inBox(miniMapBox(), sx, sy) && !player.inHouse) { openMap(); return; }      // a kis térkép a térkép gombja
   let goal = screenToWorld(sx, sy);
   if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
-    goal = clampToWater(goal.x, goal.y, player.riding);
+    goal = player.riding.ped ? clampToBay(goal.x, goal.y) : clampToWater(goal.x, goal.y, player.riding);
     if (goal) navSet(goal, [goal]); else navClear();
     return;
   }
@@ -1302,6 +1535,8 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
 
 function updatePlayer(dt) {
   if (player.riding || player.inHouse) return;        // vezetés közben / házban nem gyalogos
+  if (player.lounge != null) { if (anyArrow() || nav.goal) getUp(); else return; }   // napozás: mozdulatra felkel
+  if (player.list || player.clothesOpen) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) { closeList(); closeClothes(); } else return; }   // a panelnél áll a játékos
   if (player.seedPlot != null && player.seedYard != null) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeSeedMenu(); else return; }   // a vetőmag-menünél áll a játékos (fel/le a menüt lépteti)
   let dx = 0, dy = 0;
   if (keys.ArrowLeft) dx -= 1;
@@ -1335,7 +1570,7 @@ function updateVehiclePhysics(v, input, dt) {
   if (Math.abs(v.speed) < 2 && input.fwd === 0) v.speed = 0;
   v.speed = Math.max(-k.max * 0.4, Math.min(k.max, v.speed));    // hátramenet lassabb
   if (Math.abs(v.speed) > 1) v.angle += input.turn * k.turn * dt * (v.speed >= 0 ? 1 : -1);
-  if (v.kind === 'csonak') { moveBoat(v, Math.cos(v.angle) * v.speed * dt, Math.sin(v.angle) * v.speed * dt, dt); v.a = v.angle; return; }
+  if (v.kind === 'csonak') { (v.ped ? movePedal : moveBoat)(v, Math.cos(v.angle) * v.speed * dt, Math.sin(v.angle) * v.speed * dt, dt); v.a = v.angle; return; }
   v.x += Math.cos(v.angle) * v.speed * dt;
   v.y += Math.sin(v.angle) * v.speed * dt;
   v.a = v.angle;
@@ -1544,6 +1779,7 @@ function toggleVehicle() {
   if (player.inHouse) return;                             // házban nincs jármű
   if (player.riding) {                                    // kiszállás a jármű mellé
     const v = player.riding;
+    if (v.ped) { endRental('A BICIKLI VISSZAMENT A MÓLÓHOZ'); return; }   // a bérelt vízibicikli: vissza a mólóhoz (ADR-0035)
     if (v.kind === 'csonak') {                            // csónakból csak a part közelében: a legközelebbi szabad parti pontra
       // csak olyan parti pontra szállunk ki, ahonnan a csónak (a testétől mérve) újra elérhető: a vehicleReach-csel, mint a beszállás
       const s = World.nearestShore(v.x, v.y, BOAT_EXIT, (px, py) => vehicleReach(v, px, py) < BOAT_LAND);
@@ -1673,7 +1909,9 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
-  if (mapOpen) return;                                   // nyitott térképnél a játék áll
+  if (mapOpen) return;
+  if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
+  if (!player.inHouse && isIce(player.holding)) { player.holding = ''; showMsg('MEGETTED, FINOM VOLT!'); return; }   // a fagyi az E-vel is elfogy                                   // nyitott térképnél a játék áll
   if (player.inHouse) {
     if (player.inBed || player.eating) return;           // alvás / evés alatt nincs más
     const r = player.inHouse, L = bedroomLayout(r.rw, r.rh);
@@ -1772,6 +2010,7 @@ function onUse() {
     return;
   }
   if (menuActive()) { menuConfirm(); return; }           // kint: a vetőmag-menü kijelölt sora
+  if (!player.riding) { const bt = beachTarget(player.x, player.y); if (bt) { bt.act(); return; } }   // strand: napágy / fagyis kocsi / bérlés / fülke (ADR-0035)
   if (!player.riding) { const yt = yardTarget(player.x, player.y); if (yt) { yt.act(); return; } }   // tanyaudvar: ágyás / állat / takarmányláda (ADR-0030)
   // kint: a tárgy letétele/felvétele elsőbbséget élvez
   if (isFood(player.holding)) { foodToBag(); return; }     // az étel nem kerülhet a földre (a szerver nem fogadja el) → vissza a szatyorba
@@ -2154,6 +2393,7 @@ function drawItem(sx, sy, name) {
   else if (name === 'tojas') { ctx.fillStyle = '#f4ecd8'; ctx.beginPath(); ctx.ellipse(sx, sy, 5, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b9a98a'; ctx.lineWidth = 1; ctx.stroke(); }
   else if (name === 'croissant') { ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(sx, sy + 4, 8, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); ctx.strokeStyle = '#8a5a1f'; ctx.lineWidth = 1; for (let i = 0; i < 3; i++) { const a = Math.PI * (1.3 + i * 0.2); ctx.beginPath(); ctx.moveTo(sx + Math.cos(a) * 5, sy + 4 + Math.sin(a) * 5); ctx.lineTo(sx + Math.cos(a) * 11, sy + 4 + Math.sin(a) * 11); ctx.stroke(); } ctx.lineCap = 'butt'; }
   else if (name === FEED) { ctx.fillStyle = '#c9a15a'; ctx.beginPath(); ctx.moveTo(sx - 9, sy - 5); ctx.lineTo(sx + 9, sy - 5); ctx.lineTo(sx + 11, sy + 9); ctx.lineTo(sx - 11, sy + 9); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#7a5a2a'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = '#7a5a2a'; ctx.fillRect(sx - 5, sy - 8, 10, 4); ctx.fillStyle = '#f0d060'; for (const k of [-1, 0, 1]) { ctx.beginPath(); ctx.arc(sx + k * 5, sy + 2, 2.2, 0, Math.PI * 2); ctx.fill(); } }   // takarmányos zsák
+  else if (isIce(name)) drawCone(sx, sy - 4, 1.2, BEACH_ICE.find(r => r.id === name).scoops);
   else if (isFood(name)) drawGood(sx, sy, name);        // répa / paradicsom / virsli / uborka: a bolti ikon a kézben is
   else if (isOrn(name)) drawOrnament(sx, sy, +name.slice(4), 7);
   else if (name === 'maci') { ctx.fillStyle = '#9a6b3f'; ctx.beginPath(); ctx.arc(sx, sy, 10, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - 13, 7, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx - 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.arc(sx + 6, sy - 18, 2.5, 0, Math.PI * 2); ctx.fill(); }
@@ -2367,6 +2607,7 @@ function drawMenuPanel() {
   if (menuKind() === 'szalon') { drawSalonPanel(); return; }
   if (menuKind() === 'butor') { drawFurniturePanel(); return; }
   if (menuKind() === 'iskola') { drawSchoolPanel(); return; }
+  if (menuKind() === 'lista') { drawListPanel(); return; }
   if (menuKind() === 'ruha') { drawClothesPanel(); return; }
   if (menuKind() === 'mag') { drawSeedPanel(); return; }
   if (menuKind() === 'hut') { drawFridgePanel(); return; }
@@ -2918,8 +3159,9 @@ function fenceRectsOf(Y) {
   if (!r) fenceRectCache.set(Y, r = Y.fence.map(f => ({ x: (f.x1 + f.x2) / 2, y: (f.y1 + f.y2) / 2, w: Math.abs(f.x2 - f.x1) + FENCE_T, h: Math.abs(f.y2 - f.y1) + FENCE_T })));
   return r;
 }
-function yardFenceRects(cx, cy, r) {                   // a (cx,cy) körüli r sugarú négyzetbe lógó kerítések (megosztott objektumok)
-  const out = [];
+function yardFenceRects(cx, cy, r) {                   // a (cx,cy) körüli r sugarú négyzetbe lógó kerítések + a strand szilárd építményei (megosztott objektumok)
+  const out = [], bb = beachNear(cx, cy, r + 40);
+  if (bb) for (const f of beachSolids(bb)) if (Math.abs(f.x - cx) < r + f.w / 2 && Math.abs(f.y - cy) < r + f.h / 2) out.push(f);
   for (const { Y } of yardsNear(cx, cy, r)) for (const f of fenceRectsOf(Y)) if (Math.abs(f.x - cx) < r + f.w / 2 && Math.abs(f.y - cy) < r + f.h / 2) out.push(f);
   return out;
 }
@@ -3036,6 +3278,7 @@ function buildDrawList() {
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, seed: hash32(Math.round(t.x), Math.round(t.y)), key: depthKey(t.x, t.y) });
   pushYardItems(list, R);                               // tanyaudvarok: kerítés, növények, állatok, takarmányláda
+  pushBeachItems(list, R);                              // strand: napágyak, fagylaltos kocsi, bérlés, fülke
   const lt = worldClock();
   for (const l of lightsNear(player.x, player.y, R)) {   // közlekedési lámpák: minden póznának külön elem, a saját tengelye állapotával (nem akadály)
     const st = World.lightState(l, lt);
@@ -3075,9 +3318,9 @@ function buildDrawList() {
   const pkey = depthKey(player.x, player.y);
   if (player.riding) {                                   // a saját jármű + rajta mi magunk
     const vt = vehType(player.riding.kind);
-    list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
+    list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, ped: !!player.riding.ped, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
     list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, boat: vt === 'boat', hold: player.holding, outfit: outfitCode() });
-  } else {
+  } else if (player.lounge == null) {                    // napozás közben a napágy rajzolja a fekvő játékost
     list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding, outfit: outfitCode() });
   }
   list.sort((a, b) => a.key - b.key);
@@ -4066,7 +4309,7 @@ function drawNight(list) {
 
 function drawCity() {
   windowGlow = Math.min(1, nightState(cycleClock()).dark * 1.5);
-  drawGround(); drawLakes(); drawSea(); drawRoads(); drawTracks(); drawYards();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
+  drawGround(); drawLakes(); drawSea(); drawBeachGround(); drawRoads(); drawTracks(); drawYards();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
   const list = buildDrawList(), clock = cycleClock(), windT = worldClock();
   for (const e of list) {
     if (e.type === 'house') {
@@ -4080,6 +4323,7 @@ function drawCity() {
     else if (e.type === 'fa') {
       if (sx > -60 && sx < W + 60 && sy > -20 && sy < H + 90) drawTree(sx, sy, e.big, treeTint(e.seed, clock), treeSway(e.seed, clock, windT));   // a képernyőn kívüli kimarad
     }
+    else if (e.type === 'strand') drawStrand(sx, sy, e);
     else if (e.type === 'tkerites') drawFencePiece(e.f);
     else if (e.type === 'tnoveny') drawYardPlant(sx, sy, e.p, e.now, e.fx);
     else if (e.type === 'tallat') { drawYardAnimal(sx, sy, e.cow, e.st, e.i, e.near, e.a); if (e.afx) drawBigItem(sx, sy - 24 - e.afx.u * 40, e.afx.crop, 1.4 + e.afx.u); }
@@ -4092,6 +4336,7 @@ function drawCity() {
       else drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);
     }
     else if (e.type === 'horse') drawHorseSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving });
+    else if (e.type === 'boat' && e.ped) drawPedalBoat(sx, sy, e.a, e.color, e.name, { moving: e.moving, seed: e.wx * 0.013 + e.wy * 0.007 });
     else if (e.type === 'boat') drawBoatSprite(sx, sy, e.a, e.color, e.name, { moving: e.moving, seed: e.wx * 0.013 + e.wy * 0.007 });
     else if (e.rider && e.boat) drawPerson(sx, sy - 6 + boatBob(e.wx * 0.013 + e.wy * 0.007), e.a, e.color, e.name, e.hold, null, e.outfit);   // a csónakban ülő: a padon, ringva
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold, null, e.outfit);   // a járművön ülő: feljebb, hogy kilátszódjon
@@ -4695,6 +4940,11 @@ function draw() {
 }
 // HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
 function drawHud() {
+  if (rental) {                                          // vízibicikli: hátralévő idő (az utolsó 15 mp-ben villog)
+    const t = rentalLeft(), txt = `🚲 ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center'; const w = ctx.measureText(txt).width + 20;
+    ctx.fillStyle = t <= 15 && Math.floor(time * 3) % 2 ? 'rgba(200,60,50,0.85)' : 'rgba(0,0,0,0.5)'; ctx.fillRect(W / 2 - w / 2, 8, w, 28); ctx.fillStyle = '#fff'; ctx.fillText(txt, W / 2, 28);
+  }
   ctx.textAlign = 'left'; ctx.font = '14px sans-serif';
   const msgOn = hudMsg.text && time < hudMsg.until;        // üzenet közben a súgósor nem látszik (különben egymásra lógnának kis képernyőn)
   const lines = msgOn ? [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)'] : [net.online ? `Online – ${net.others.size + 1} játékos` : 'Offline (egyjátékos)', controlsHint()];
@@ -4869,6 +5119,9 @@ function drawFullMap() {
     const [x, y] = worldToMap(V, v.x, v.y); ctx.fillText(v.kind === 'lo' ? '🐴' : v.kind === 'csonak' ? '⛵' : '🚗', x, y + s * 0.8);
   }
   for (const e of towns) drawTownIcon(e.x, e.y, e.s, e.t.kind);
+  { const bc = beach(); if (bc) {                         // a strand jele a térképen: napernyő + STRAND felirat (nem koppintható cél)
+    const [bx, by] = worldToMap(V, bc.x0 + 160, bc.sc); ctx.font = `${Math.round(s * 2.6)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText('🏖️', bx, by);
+    ctx.font = mapFont(); ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(20,32,48,.9)'; ctx.lineWidth = 4; ctx.strokeText('STRAND', bx, by + s * 2.4); ctx.fillText('STRAND', bx, by + s * 2.4); } }
   ctx.font = mapFont(); ctx.lineJoin = 'round';
   for (const e of towns) {                               // fehér név sötét kontúrral: úton, erdőn is olvasható
     const y = e.label.y + e.label.h - 3;
@@ -5235,6 +5488,7 @@ function frame(now) {
     if (player.inHouse) updateInterior(dt);
     else { updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
+    rentalTick(); iceTick();                           // strand: a bérlés lejárta, a fagyi elfogyása
     updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
     updateTraffic(dt);                                 // a forgalom lépése (házban nem)
     checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
@@ -5258,7 +5512,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

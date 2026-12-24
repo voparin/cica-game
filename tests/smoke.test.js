@@ -4998,5 +4998,94 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
 })();
 
+// --- strand (ADR-0035): napágy, fagyis kocsi, vízibicikli-bérlés, átöltöző fülke, öböl, rajz ---
+(() => {
+  const E = G, P = E.player, B = E.beach();
+  const reset = () => { P.money = 500; P.inHouse = null; P.riding = null; P.lounge = null; P.holding = ''; E.closeList(); E.closeClothes(); E.setRental(null); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; for (const k of Object.keys(E.wardrobe)) delete E.wardrobe[k]; for (const k of Object.keys(E.wear)) delete E.wear[k]; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('strand: ' + name, ok); };
+  const at = (o, dx = 0, dy = 0) => { P.x = o.x + dx; P.y = o.y + dy; };
+  const key = k => listeners.keydown({ key: k, preventDefault() {} });
+  const watch = f => { const o = { bad: 0, texts: [] }; for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText', 'ellipse', 'translate', 'quadraticCurveTo']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText', 'ellipse', 'translate', 'quadraticCurveTo']) delete ctxStub[m]; } return o; };
+  test('a strand elérhető (World.beach), a rajzlistában a napágyak, a kocsi, a bódé és a fülke ott vannak', () => {
+    at(B.booth, 0, 80); const kinds = E.buildDrawList().filter(e => e.type === 'strand').map(e => e.kind);
+    return !!B && kinds.filter(k => k === 'agy').length === 6 && ['truck', 'booth', 'cabin'].every(k => kinds.includes(k));
+  });
+  test('a kocsi, a bódé és a fülke szilárd (kitolják a játékost, az útkereső kerüli); a napágy nem szilárd', () => {
+    const o = E.collectObstacles(B.truck.x, B.truck.y, 200); if (!B.truck || o.rects.length < 3) return false;
+    for (const z of [B.truck, B.booth, B.cabin]) { at(z, 2, 2); E.collideFences(P, 8); if (!(Math.abs(P.x - z.x) >= z.w / 2 || Math.abs(P.y - z.y) >= z.h / 2)) return false; }
+    const l = B.loungers[0]; at(l); const x = P.x, y = P.y; E.collideFences(P, 8); return P.x === x && P.y === y && !E.blockedAt(l.x, l.y, 10);
+  });
+  test('napágy: E rafekszik (a játékos a napágyon, a nyilak felkeltik, az E is); fekve a rajzlistában nincs álló játékos', () => {
+    const l = B.loungers[2]; at(l, 0, 40); if (E.beachTarget(P.x, P.y).kind !== 'agy') return false;
+    E.onUse(); if (P.lounge !== 2 || P.x !== l.x || P.y !== l.y || E.buildDrawList().some(e => e.type === 'player') || !E.buildDrawList().some(e => e.kind === 'agy' && e.occ)) return false;
+    E.updatePlayer(0.1); if (P.lounge !== 2) return false;                       // mozdulat nélkül fekve marad
+    E.keys.ArrowLeft = true; E.updatePlayer(0.05); E.keys.ArrowLeft = false; if (P.lounge !== null) return false;
+    E.lieDown(1); E.onUse(); return P.lounge === null && E.buildDrawList().some(e => e.type === 'player');
+  });
+  test('fagyi: a kocsinál E panelt nyit (4 íz + BEZÁR, a BEZÁR soron), vásárlás: levon, a kézbe kerül, ICE_EAT mp után elfogy; kevés pénz / telt kéz: üzenet, semmi változás', () => {
+    at(B.truck, -B.truck.w / 2 - 20, 0); if (E.beachTarget(P.x, P.y).kind !== 'fagyi') return false;
+    E.onUse(); const L = P.list; if (E.menuKind() !== 'lista' || L.rows.length !== 5 || L.sel !== 4) return false;
+    E.menuNav(1); if (L.sel !== 0) return false; P.money = 50; E.onUse(); if (P.money !== 50 || P.holding || !/KEVÉS/.test(E.hudMsg.text)) return false;
+    P.money = 500; P.holding = 'maci'; E.onUse(); if (P.money !== 500 || P.holding !== 'maci' || !/TEDD LE/.test(E.hudMsg.text)) return false;
+    P.holding = ''; E.onUse(); if (P.money !== 440 || P.holding !== 'fagyi_v' || P.list) return false;
+    E.iceTick(); if (P.holding !== 'fagyi_v') return false;
+    for (let i = 0; i < 8; i++) { E.setTime(E.time + 1); E.iceTick(); } return P.holding === '';
+  });
+  test('fagyi: kint az E megeszi (nem a szatyorba / földre kerül); minden íz ára és képe; a panel koppintással is vesz', () => {
+    P.money = 500; if (!E.buyIce('fagyi_k').ok || P.money !== 390) return false; at(B.cabin, 0, 200); E.onUse(); if (P.holding !== '' || !/FINOM/.test(E.hudMsg.text)) return false;
+    if (E.BEACH_ICE.length !== 4 || !E.BEACH_ICE.every(r => Number.isInteger(r.price) && r.price >= 60 && /^[A-ZÁÉÍÓÖŐÚÜŰ ]+$/.test(r.label))) return false;
+    at(B.truck, -B.truck.w / 2 - 20, 0); E.onUse(); const M = E.menuLayout(E.W, E.H), q = M.rows[1]; E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return P.holding === 'fagyi_e' && P.money === 320;
+  });
+  test('bérlés: a bódénál E panelt nyit; 100 Ft-ért a játékos a vízibiciklin ül az öbölben (a mólónál); kevés pénz: nem; kétszer nem', () => {
+    at(B.booth, 0, B.booth.h / 2 + 24); if (E.beachTarget(P.x, P.y).kind !== 'berles') return false;
+    E.onUse(); P.money = 90; E.menuNav(1); E.onUse(); if (P.riding || P.money !== 90 || !/KEVÉS/.test(E.hudMsg.text)) return false;
+    P.money = 300; E.onUse(); const v = P.riding; if (!v || !v.ped || P.money !== 200 || !E.rental || E.rentalLeft() < E.RENT_TIME - 2 || !World.inBay(v.x, v.y, 22) || P.list) return false;
+    return !E.rentPedal().ok && P.money === 200;
+  });
+  test('a bérelt vízibicikli az öbölben marad: minden irányba hajtva (nyíl és koppintás) sosem hagyja el a bója-keretet, nem kerül a mentett járművek közé', () => {
+    P.money = 500; E.rentPedal(); const v = P.riding, before = JSON.stringify([...E.movedVehicles.keys()]);
+    for (const dir of [{ ArrowUp: 1 }, { ArrowDown: 1 }, { ArrowLeft: 1 }, { ArrowRight: 1 }, { ArrowUp: 1, ArrowLeft: 1 }, { ArrowDown: 1, ArrowRight: 1 }]) {
+      for (const k of Object.keys(dir)) E.keys[k] = true;
+      for (let i = 0; i < 200; i++) { E.updateDriving(0.05); if (!World.inBay(v.x, v.y, 21.5)) return false; }
+      for (const k of Object.keys(dir)) E.keys[k] = false;
+    }
+    const c = E.clampToBay(B.bay.x0 - 900, B.bay.y1 + 900); if (!World.inBay(c.x, c.y, 21.5)) return false;
+    return JSON.stringify([...E.movedVehicles.keys()]) === before && P.riding === v;
+  });
+  test('a bérlés lejár: a bicikli visszamegy, a játékos a partra kerül (szabad helyre, járható sávra); az E is lezárja; a mentés nem kapja meg', () => {
+    P.money = 500; E.rentPedal(); const raw = () => localStorage.getItem('cica.vehicles2') || '';
+    P.riding.x = B.bay.x0 + 100; E.setRental({ until: -1e9 }); E.rentalTick(); if (P.riding || E.rental || Math.hypot(P.x - B.landing.x, P.y - B.landing.y) > 1 || !/IDŐ LEJÁRT/.test(E.hudMsg.text)) return false;
+    if (E.blockedAt(P.x, P.y, 12)) return false;
+    E.rentPedal(); E.onUse(); if (P.riding || E.rental || Math.hypot(P.x - B.landing.x, P.y - B.landing.y) > 1) return false;
+    return !/"rent"/.test(raw());
+  });
+  test('az idő HUD: a hátralévő idő NAGY számmal; a vízibicikli kirajzolódik (NaN nélkül) mozgásban is, a bódé-jel is', () => {
+    P.money = 500; E.rentPedal(); P.riding.speed = 120; const w = watch(() => { E.drawCity(); E.drawHud(); });
+    return !w.bad && w.texts.some(t => /^🚲 \d:\d\d$/.test(t)) && E.buildDrawList().some(e => e.type === 'boat' && e.ped);
+  });
+  test('átöltöző fülke: E a ruha-panelt nyitja kint; megvett ruhát fel / le lehet venni, a nem megvettet nem (BOLTBAN VEHETED MEG, nem von le pénzt)', () => {
+    at(B.cabin, -B.cabin.w / 2 - 14, 0); if (E.beachTarget(P.x, P.y).kind !== 'fulke') return false;
+    E.onUse(); if (E.menuKind() !== 'ruha' || P.inHouse) return false;
+    P.money = 1000; P.clothSel = 0; E.onUse(); if (P.money !== 1000 || E.wardrobe.zokni || !/BOLTBAN VEHETED/.test(E.hudMsg.text)) return false;
+    E.wardrobe.zokni = true; E.onUse(); if (E.wear.zokni !== 'zokni' || P.money !== 1000) return false; E.onUse(); return !E.wear.zokni;
+  });
+  test('a panelnél (lista / ruha) kint áll a játékos; oldalra lépés bezárja; a BEZÁR sor is', () => {
+    at(B.truck, -B.truck.w / 2 - 20, 0); E.onUse(); const x = P.x, y = P.y; E.keys.ArrowUp = true; E.updatePlayer(0.2); E.keys.ArrowUp = false; if (!E.menuActive() || P.x !== x || P.y !== y) return false;
+    E.keys.ArrowLeft = true; E.updatePlayer(0.1); E.keys.ArrowLeft = false; if (E.menuActive()) return false;
+    E.openIceMenu(); E.onUse(); return !E.menuActive();
+  });
+  test('rajz: a strand, a panelek (fagyi, bérlés) és a teljes térkép STRAND jele NaN nélkül; a súgósor a strandon a valódi E-t mutatja', () => {
+    at(B.loungers[1], 0, 70); const w = watch(() => E.drawCity()); if (w.bad) return false;
+    E.openIceMenu(); const w2 = watch(() => E.drawMenuPanel()); if (w2.bad || !['VANÍLIA', 'EPER', 'CSOKI', 'KÉT GOMBÓC', 'BEZÁR'].every(t => w2.texts.includes(t))) return false; E.closeList();
+    E.openRentMenu(); const w3 = watch(() => E.drawMenuPanel()); if (w3.bad || !w3.texts.includes('3 PERC') || !w3.texts.includes('BEZÁR')) return false; E.closeList();
+    at(B.loungers[1], 0, 20); if (!/napozás/.test(E.controlsHint())) return false;
+    E.openMap(); const w4 = watch(() => E.drawFullMap()); E.closeMap(); return !w4.bad && w4.texts.includes('STRAND');
+  });
+  test('telefonon (568×320) a fagyi- és bérlés-panel a képen belül, a sorok ≥ 24 px', () => {
+    try { window.innerWidth = 568; window.innerHeight = 320; E.resize(); E.openIceMenu(); const M = E.menuLayout(E.W, E.H); const ok1 = M.y + M.h <= E.H && M.rows.every(r => r.h >= 24); E.closeList(); E.openRentMenu(); const M2 = E.menuLayout(E.W, E.H); return ok1 && M2.y + M2.h <= E.H && M2.rows.every(r => r.h >= 24); }
+    finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+})();
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);
