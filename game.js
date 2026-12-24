@@ -2537,8 +2537,13 @@ function yardSpots(Y) {
     feed: Y.feed, gate: Y.gate,
   };
 }
-// az állat helye a t időpontban (most az otthona; a kóborlás külön lépés)
-function yardAnimalPos(Y, i, t) { const a = yardSpots(Y).animals[i]; return { x: a.x, y: a.y, a: 0, cow: a.cow }; }
+// az állat helye a t (world-óra, mp) időpontban: az otthona körül lassan kószál a karámon belül (a hely az idő tiszta függvénye, nincs Math.random);
+// a = a haladás iránya (0 = jobbra, π = balra). A tehén lomhább és kisebb körben jár.
+function yardAnimalPos(Y, i, t) {
+  const h = yardSpots(Y).animals[i], pn = Y.pen, ph = Y.x0 * 0.013 + i * 1.7, f = h.cow ? 0.12 : 0.3;
+  const ax = h.cow ? pn.w / 8 : pn.w / 4 - 6, ay = h.cow ? 5 : pn.h / 4 - 6, u = f * (Number.isFinite(t) ? t : 0) + ph;
+  return { x: h.x + ax * Math.sin(u), y: h.y + ay * Math.sin(u * 0.77 + 1.3), a: Math.cos(u) * ax >= 0 ? 0 : Math.PI, cow: h.cow };
+}
 // a kerítés darabjai: ≤ YARD_FENCE_PIECE hosszú szakaszok, hogy a játékos takarása helyes legyen [{ x1, y1, x2, y2 }]
 function yardFencePieces(Y) {
   const out = [];
@@ -2628,9 +2633,9 @@ function drawYardPlant(sx, sy, p, now, fx) {
   else if (fx && fx.kind === 'arat') drawBigItem(sx, sy - 14 - fx.u * 36, fx.crop, 1.6 + fx.u);
 }
 // egy állat a karámban + állapotjelző szó (ÉHES / TERMEL / KÉSZ + a kész termék)
-function drawYardAnimal(sx, sy, cow, st, i, near) {
+function drawYardAnimal(sx, sy, cow, st, i, near, a) {
   const k = cow ? 1.1 : 0.85, bob = st === 'termel' ? Math.sin(time * 2 + i) * 1 : st === 'kesz' ? -Math.abs(Math.sin(time * 5)) * 3 : 0;
-  ctx.save(); ctx.translate(sx - (cow ? 8 : 0), sy - 8 * k + bob); ctx.scale(k, k); drawAnimalBody(cow, st); ctx.restore();
+  ctx.save(); ctx.translate(sx, sy - 8 * k + bob); ctx.scale(Math.cos(a || 0) < 0 ? -k : k, k); drawAnimalBody(cow, st); ctx.restore();   // balra haladva tükrözve
   const word = st === 'ehes' ? 'ÉHES' : st === 'termel' ? 'TERMEL' : 'KÉSZ', ty = sy - (cow ? 36 : 32);
   if (!near) {                                                                                           // messziről csak egy színes pont (ne zsúfolódjon a felirat)
     if (st !== 'termel') { ctx.fillStyle = st === 'kesz' ? '#ffd95a' : '#e0584b'; ctx.beginPath(); ctx.arc(sx, ty, 5, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
@@ -2658,7 +2663,7 @@ function pushYardItems(list, R) {
       if (plotPhase(p, now) !== 'ures' || fx) list.push({ type: 'tnoveny', wx: z.x, wy: z.y, p, now, fx, key: depthKey(z.x, z.y) });
     });
     const ag = farm[seed] ? farm[seed].animals : null;
-    for (let i = 0; i < ANIMAL_COUNT; i++) { const a = yardAnimalPos(Y, i, wt); list.push({ type: 'tallat', wx: a.x, wy: a.y, cow: a.cow, near: Math.hypot(player.x - a.x, player.y - a.y) < YARD_LABEL_R, st: animalState(ag && ag[i], now), i, key: depthKey(a.x, a.y) }); }
+    for (let i = 0; i < ANIMAL_COUNT; i++) { const a = yardAnimalPos(Y, i, wt); list.push({ type: 'tallat', wx: a.x, wy: a.y, a: a.a, cow: a.cow, near: Math.hypot(player.x - a.x, player.y - a.y) < YARD_LABEL_R, st: animalState(ag && ag[i], now), i, key: depthKey(a.x, a.y) }); }
     list.push({ type: 'tetet', wx: Y.feed.x, wy: Y.feed.y, key: depthKey(Y.feed.x, Y.feed.y) });
   }
 }
@@ -3713,7 +3718,7 @@ function drawCity() {
     }
     else if (e.type === 'tkerites') drawFencePiece(e.f);
     else if (e.type === 'tnoveny') drawYardPlant(sx, sy, e.p, e.now, e.fx);
-    else if (e.type === 'tallat') drawYardAnimal(sx, sy, e.cow, e.st, e.i, e.near);
+    else if (e.type === 'tallat') drawYardAnimal(sx, sy, e.cow, e.st, e.i, e.near, e.a);
     else if (e.type === 'tetet') drawFeedBox(sx, sy);
     else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
@@ -4881,7 +4886,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

@@ -3741,7 +3741,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   // a tanyaudvar (ADR-0030): a játékos az udvar közepén áll; az L zónái világkoordinátában (az állatok 28×28-as „testek”)
   const enter = () => {
     P.inHouse = null; P.riding = null; P.x = (Y.x0 + Y.x1) / 2; P.y = (Y.y0 + Y.y1) / 2;
-    return { r: null, Y, L: { plots: Y.plots, feed: Y.feed, animals: SPOTS.animals.map(a => ({ x: a.x, y: a.y, w: 28, h: 28 })) } };
+    return { r: null, Y, L: { plots: Y.plots, feed: Y.feed, get animals() { return [0, 1, 2].map(i => { const a = E.yardAnimalPos(Y, i, E.worldClock()); return { x: a.x, y: a.y, w: 28, h: 28 }; }); } } };
   };
   const stand = (z, dx = 0, dy = 0) => { P.x = z.x + dx; P.y = z.y + dy; };
   const seeds = []; for (let i = 0; i < 300; i++) seeds.push(World.hash32(i, 91) >>> 0);
@@ -4685,6 +4685,16 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     G.sow(ház.seed, 5, 'repa');
     const utana = db(); delete G.farm[ház.seed];
     return elotte === 0 && utana === 1;
+  })());
+  check('tanyaudvar: az állatok kószálnak (az idővel változik a helyük), a karámon belül maradnak, determinisztikusak', (() => {
+    let moved = 0;
+    for (let i = 0; i < 3; i++) for (let k = 0; k < 400; k++) {
+      const t = k * 7.3, a = G.yardAnimalPos(Y, i, t), b = G.yardAnimalPos(Y, i, t);
+      if (a.x !== b.x || a.y !== b.y || !Number.isFinite(a.x) || !Number.isFinite(a.y)) return false;
+      if (Math.abs(a.x - Y.pen.x) > Y.pen.w / 2 || Math.abs(a.y - Y.pen.y) > Y.pen.h / 2) return false;
+      if (k && Math.hypot(a.x - G.yardAnimalPos(Y, i, t - 7.3).x, a.y - G.yardAnimalPos(Y, i, t - 7.3).y) > 0.5) moved++;
+    }
+    return moved > 600 && Number.isFinite(G.yardAnimalPos(Y, 0, NaN).x) && G.yardAnimalPos(Y, 2, 5).cow === true;
   })());
   check('tanyaudvar: a ház áttetsző, ha az udvarban állsz, kint nem', (() => {
     be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2); const bent = G.houseGhost(ház);
