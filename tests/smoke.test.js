@@ -55,8 +55,7 @@ check('a játékos a World.spawnPoint()-on indul (nem a (0,0)-n), és G.spawnPoi
   return !!g && g.x === SP.x && g.y === SP.y && G.player.x === SP.x && G.player.y === SP.y && (SP.x !== 0 || SP.y !== 0);
 })());
 check('a kezdőpont szabad (blockedAt hamis) és úton van (G.onRoad)', G.blockedAt(SP.x, SP.y, 12) === false && G.onRoad(SP.x, SP.y) === true);
-// Az 5×5 régiós szigeten jelenleg NINCS tó (a legközelebbi a (-3,0) régióban van), a nyilvános World-lekérdezések pedig kint üresek.
-// A tavat vagy csónakot igénylő tesztek ezért a szűretlen generátoron (World.gen) futnak: a játék kódja ugyanaz, csak a világ nagyobb.
+// A szigeten egyetlen tó van: a KÉT közeli tavat igénylő teszt a szűretlen generátoron (World.gen) fut, minden más a szigeten.
 const SZIGET = Object.fromEntries(Object.keys(World.gen).map(k => [k, World[k]]));
 const vegtelen = (fn) => { Object.assign(World, World.gen); try { return fn(); } finally { Object.assign(World, SZIGET); } };
 // egy tó / hegy akadály-körei (a tájból, determinisztikusan): az első talált régió foltja
@@ -79,15 +78,15 @@ function edgeStart(cl, pad) {
   }
   return null;
 }
-check('van tó és hegy a kezdőpont környékén (a tesztek alapja)', !!LAKE && !!PEAKS);
-check('a gyalogos nem tud a tóba sétálni (a tó szélétől a közepe felé)', vegtelen(() => {
+check('van tó és hegy a szigeten (a tesztek alapja)', !!LAKE && !!PEAKS && [LAKE, PEAKS].every(cl => cl.every(c => World.inIsland(c.x, c.y))));
+check('a gyalogos nem tud a tóba sétálni (a tó szélétől a közepe felé)', (() => {
   const s = edgeStart(LAKE, 14); if (!s) return false;
   G.navClear(); G.player.inHouse = null; G.player.riding = null; G.player.x = s.x; G.player.y = s.y;
   G.navSet({ x: s.c.x, y: s.c.y }, [{ x: s.c.x, y: s.c.y }]);
   let ok = true;
   for (let i = 0; i < 120; i++) { G.updatePlayer(0.016); if (LAKE.some(c => Math.hypot(G.player.x - c.x, G.player.y - c.y) < c.r)) ok = false; }
   G.navClear(); G.player.x = SP.x; G.player.y = SP.y; return ok;
-}));
+})());
 check('a jármű nem hajt át a hegyen (a hegy szélétől a csúcs felé gyorsítva)', (() => {
   const s = edgeStart(PEAKS, 40); if (!s) return false;
   const v = { x: s.x, y: s.y, angle: Math.atan2(s.c.y - s.y, s.c.x - s.x), speed: 0, kind: 'auto' };
@@ -95,7 +94,7 @@ check('a jármű nem hajt át a hegyen (a hegy szélétől a csúcs felé gyors�
   for (let i = 0; i < 200; i++) { G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.016); if (PEAKS.some(c => Math.hypot(v.x - c.x, v.y - c.y) < c.r)) ok = false; }
   return ok;
 })());
-check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két oldala között)', vegtelen(() => {
+check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két oldala között)', (() => {
   const x0 = Math.min(...LAKE.map(c => c.x - c.r)) - 60, x1 = Math.max(...LAKE.map(c => c.x + c.r)) + 60;
   const cy = LAKE.reduce((s, c) => s + c.y, 0) / LAKE.length;
   for (const dy of [0, 60, -60, 120, -120, 180, -180]) {
@@ -108,13 +107,13 @@ check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két o
     return Math.hypot(px - b.x, py - b.y) < 25;
   }
   return false;                                           // kell lennie a tavon átvágó, két szabad végpontú szakasznak
-}));
-check('a világjárművek az úton állnak, és van köztük ló és autó is (a kezdőpont körül)', (() => {
-  const v = G.vehiclesIn(SP.x, SP.y, 3000);
-  return v.length > 0 && v.every(x => G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
 })());
-check('a vehiclesIn a World.vehicleSlotsIn helyeit adja (azonos id, hely, irány)', (() => {
-  const a = G.vehiclesIn(SP.x, SP.y, 2500), b = World.vehicleSlotsIn(SP.x, SP.y, 2500);
+check('a világjárművek az úton állnak (a csónak a vízben), és van köztük ló és autó is (a kezdőpont körül)', (() => {
+  const v = G.vehiclesIn(SP.x, SP.y, 3000);
+  return v.length > 0 && v.every(x => x.kind === 'csonak' ? World.inWater(x.x, x.y) : G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
+})());
+check('a vehiclesIn a World.vehicleSlotsIn és boatSlotsIn helyeit adja (azonos id, hely, irány)', (() => {
+  const a = G.vehiclesIn(SP.x, SP.y, 2500), b = [...World.vehicleSlotsIn(SP.x, SP.y, 2500), ...World.boatSlotsIn(SP.x, SP.y, 2500)];
   return a.length === b.length && b.every(s => a.some(v => v.id === s.id && v.x === s.x && v.y === s.y && v.a === s.a && v.angle === s.a && v.speed === 0));
 })());
 check('a mozgatott jármű az új helyén jelenik meg, a vehiclesIn a movedVehicles-t is visszaadja', (() => {
@@ -1233,12 +1232,12 @@ check('drawGround/drawRoads/drawLakes/drawSign léteznek és nem dobnak a kezdő
   if (![G.drawGround, G.drawRoads, G.drawLakes, G.drawSign].every(f => typeof f === 'function')) return false;
   try { G.drawGround(); G.drawLakes(); G.drawRoads(); for (const k of ['telepules', 'seb', 'vege']) G.drawSign(100, 100, k, k === 'telepules' ? 'Almafalva' : k === 'seb' ? '30' : 'Vége'); return true; } catch (e) { console.error(e); return false; }
 })());
-check('a talaj/tó/út rajza egy tó mellett sem dob (a terrainIn ott tavat ad)', vegtelen(() => {
+check('a talaj/tó/út rajza egy tó mellett sem dob (a terrainIn ott tavat ad)', (() => {
   const c = LAKE[0]; G.player.x = c.x + c.r + 40; G.player.y = c.y;
   const T = World.terrainIn(G.player.x, G.player.y, 500);
   try { G.drawGround(); G.drawLakes(); G.drawRoads(); G.drawCity(); } catch (e) { console.error(e); return false; } finally { G.player.x = SP.x; G.player.y = SP.y; }
   return T.lakes.length > 0;
-}));
+})());
 check('egy hegy mellett a rajzlistában van \'hegy\' elem (csúccsal, h magassággal), és a lista kulcs szerint rendezett', (() => {
   const c = PEAKS[0]; G.player.x = c.x + c.r + 40; G.player.y = c.y;
   const list = G.buildDrawList();
@@ -1252,7 +1251,7 @@ check('a kezdőváros körül a rajzlistában van \'tabla\' elem (kind + text), 
   const list = G.buildDrawList(), t = list.filter(e => e.type === 'tabla');
   return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen'].includes(e.kind) && typeof e.text === 'string' && (e.kind === 'vad' || e.kind === 'tehen' ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
 })());
-check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', vegtelen(() => {
+check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', (() => {
   if (typeof G.drawHud !== 'function') return false;
   const texts = []; ctxStub.fillText = (t) => texts.push(String(t));
   const town = World.townAt(SP.x, SP.y);
@@ -1264,7 +1263,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
   const outside = !out && !texts.some(t => town && t === town.name);
   delete ctxStub.fillText; G.player.x = SP.x; G.player.y = SP.y;
   return inTown && outside;
-}));
+})());
 // --- Átkelő állatok (vadveszély): rajzlista, rajz, enyhe ütközés (Task 4) ---
 {
   const crossings = World.crossingsIn(SP.x, SP.y, 20000).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
@@ -1701,7 +1700,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
       reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; G.player.inHouse = { back: { x: SP.x, y: SP.y } };
       drive(v, CLEAR.x, CLEAR.y, 1, 0, 300); const n = pairsN(); reset(); return n === 0;
     })());
-    check('tavon és hegyen nincs keréknyom (a körön belül, ahol nincs út)', vegtelen(() => {
+    check('tavon és hegyen nincs keréknyom (a körön belül, ahol nincs út)', (() => {
       reset(); let ok = true, tested = 0;
       for (const cl of [LAKE, PEAKS]) {
         const c = cl[0], w = c.r * 0.4;
@@ -1711,7 +1710,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
         if (pairsN() !== 0) ok = false; reset();
       }
       return ok && tested >= 1;
-    }));
+    })());
     check('visszatérve az útra az alfa ~6 mp alatt lineárisan 0-ra csökken, utána a pontok törlődnek', (() => {
       if (!CLEAR) return false;
       reset(); const v = car(CLEAR.x, CLEAR.y); G.player.riding = v; drive(v, CLEAR.x, CLEAR.y, 1, 0, 300);
@@ -1790,7 +1789,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
 }
 
 // --- Csónak a tóban: beszállás a partról, vízi vezetés (a vízben marad), kiszállás a part közelében, rajz, hálózat ---
-vegtelen(() => {   // a szigeten nincs tó, ezért a végtelen generátoron
+(() => {   // a sziget tavának csónakjával
   let BOAT = null;                                       // a kezdőponthoz legközelebbi csónak
   for (let r = 4000; r <= 40000 && !BOAT; r += 6000) {
     const bs = World.boatSlotsIn(SP.x, SP.y, r).slice().sort((a, b) => Math.hypot(a.x - SP.x, a.y - SP.y) - Math.hypot(b.x - SP.x, b.y - SP.y));
@@ -1946,7 +1945,7 @@ vegtelen(() => {   // a szigeten nincs tó, ezért a végtelen generátoron
       resetB(); G.player.x = SP.x; G.player.y = SP.y;
       return ok;
     })());
-    check('koppintás csónakban két közeli tónál: a cél a csónak SAJÁT tavába (az összefüggő tó-körök közé) vágódik, nem a közelebbi másik tóba', (() => {
+    check('koppintás csónakban két közeli tónál: a cél a csónak SAJÁT tavába (az összefüggő tó-körök közé) vágódik, nem a közelebbi másik tóba', vegtelen(() => {
       const all = World.circlesIn(SP.x, SP.y, 60000).filter(c => c.kind === 'to' && c.r > 100);
       const clusterOf = (c0) => { const m = [c0], seen = new Set([c0]); for (let i = 0; i < m.length; i++) for (const b of all) if (!seen.has(b) && Math.hypot(m[i].x - b.x, m[i].y - b.y) < m[i].r + b.r) { seen.add(b); m.push(b); } return m; };
       const done = new Set(); let pair = null;
@@ -1971,7 +1970,7 @@ vegtelen(() => {   // a szigeten nincs tó, ezért a végtelen generátoron
       const gl = G.nav.goal, ok = !!gl && World.inWater(gl.x, gl.y) && inA(gl.x, gl.y) && G.nav.pts.every(p => inA(p.x, p.y));
       resetB(); G.player.x = SP.x; G.player.y = SP.y;
       return ok;
-    })());
+    }));
     check('drawBoatSprite nem dob és nincs NaN; a rajzlistában a csónak „boat”, csónakban a saját is', (() => {
       if (typeof G.drawBoatSprite !== 'function') return false;
       const calls = { n: 0, bad: 0 }, names = ['moveTo', 'lineTo', 'ellipse', 'quadraticCurveTo', 'fillRect', 'arc'];
@@ -2000,7 +1999,7 @@ vegtelen(() => {   // a szigeten nincs tó, ezért a végtelen generátoron
       return netOk && drawn && ok;
     })());
   }
-});
+})();
 
 check('teljesítmény: 30 egymást követő buildDrawList + drawGround + drawRoads mozgó játékossal átlag ≤ 6 ms és nem lassabb a baseline-nál (3,88 ms), a régió-cache ≤ 96', (() => {
   G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y;
@@ -3493,11 +3492,11 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   reset(WINTER); G.player.riding = { kind: 'auto', x: F.x, y: F.y, angle: 0, speed: 0, id: 'x' }; check('hóember: járműben nem épül', G.canBuildSnowman() === false);
   reset(WINTER); G.player.inHouse = { rw: 600, rh: 400 }; check('hóember: házban nem épül', G.canBuildSnowman() === false);
   reset(WINTER); G.player.x = SP.x; G.player.y = SP.y; check('hóember: úton nem épül', G.onRoad(SP.x, SP.y) && G.canBuildSnowman() === false);
-  check('hóember: vízben nem épül', vegtelen(() => {
+  check('hóember: vízben nem épül', (() => {
     reset(WINTER); const c = LAKE[0];
     if (!World.inWater(c.x, c.y, 0)) return false;
     G.player.x = c.x; G.player.y = c.y; return G.canBuildSnowman() === false;
-  }));
+  })());
   reset(WINTER); check('hóember: 3 E → s == 3, közben üzenetek', (() => {
     G.onUse(); const a = G.snowmen.length === 1 && G.snowmen[0].s === 1 && /1\/3/.test(G.hudMsg.text);
     G.onUse(); const b = G.snowmen.length === 1 && G.snowmen[0].s === 2 && /2\/3/.test(G.hudMsg.text);

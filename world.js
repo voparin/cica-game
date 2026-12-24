@@ -538,6 +538,36 @@
   const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya');   // a városi speciálisok
   const VILLAGE_NEED = ['bolt', 'tanya', 'tanya'];   // a falu kötelező épületei, ebben a sorrendben
   const MIN_SPECIAL = 3;
+  // --- ipari negyed: a város gyárai csoportosan, a csomóponttól nyugatra ('w') vagy keletre ('e') állnak; az oldal a régió hash-éből jön ---
+  const industrialSide = (rx, ry) => (rand01(rx, ry, 8) < 0.5 ? 'w' : 'e');
+  const FACTORY_SHARE = 0.4, FACTORY_ON_SIDE = 0.6;      // a házak ennyi része gyár (5 → 2, 7 → 3); a gyárak legalább ekkora része az ipari oldalon
+  // A kiosztás négy lépése, mind a `swap(i, type)`-on át (az ellenőrzi a takarást, sikertelen cserénél a ház marad):
+  // 1) gyárak az ipari oldalon (ha nem fér, részben a túloldalon), 2) a túloldali fölös gyár más típust kap, 3) legalább 2 különböző egyéb speciális, 4) marad lakóház.
+  function industrialize(out, swap, N, side) {
+    const n = out.length, need = Math.round(n * FACTORY_SHARE);
+    const on = (h) => (h.x < N.x ? 'w' : 'e') === side, plant = (h) => h.type === 'gyar', other = (h) => !plant(h) && h.type !== 'lakohaz';
+    const count = (f) => out.reduce((k, h) => k + (f(h) ? 1 : 0), 0), ofType = (t) => count((h) => h.type === t);
+    const kinds = () => new Set(out.filter(other).map((h) => h.type));
+    const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y);
+    const sideOk = () => count((h) => plant(h) && on(h)) >= FACTORY_ON_SIDE * count(plant);
+    const missing = (h) => {                             // a még hiányzó egyéb típusok, a seedből választott sorrendben
+      const used = kinds(), pool = SPECIAL_TYPES.filter((t) => t !== 'gyar' && !used.has(t)), k = pool.length ? h.seed % pool.length : 0;
+      return pool.slice(k).concat(pool.slice(0, k));
+    };
+    // az első sikeres csere: a jelöltek a rank szerint (−1: nem jelölt), azon belül a központtól mért távolság és a seed szerint
+    const change = (rank, types) => {
+      const order = out.map((h, i) => ({ i, h, k: rank(h) })).filter((e) => e.k >= 0).sort((a, b) => a.k - b.k || dist(a.h) - dist(b.h) || a.h.seed - b.h.seed);
+      return order.some((e) => types(e.h).some((t) => swap(e.i, t)));
+    };
+    // mennyire nélkülözhető a ház: fölös lakóház (0), ismétlődő egyéb (1), az utolsó lakóház / egyedi egyéb (2)
+    const spare = (h) => (h.type === 'lakohaz' ? (ofType('lakohaz') > 1 ? 0 : 2) : ofType(h.type) > 1 ? 1 : 2);
+    while (count((h) => plant(h) && on(h)) < need && change((h) => (on(h) && !plant(h) ? spare(h) : -1), () => ['gyar']));
+    // ha a takarás miatt az ipari oldalon nem fér el mind, a maradék a túloldalra kerül, amíg az arány engedi
+    while (count(plant) < need && count((h) => plant(h) && on(h)) >= FACTORY_ON_SIDE * (count(plant) + 1) && change((h) => (!on(h) && !plant(h) ? spare(h) : -1), () => ['gyar']));
+    while (!sideOk() && change((h) => (plant(h) && !on(h) ? 0 : -1), (h) => missing(h).concat('lakohaz')));
+    while (kinds().size < Math.min(2, n - need) && change((h) => (plant(h) ? (!on(h) && count(plant) > need ? 0 : -1) : spare(h) < 2 ? spare(h) : -1), missing));
+    if (n > MIN_SPECIAL && !ofType('lakohaz')) change((h) => (!other(h) ? -1 : ofType(h.type) > 1 ? 0 : kinds().size > (n > 5 ? 2 : 1) ? 1 : -1), () => ['lakohaz']);
+  }
   function buildTownHouses1(rx, ry) {
     const raw = townHouses0(rx, ry);
     if (!raw.length) return raw;
@@ -550,7 +580,7 @@
       && !others.some((o) => near(o, H) && (coversDoor(o, H) || coversDoor(H, o)));
     const swap = (i, type) => {   // az i. ház típusának cseréje; igaz, ha sikerült (különben a ház marad)
       const o = out[i];
-      for (const hh of [null, SPECIAL_H_MIN]) {   // először a seedből adódó magasság, aztán a legkisebb
+      for (const hh of [null, type === 'lakohaz' ? HOUSE_H_MIN : SPECIAL_H_MIN]) {   // először a seedből adódó magasság, aztán a legkisebb
         const H = makeHouse(o.x, o.y, o.w, o.h, o.seed, rx, ry, type);
         if (hh !== null) H.height = hh;
         if (fits(H, o)) { out[i] = H; return true; }
@@ -581,13 +611,7 @@
         for (let j = 0; j < list.length; j++) if (swap(i, list[(k + j) % list.length])) break;   // a seedből választott típus, ha nem fér, a következő
       }
     }
-    if (specials() >= MIN_SPECIAL && typesOf().size < 2) {   // ≥ 3 speciális, de mind ugyanaz a típus: az egyik (a legtávolabbi) más típust kap
-      const only = [...typesOf()][0];
-      const order = out.map((h, i) => i).filter((i) => out[i].type !== 'lakohaz')
-        .sort((a, b) => (Math.hypot(out[b].x - N.x, out[b].y - N.y) - Math.hypot(out[a].x - N.x, out[a].y - N.y)) || (out[a].seed - out[b].seed));
-      const alt = SPECIAL_TYPES.filter((t) => t !== only);
-      done: for (const i of order) for (let j = 0; j < alt.length; j++) if (swap(i, alt[(out[i].seed + j) % alt.length])) break done;
-    }
+    industrialize(out, swap, N, industrialSide(rx, ry));
     return out;
   }
   const townHouses1 = lru(160, buildTownHouses1);
@@ -696,9 +720,33 @@
     }
     return P;
   }
+  // --- a sziget tava: a véges szigeten legalább egy tónak lennie kell, különben a csónak elérhetetlen (ADR-0022) ---
+  // Egy szigeti nem-város régió mindenképp tavat kap: előbb a kezdő várostól legalább 2 régióra lévők, azok közül a szándékoltan
+  // tavasak, majd a hash szerint. Az első hely nyer, ahol az egész tó elfér az utak és városok között, és körbejárható szárazföld
+  // (ISLE_LAKE_PAD) marad a part és a tenger között. Csak a régiókból és az utakból számol, így nincs körkörös függés.
+  const ISLE_LAKE_PAD = 150, ISLE_LAKE_TRIES = 200;
+  let isleLake;                                          // a kész folt, null: sehol sem fér el, undefined: még nem számoltuk
+  function forcedLake() {
+    if (isleLake !== undefined) return isleLake;
+    const list = [], lo = C.ISLAND_MIN * C.REGION + ISLE_LAKE_PAD, hi = (C.ISLAND_MAX + 1) * C.REGION - ISLE_LAKE_PAD;
+    for (let rx = C.ISLAND_MIN; rx <= C.ISLAND_MAX; rx++) for (let ry = C.ISLAND_MIN; ry <= C.ISLAND_MAX; ry++) {
+      const reg = regionAt(rx, ry);
+      if (!reg.town) list.push({ rx, ry, k: (Math.max(Math.abs(rx), Math.abs(ry)) >= 2 ? 0 : 2) + (reg.type === 'to' ? 0 : 1) + rand01(rx, ry, 9) });
+    }
+    list.sort((a, b) => a.k - b.k);
+    for (const { rx, ry } of list) for (let k = 0; k < ISLE_LAKE_TRIES; k++) {
+      const P = placeShape('to', rx, ry, k);
+      if (P.lakes.every((c) => c.x - c.r >= lo && c.x + c.r <= hi && c.y - c.r >= lo && c.y + c.r <= hi && partFits(c.x, c.y, c.r))) return (isleLake = P);
+    }
+    return (isleLake = null);
+  }
   function buildCandidate(rx, ry) {
     const reg = regionAt(rx, ry);
     if (reg.town) return null;
+    if (rx >= C.ISLAND_MIN && rx <= C.ISLAND_MAX && ry >= C.ISLAND_MIN && ry <= C.ISLAND_MAX) {
+      const L = forcedLake();
+      if (L && L.rx === rx && L.ry === ry) return L;
+    }
     const tries = (type) => {
       for (let k = 0; k < C.PATCH_TRIES; k++) {
         const P = placeShape(type, rx, ry, k);
@@ -1301,7 +1349,7 @@
   const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, lightsIn, terrainIn, circlesIn });
 
   const World = {
-    hash32, rand01, C, regionOf, regionAt, cacheSize, islandBounds, inIsland, townsOnIsland, gen,
+    hash32, rand01, C, regionOf, regionAt, cacheSize, islandBounds, inIsland, townsOnIsland, industrialSide, gen,
     townAt: isleTownAt, townKindAt: isleTownKindAt, roadsNear: isleRoadsNear, roadDist: isleRoadDist, onRoad: isleOnRoad,
     housesIn: isleHousesIn, treesIn: isleTreesIn, vehicleSlotsIn: isleVehicleSlotsIn, boatSlotsIn: isleBoatSlotsIn,
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
