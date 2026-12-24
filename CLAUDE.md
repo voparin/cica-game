@@ -133,10 +133,13 @@ követi.
 - Falu, tanya, eladás (ADR-0027): a `world.js`-ben a település típusa `'varos' | 'falu'` (`townKindAt(x, y)`, `C.VILLAGE_PROB` 40%,
   `VILLAGE_R_MIN/MAX` 220–300; a (0,0) kezdő település mindig város). A falu alaprajza `villagePlan(rx, ry)` (főutca + kereszt-utca +
   rövid déli utca, két házsor, ~4 ház; a sugár a csatlakozó utakhoz igazodik), a házak `buildVillageHouses`, a típus `villageType(seed)`
-  (lakóház ~60%, tanya ~25%, bolt ~15%), kötelező: 1 bolt + 2 tanya (`VILLAGE_NEED`; a `townHouses1` falunál ezt osztja ki). A `tanya`
-  háztípus csak faluban van (`HOUSE_TYPES`, nem „speciális” a városi kiosztásban; gabonasiló a `HOUSE_FEATURES`-ben). A `game.js` tanyája:
-  `roomFor('tanya')` (`farm: true`), `farmLayout(rw, rh)` (6 ágyás, 2 tyúkól, istálló, takarmányláda, kijárat – egy elrendezés-forrás: rajz,
-  `onUse`, koppintás), `drawFarm`. Állapot: `farm[houseSeed] = { plots: [{ crop, t0, watered } | null ×6], animals: [{ fed, ready } ×3] }`,
+  (lakóház ~60%, tanya ~25%, bolt ~15%), kötelező: 1 bolt + 2 tanya (a `townHouses1` falu-ága osztja ki: a **tanyák az északi sorba** kerülnek, a déli sorban nincs tanya; ADR-0030). A `tanya`
+  háztípus csak faluban van (`HOUSE_TYPES`, nem „speciális” a városi kiosztásban; gabonasiló a `HOUSE_FEATURES`-ben). A tanya belseje lakószoba (`roomFor('tanya')` berendezett); a gazdaság a **szabadtéri
+  udvaron** van (ADR-0030, felváltja a szoba-alapú tanyát): `World.farmyardOf(house)` (kerítéses udvar a ház mögött: 6 ágyás, karám, takarmányláda, kapu; `null`, ha nem fér;
+  befagyasztott, megosztott), a `game.js`-ben `yardsNear`/`yardSpots` (egy elrendezés-forrás: rajz, `E`, koppintás, állatok), `drawYards` (talaj) + `pushYardItems`
+  (`'tkerites'`/`'tnoveny'`/`'tallat'`/`'tetet'` a rajzlistában), `houseGhost` (a tanya-ház áttetsző az udvarban), `fenceRectsOf`/`yardFenceRects`/`collideFences` (kerítés-akadály; a
+  `collectObstacles` `rects` kulcsa, a kapun át út vezet), `yardTarget` (az `onUse` kint: ágyás / állat / láda, `YARD_RANGE` 36), `yardAnimalPos(Y, i, t)` (kószálás, az idő tiszta függvénye),
+  a vetőmag-menü kint is (`player.seedYard`). **Új udvari elemet a `yardSpots`-ba, a `pushYardItems`-be és az akadályok közé vegyél fel.** Állapot: `farm[houseSeed] = { plots: [{ crop, t0, watered } | null ×6], animals: [{ fed, ready } ×3] }`,
   minden idő `worldClock`-időbélyeg (a növény kint is nő; nincs büntetés), a `farmNow()` a visszaugró órához igazítja. `PLANT` (répa 40 /
   paradicsom 60 / uborka 80 mp), `sow`/`waterPlot`/`harvestPlot`/`plotPhase`; `ANIMALS` (2 tyúk 45 mp → tojás, tehén 90 mp → tej),
   `feedAnimal` (takarmány a ládából, a kézben)/`collectAnimal`/`animalState`; vetőmag-menü `menuKind() === 'mag'`. **Eladás:** a

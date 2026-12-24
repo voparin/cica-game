@@ -1,6 +1,6 @@
 # Szabadtéri tanyaudvar (0.29.0) – tervezet
 
-Dátum: 2026-12-24 · Állapot: **tervezet, jóváhagyásra vár** · Előzmény: ADR-0027 (szoba-alapú tanya), ADR-0029 (sziget)
+Dátum: 2026-12-24 · Állapot: **megvalósítva (0.29.0)**; a karám nem kap külön szilárd belső kerítést, a tanya-ház áttetsző az udvarban (lásd ADR-0030) · Előzmény: ADR-0027 (szoba-alapú tanya), ADR-0029 (sziget)
 
 ## Döntések (a felhasználó válaszai)
 1. **Elhelyezés:** minden tanya-háznak **saját udvara van a háta mögött** (nem közös udvar a falu szélén).
