@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.29.1 – 2026-12-24
+
+- Javítás: az udvaron a súgósor az `E` valódi hatását mutatja (ágyás / állat / takarmány), nem a „tárgy letétele” szöveget.
+- Javítás: gyűjtéskor a termék (tojás, tej) az udvaron is felszáll az állat fölött.
+- Dokumentáció: az ADR-0027 státusza jelzi, hogy a szoba-alapú tanyát az ADR-0030 váltotta fel.
+
 ## 0.28.1 – 2026-12-24
 
 - Javítás: házban is van térkép-gomb (🗺️, jobb felül a Belépés-gomb alatt): koppintásra a teljes térkép megnyílik (csak megnézni).

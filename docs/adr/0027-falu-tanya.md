@@ -1,6 +1,6 @@
 # ADR-0027: Falvak, tanya (vetés, öntözés, aratás, állatok) és eladás a boltban
 
-- **Státusz:** Elfogadva
+- **Státusz:** Elfogadva; a szoba-alapú tanya részben felváltva: [ADR-0030](0030-tanyaudvar.md)
 - **Dátum:** 2026-12-24
 
 ## Kontextus

@@ -35,7 +35,9 @@ setTouchMode(touchMode);
 // a vezérlés-súgó szövege: asztalon nyilak + E, telefonon koppintás + E-gomb
 function controlsHint() {
   const snow = World.seasonInfo(cycleClock()).id === 3 && !player.inHouse && !player.riding && !player.holding;
-  const act = isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
+  const yt = !player.inHouse && !player.riding && !menuActive() ? yardTarget(player.x, player.y) : null;   // az udvaron az E az ágyást / állatot / ládát használja (ezt mutatja a súgó is)
+  const act = menuActive() ? 'kiválasztott sor' : yt ? (yt.kind === 'plot' ? 'ágyás' : yt.kind === 'animal' ? 'állat' : 'takarmány')
+    : isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
 // az E-gomb (DOM) az onUse()-t hívja; az első érintésre teljes képernyő (ahol a böngésző engedi)
@@ -2663,7 +2665,8 @@ function pushYardItems(list, R) {
       if (plotPhase(p, now) !== 'ures' || fx) list.push({ type: 'tnoveny', wx: z.x, wy: z.y, p, now, fx, key: depthKey(z.x, z.y) });
     });
     const ag = farm[seed] ? farm[seed].animals : null;
-    for (let i = 0; i < ANIMAL_COUNT; i++) { const a = yardAnimalPos(Y, i, wt); list.push({ type: 'tallat', wx: a.x, wy: a.y, a: a.a, cow: a.cow, near: Math.hypot(player.x - a.x, player.y - a.y) < YARD_LABEL_R, st: animalState(ag && ag[i], now), i, key: depthKey(a.x, a.y) }); }
+    for (let i = 0; i < ANIMAL_COUNT; i++) { const a = yardAnimalPos(Y, i, wt); const afx = farmFx && farmFx.seed === seed && farmFx.i === i && farmFx.kind === 'termek' && time - farmFx.t >= 0 && time - farmFx.t < FARM_FX_T ? { crop: farmFx.crop, u: (time - farmFx.t) / FARM_FX_T } : null;   // gyűjtés: a termék felszáll
+      list.push({ type: 'tallat', afx, wx: a.x, wy: a.y, a: a.a, cow: a.cow, near: Math.hypot(player.x - a.x, player.y - a.y) < YARD_LABEL_R, st: animalState(ag && ag[i], now), i, key: depthKey(a.x, a.y) }); }
     list.push({ type: 'tetet', wx: Y.feed.x, wy: Y.feed.y, key: depthKey(Y.feed.x, Y.feed.y) });
   }
 }
@@ -3718,7 +3721,7 @@ function drawCity() {
     }
     else if (e.type === 'tkerites') drawFencePiece(e.f);
     else if (e.type === 'tnoveny') drawYardPlant(sx, sy, e.p, e.now, e.fx);
-    else if (e.type === 'tallat') drawYardAnimal(sx, sy, e.cow, e.st, e.i, e.near, e.a);
+    else if (e.type === 'tallat') { drawYardAnimal(sx, sy, e.cow, e.st, e.i, e.near, e.a); if (e.afx) drawBigItem(sx, sy - 24 - e.afx.u * 40, e.afx.crop, 1.4 + e.afx.u); }
     else if (e.type === 'tetet') drawFeedBox(sx, sy);
     else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
