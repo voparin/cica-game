@@ -1611,7 +1611,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
     if (!hasT || !road) return false;
     const c = G.traffic.cars[0]; if (!c) return false;
     const o = G.collectObstacles(c.x, c.y, 100);
-    return Object.keys(o).every(k => ['houses', 'trees', 'circles'].includes(k)) && G.blockedAt(c.x, c.y, 12) === false;
+    return Object.keys(o).every(k => ['houses', 'trees', 'circles', 'rects'].includes(k)) && G.blockedAt(c.x, c.y, 12) === false;
   })());
   check('teljesítmény: a forgalom lépése (updateTraffic + checkTrafficHits) 1280×720-ban és 3840×2160-ban is átlag ≤ 2 ms / képkocka', (() => {
     if (!hasT) return false;
