@@ -2,7 +2,11 @@
 // A világgenerátor (world.js) tesztje: tiszta függvények, böngésző nélkül.
 // Futtatás: node tests/world.test.js   (kilépési kód 0 = minden rendben, függőség nélkül)
 
-const World = require('../world.js');
+const Sziget = require('../world.js');
+// A nyilvános lekérdezések a véges szigetre (5×5 régió) szűrnek; a generátor viszont végtelen maradt, és az invariánsai (házak, utak,
+// táj, táblák…) nagy mintán ellenőrizhetők igazán. Ezért a régi tesztek a szűretlen generátort (World.gen) nézik – ugyanazokkal a
+// küszöbökkel –, a sziget szűrését és a kettő egyezését a fájl végi „véges sziget” blokk.
+const World = { ...Sziget, ...Sziget.gen };
 
 let failed = 0;
 function check(name, cond) { console.log(`${cond ? '✓' : '✗'} ${name}`); if (!cond) failed++; }
@@ -970,6 +974,84 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   }));
   check('nem értelmezhető t = 0', JSON.stringify(World.dayInfo(NaN)) === JSON.stringify(World.dayInfo(0)) && JSON.stringify(World.seasonInfo(Infinity)) === JSON.stringify(World.seasonInfo(0)));
   check('nem módosít megosztott objektumot (új objektumot ad)', World.dayInfo(5) !== World.dayInfo(5) && World.seasonInfo(5) !== World.seasonInfo(5));
+}
+
+// --- véges sziget: a nyilvános lekérdezések az 5×5 régióra szűrnek (a generátor – World.gen – végtelen marad) ---
+{
+  const S = Sziget, C = S.C, x0 = -3600, y0 = -3600, x1 = 5400, y1 = 5400;
+  const G = S.gen || {}, B = S.islandBounds ? S.islandBounds() : {}, T = S.townsOnIsland ? S.townsOnIsland() : [];
+  const bent = (x, y, m = 0) => x >= x0 + m && x <= x1 - m && y >= y0 + m && y <= y1 - m;
+  const LISTAK = ['housesIn', 'treesIn', 'roadsNear', 'signsIn', 'vehicleSlotsIn', 'boatSlotsIn', 'crossingsIn', 'lightsIn', 'circlesIn'];
+  const FOLTOK = ['lakes', 'peaks', 'woods', 'fields'];
+  const jo = !!(S.gen && S.inIsland && S.islandBounds && S.townsOnIsland);   // hiányzó API: a többi ellenőrzés is bukjon, ne dobjon
+  check('sziget: ISLAND_MIN/MAX = −2/2, islandBounds = [−3600, 5400)²', C.ISLAND_MIN === -2 && C.ISLAND_MAX === 2 && B.x0 === x0 && B.y0 === y0 && B.x1 === x1 && B.y1 === y1);
+  check('sziget: inIsland a határon (félig nyílt) és a margóval (negatívval is)', jo && S.inIsland(x0, y0) && !S.inIsland(x0 - 0.01, 0) && S.inIsland(x1 - 0.01, y1 - 0.01)
+    && !S.inIsland(x1, 0) && !S.inIsland(0, y1) && S.inIsland(x0 + 50, 0, 50) && !S.inIsland(x0 + 49, 0, 50) && !S.inIsland(x1 - 49, 0, 50) && S.inIsland(x1 + 10, 0, -20) && !S.inIsland(NaN, 0));
+  check('sziget: townsOnIsland – ≥ 8 település, ≥ 2 falu, ≥ 2 város, a korongjuk teljesen a szigeten', T.length >= 8 && T.filter((t) => t.kind === 'falu').length >= 2 && T.filter((t) => t.kind === 'varos').length >= 2
+    && T.every((t) => bent(t.x, t.y, t.r)));
+  check('sziget: townsOnIsland pontosan a 25 régió települései, a mezők a regionAt-ból; cache-elt', jo && (() => {
+    let n = 0;
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+      const g = S.regionAt(a, b), t = T.find((q) => q.rx === a && q.ry === b);
+      if (!g.town) { if (t) return false; continue; }
+      n++; if (!t || t.name !== g.town.name || t.kind !== g.town.kind || t.r !== g.town.r || t.x !== g.node.x || t.y !== g.node.y) return false;
+    }
+    return n === T.length && S.townsOnIsland() === T;
+  })());
+  check('sziget: a (0,0) kezdő település város, a spawn a szigeten, ott', (() => { const t = T.find((q) => q.rx === 0 && q.ry === 0), p = S.spawnPoint(); return !!t && t.kind === 'varos' && S.inIsland(p.x, p.y, 1000) && S.townAt(p.x, p.y).name === t.name; })());
+  const ures = (x, y, r) => LISTAK.every((k) => S[k](x, y, r).length === 0) && FOLTOK.every((k) => S.terrainIn(x, y, r)[k].length === 0)
+    && S.townAt(x, y) === null && S.townKindAt(x, y) === null && !S.onRoad(x, y) && !S.inWater(x, y) && S.nearestShore(x, y, 0) === null;
+  check('sziget: 200 kinti ponton (és a hozzájuk tartozó, a szigetig nem érő sugárral) minden lekérdezés üres / null', jo && (() => {
+    for (let i = 0, n = 0; n < 200; i++) {
+      const x = -9000 + S.rand01(i, 1, 5) * 20000, y = -9000 + S.rand01(i, 2, 5) * 20000;
+      const d = Math.max(x0 - x, x - x1, y0 - y, y - y1); if (d <= 0) continue;
+      n++; if (!ures(x, y, Math.min(d - 1e-6, 1500))) return false;
+    }
+    return true;
+  })());
+  check('sziget: közvetlenül a parton túl is üres (r = 0 és 5 px-re 4 px sugár)', jo && (() => {
+    for (let s = -3600; s <= 5400; s += 60) for (const [x, y] of [[x0 - 5, s], [x1 + 5, s], [s, y0 - 5], [s, y1 + 5]]) if (!ures(x, y, 4) || !ures(x, y, 0)) return false;
+    return true;
+  })());
+  const bentiEl = (id) => { const [k, a, b] = id.split('_').map((v, i) => (i ? Number(v) : v)); return Math.max(Math.abs(a), Math.abs(b)) <= 2 && (k === 'u' || (k === 'e' ? a : b) < 2); };
+  check('sziget: egyetlen elem sem lóg ki (ház, fa, út, jármű, csónak, tábla, lámpa, átkelő)', jo && (() => {
+    const q = (k) => S[k](900, 900, 9000);
+    return LISTAK.every((k) => k === 'boatSlotsIn' || q(k).length > 0)   // (csónak: az 5×5 régióban nincs tó)
+      && q('housesIn').every((h) => bent(h.x, h.y, 0) && bent(h.x - h.w / 2, h.y - h.h / 2) && bent(h.x + h.w / 2, h.door.y))
+      && q('treesIn').every((t) => bent(t.x, t.y, t.r)) && q('roadsNear').every((o) => bentiEl(o.id) && o.pts.every((p) => bent(p.x, p.y, o.w / 2)))
+      && q('vehicleSlotsIn').every((v) => bent(v.x, v.y, 40)) && q('boatSlotsIn').every((v) => bent(v.x, v.y, 34)) && q('crossingsIn').every((c) => bent(c.x, c.y) && bentiEl(c.road))
+      && q('signsIn').every((s) => bent(s.x, s.y)) && q('lightsIn').every((l) => l.poles.every((p) => bent(p.x, p.y)));
+  })());
+  check('sziget: a határon át vezető országút nincs, és járműve, átkelője, táblája sem marad', jo && (() => {
+    let kint = 0;
+    for (let s = -3600; s <= 5400; s += 300) for (const [x, y] of [[x0, s], [x1, s], [s, y0], [s, y1]]) {
+      kint += G.roadsNear(x, y, 400).filter((o) => !bentiEl(o.id)).length;
+      if (S.roadsNear(x, y, 400).some((o) => !bentiEl(o.id) || o.pts.some((p) => !bent(p.x, p.y)))) return false;
+    }
+    const el = (id) => /[es]_-?\d+_-?\d+/.exec(id)[0];
+    return kint > 0 && ['vehicleSlotsIn', 'signsIn', 'crossingsIn'].every((k) => S[k](900, 900, 9000).every((o) => bentiEl(el(o.id))));
+  })());
+  check('sziget: a benti elemek pontosan a generátoréi (azonos objektumok, azonos sorrend, semmi sem veszik el)', jo && (() => {
+    const eq = (a, b) => a.length === b.length && a.every((o, i) => o === b[i]);
+    // a teljes szigeten (a sarok 6364 px-re van; nagyobb sugárnál a gyorsítótár kiejtene régiókat, és az azonosság elveszne): a nyilvános lista = a generátor listája a kilógók nélkül
+    const kell = {
+      housesIn: (h) => bent(h.x, h.y), treesIn: (t) => bent(t.x, t.y, t.r), roadsNear: (o) => bentiEl(o.id), lightsIn: (l) => bent(l.x, l.y),
+      vehicleSlotsIn: (v) => bentiEl(v.id.slice(2)), crossingsIn: (c) => bentiEl(c.road), signsIn: (s) => bentiEl(/[es]_-?\d+_-?\d+/.exec(s.id)[0]),
+      boatSlotsIn: (b) => bent(b.x, b.y, 40), circlesIn: (c) => bent(c.x, c.y, -c.r) && Math.hypot(Math.max(x0 - c.x, 0, c.x - x1), Math.max(y0 - c.y, 0, c.y - y1)) < c.r,
+    };
+    for (const [x, y, r] of [[900, 900, 6400], [900, 900, 1500], [-3500, 5300, 1500]]) for (const k of LISTAK) if (!eq(S[k](x, y, r), G[k](x, y, r).filter(kell[k]))) { console.log(`  (eltérés: ${k} ${x},${y},${r})`); return false; }
+    const a = S.terrainIn(900, 900, 2500), b = G.terrainIn(900, 900, 2500);
+    return FOLTOK.every((k) => eq(a[k], b[k])) && S.roadDist(900, 900).road === G.roadDist(900, 900).road;
+  })());
+  check('sziget: a víz és az akadályok a szigeten belül ugyanazok, mint a generátorban (a határon átlógó tó sem csonkul)', jo && (() => {
+    for (let x = x0 + 1; x < x1; x += 90) for (let y = y0 + 1; y < y1; y += 90) if (S.inWater(x, y, 22) !== G.inWater(x, y, 22) || S.circlesIn(x, y, 0).length !== G.circlesIn(x, y, 0).length) return false;
+    return true;
+  })());
+  check('sziget: a nearestShore a szigeten kívülre nem ad pontot', jo && (() => {
+    let n = 0;
+    for (let s = -3600; s < 5400; s += 200) for (const [x, y] of [[x0 + 2, s], [x1 - 2, s], [s, y0 + 2], [s, y1 - 2]]) { const p = S.nearestShore(x, y, 120); if (p) { n++; if (!S.inIsland(p.x, p.y)) return false; } }
+    return n > 0;
+  })());
 }
 
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }

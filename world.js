@@ -17,6 +17,7 @@
   // Hangolható állandók (px-ben, ha nincs másképp jelölve)
   const C = {
     REGION: 1800,                         // egy régió oldala
+    ISLAND_MIN: -2, ISLAND_MAX: 2,        // a sziget régióindexei (rx, ry ∈ [MIN, MAX]): 5×5 régió
     LEAD: 450,                            // az út bevezető szakasza a nem-város régióban (a csomópont és a régióhatár között)
     NODE_U_MIN: 0.3, NODE_U_MAX: 0.7,     // a régió csomópontjának eltolása a régión belül (x és y külön)
     TOWN_PAIR_PROB: 1, TOWN_ODD_PROB: 0.15,   // páros (rx+ry) régió mindig város, páratlan 15%
@@ -241,9 +242,9 @@
   }
 
   // a legközelebbi út középvonalának távolsága (és az út); út nélkül {d: Infinity, road: null}
-  function roadDist(x, y) {
+  function roadDist(x, y, roads = roadsNear) {
     let bestD = Infinity, best = null;
-    for (const road of roadsNear(x, y, C.REGION)) {
+    for (const road of roads(x, y, C.REGION)) {
       const bx = boxOf(road);   // a doboza a mostani legjobbnál messzebb van: nem lehet közelebb
       if (Math.hypot(Math.max(bx.a - x, 0, x - bx.c), Math.max(bx.b - y, 0, y - bx.d)) >= bestD) continue;
       const pts = road.pts;
@@ -861,9 +862,10 @@
     if (vehCache.size > ROAD_CACHE) vehCache.delete(vehCache.keys().next().value);
     return v;
   };
-  function vehicleSlotsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben parkoló járművek (megosztott objektumok – ne módosítsd)
+  // `roads`: az út-lekérdezés (a sziget a saját, szűrt változatát adja át)
+  function vehicleSlotsIn(cx, cy, r, roads = roadsNear) {   // a (cx,cy) körüli r sugarú körben parkoló járművek (megosztott objektumok – ne módosítsd)
     const out = [];
-    for (const road of roadsNear(cx, cy, r + 60)) {
+    for (const road of roads(cx, cy, r + 60)) {
       if (road.kind !== 'ut') continue;
       for (const v of vehiclesOf(road)) if (Math.hypot(v.x - cx, v.y - cy) <= r) out.push(v);
     }
@@ -988,9 +990,9 @@
     if (crossCache.size > ROAD_CACHE) crossCache.delete(crossCache.keys().next().value);
     return v;
   };
-  function crossingsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben lévő átkelők (megosztott objektumok – ne módosítsd)
+  function crossingsIn(cx, cy, r, roads = roadsNear) {   // a (cx,cy) körüli r sugarú körben lévő átkelők (megosztott objektumok – ne módosítsd)
     const out = [];
-    for (const road of roadsNear(cx, cy, r + 60)) {
+    for (const road of roads(cx, cy, r + 60)) {
       if (road.kind !== 'ut') continue;
       for (const c of crossingsOf(road)) if (Math.hypot(c.x - cx, c.y - cy) <= r) out.push(c);
     }
@@ -1239,10 +1241,73 @@
     return { x: best.x, y: best.y };
   }
 
+  // --- a véges sziget: a generátor végtelen marad, csak a NYILVÁNOS lekérdezések szűrnek a szigetre ---
+  // A fenti függvények egymást a szűretlen változatban hívják, ezért a szigeten minden pontosan ugyanott van, mint a végtelen
+  // világban. A szűrés új tömböt ad ugyanazokkal a (megosztott) objektumokkal; a gyorsítótárazott objektumokat nem módosítja.
+  // A települések teljesen a saját régiójukban vannak, az országutak a két végponti régiójuk között futnak: a kivezető él
+  // (az egyik végpontja kint van) egészében kimarad, a járműveivel, átkelőivel és tábláival együtt.
+  const ISLE = Object.freeze({ x0: C.ISLAND_MIN * C.REGION, y0: C.ISLAND_MIN * C.REGION, x1: (C.ISLAND_MAX + 1) * C.REGION, y1: (C.ISLAND_MAX + 1) * C.REGION });
+  const BOAT_EDGE = 40;                                  // a csónak (fél hossza 34 px) legalább ennyire a sziget szélétől
+  const islandBounds = () => ({ x0: ISLE.x0, y0: ISLE.y0, x1: ISLE.x1, y1: ISLE.y1 });
+  // a pont a szigeten van-e, a szélétől legalább `margin` px-re (negatív margó: a parton túlra is kiterjed); félig nyílt, mint a régiók
+  const inIsland = (x, y, margin = 0) => x >= ISLE.x0 + margin && x < ISLE.x1 - margin && y >= ISLE.y0 + margin && y < ISLE.y1 - margin;
+  const islandRegion = (rx, ry) => rx >= C.ISLAND_MIN && rx <= C.ISLAND_MAX && ry >= C.ISLAND_MIN && ry <= C.ISLAND_MAX;
+  // egy w×h-s téglalap (kör: w = h = 0) legközelebbi szárazföldi távolsága < r: a kör / téglalap ráér a szigetre
+  const reaches = (x, y, r, w = 0, h = 0) => inIsland(x, y)
+    || Math.hypot(Math.max(ISLE.x0 - x - w / 2, 0, x - w / 2 - ISLE.x1), Math.max(ISLE.y0 - y - h / 2, 0, y - h / 2 - ISLE.y1)) < r;
+  const roadInside = (road) => { const a = road.pts[0], b = road.pts[road.pts.length - 1]; return inIsland(a.x, a.y) && inIsland(b.x, b.y); };   // a végpontok a csomópontok (utcánál a korongon belül)
+
+  function isleTownAt(x, y) { const t = inIsland(x, y) ? townAt(x, y) : null; return t && islandRegion(t.rx, t.ry) ? t : null; }
+  function isleTownKindAt(x, y) { return inIsland(x, y) ? townKindAt(x, y) : null; }
+  function isleRoadsNear(cx, cy, r) { return roadsNear(cx, cy, r).filter(roadInside); }
+  function isleRoadDist(x, y) { return roadDist(x, y, isleRoadsNear); }
+  function isleOnRoad(x, y) { const r = isleRoadDist(x, y); return !!r.road && r.d <= r.road.w / 2; }
+  function isleHousesIn(cx, cy, r) { return housesIn(cx, cy, r).filter((h) => islandRegion(h.town.rx, h.town.ry)); }
+  function isleTreesIn(cx, cy, r) { return treesIn(cx, cy, r).filter((t) => inIsland(t.x, t.y, t.r)); }
+  function isleVehicleSlotsIn(cx, cy, r) { return vehicleSlotsIn(cx, cy, r, isleRoadsNear); }
+  function isleBoatSlotsIn(cx, cy, r) { return boatSlotsIn(cx, cy, r).filter((b) => inIsland(b.x, b.y, BOAT_EDGE)); }
+  function isleCrossingsIn(cx, cy, r) { return crossingsIn(cx, cy, r, isleRoadsNear); }
+  function isleLightsIn(cx, cy, r) { return lightsIn(cx, cy, r).filter((l) => inIsland(l.x, l.y)); }
+  function isleSignsIn(cx, cy, r) {   // a tábla azonosítójában benne van az útja: `t_<e|s>_<rx>_<ry>_…` (városi) vagy `t_c_<e|s>_<rx>_<ry>_…` (átkelő)
+    return signsIn(cx, cy, r).filter((s) => {
+      const p = s.id.split('_'), i = p[1] === 'c' ? 2 : 1, rx = Number(p[i + 1]), ry = Number(p[i + 2]);
+      return islandRegion(rx, ry) && (p[i] === 'e' ? islandRegion(rx + 1, ry) : islandRegion(rx, ry + 1));
+    });
+  }
+  // A táj-foltok a határon átlóghatnak: ami a szigetre ráér, az egészben megmarad (a tó és a hegy a parton innen ne csonkuljon),
+  // de a teljesen kinti lekérdezés (a kör nem ér a szigetre) üres.
+  function isleTerrainIn(cx, cy, r) {
+    if (!reaches(cx, cy, r)) return { lakes: [], peaks: [], woods: [], fields: [] };
+    const T = terrainIn(cx, cy, r), on = (c) => reaches(c.x, c.y, c.r);
+    return { lakes: T.lakes.filter(on), peaks: T.peaks.filter(on), woods: T.woods.filter(on), fields: T.fields.filter((f) => reaches(f.x, f.y, 1e-9, f.w, f.h)) };
+  }
+  function isleCirclesIn(cx, cy, r) { return reaches(cx, cy, r) ? circlesIn(cx, cy, r).filter((c) => reaches(c.x, c.y, c.r)) : []; }
+  function isleInWater(x, y, margin = 0) { return inIsland(x, y) && inWater(x, y, margin); }
+  function isleNearestShore(x, y, maxDist, accept) {   // csak szigeti pont, a szélétől a fák/hegyek 14 px-es ráhagyásával
+    return nearestShore(x, y, maxDist, (px, py) => inIsland(px, py, 14) && (!accept || accept(px, py)));
+  }
+  let isleTowns = null;
+  function townsOnIsland() {   // a sziget települései [{rx, ry, name, kind, x, y, r}] (megosztott, befagyasztott)
+    if (isleTowns) return isleTowns;
+    const out = [];
+    for (let rx = C.ISLAND_MIN; rx <= C.ISLAND_MAX; rx++) for (let ry = C.ISLAND_MIN; ry <= C.ISLAND_MAX; ry++) {
+      const g = regionAt(rx, ry);
+      if (g.town) out.push(Object.freeze({ rx, ry, name: g.town.name, kind: g.town.kind, x: g.node.x, y: g.node.y, r: g.town.r }));
+    }
+    return (isleTowns = Object.freeze(out));
+  }
+
+  // a szűretlen (végtelen) generátor – csak a teszteknek, a játék a szigetre szűrt lekérdezéseket használja
+  const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, lightsIn, terrainIn, circlesIn });
+
   const World = {
-    hash32, rand01, C, regionOf, regionAt, cacheSize, townAt, townKindAt, roadsNear, roadDist, onRoad,
-    housesIn, coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, spawnPoint, crossingsIn, crossingAnimal, lightsIn, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, terrainIn, circlesIn, treesIn, treeBlocksDoor,
+    hash32, rand01, C, regionOf, regionAt, cacheSize, islandBounds, inIsland, townsOnIsland, gen,
+    townAt: isleTownAt, townKindAt: isleTownKindAt, roadsNear: isleRoadsNear, roadDist: isleRoadDist, onRoad: isleOnRoad,
+    housesIn: isleHousesIn, treesIn: isleTreesIn, vehicleSlotsIn: isleVehicleSlotsIn, boatSlotsIn: isleBoatSlotsIn,
+    inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
+    terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
+    coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;
