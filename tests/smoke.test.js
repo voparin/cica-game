@@ -4669,5 +4669,35 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   G.player.inHouse = null; try { rafCb && rafCb(32); return true; } catch (e) { console.error(e); return false; }
 })());
 
+// --- tanyaudvar (ADR-0030): rajzlista, áttetsző ház, a teljes kép ---
+{
+  const Wd = globalThis.World || require('../world.js');
+  const falu = Wd.townsOnIsland().find(t => t.kind === 'falu'), ház = Wd.housesIn(falu.x, falu.y, 400).find(h => h.type === 'tanya' && Wd.farmyardOf(h)), Y = Wd.farmyardOf(ház);
+  const be = (x, y) => { G.player.inHouse = null; G.player.riding = null; G.player.x = x; G.player.y = y; };
+  check('tanyaudvar: a rajzlista kerítést, 3 állatot, takarmányládát tartalmaz, rendezve', (() => {
+    be((Y.x0 + Y.x1) / 2, Y.y1 + 60);
+    const list = G.buildDrawList(), n = (t) => list.filter(e => e.type === t).length;
+    let sorted = true; for (let i = 1; i < list.length; i++) if (list[i].key < list[i - 1].key) sorted = false;
+    return n('tkerites') >= 20 && n('tallat') >= 3 && n('tetet') >= 1 && sorted;
+  })());
+  check('tanyaudvar: az elvetett ágyás növényként a rajzlistába kerül, az üres nem', (() => {
+    be((Y.x0 + Y.x1) / 2, Y.y1 + 60);
+    const db = () => G.buildDrawList().filter(e => e.type === 'tnoveny').length, elotte = db();
+    G.sow(ház.seed, 0, 'repa');
+    const utana = db(); delete G.farm[ház.seed];
+    return elotte === 0 && utana === 1;
+  })());
+  check('tanyaudvar: a ház áttetsző, ha az udvarban állsz, kint nem', (() => {
+    be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2); const bent = G.houseGhost(ház);
+    be((Y.x0 + Y.x1) / 2, Y.y1 + 400); return bent && !G.houseGhost(ház);
+  })());
+  check('tanyaudvar: a teljes kép (talaj, kerítés, állatok) hibátlanul lefut, 4K-n gyors', (() => {
+    be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2);
+    const t0 = performance.now(); for (let i = 0; i < 20; i++) G.drawCity(); const ms = (performance.now() - t0) / 20;
+    console.log(`  (tanyaudvar: drawCity ${ms.toFixed(2)} ms)`); return ms < 40;
+  })());
+  be(SP.x, SP.y);
+}
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);
