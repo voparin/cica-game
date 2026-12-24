@@ -4315,6 +4315,190 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
 })();
 
+// --- Sziget: a part, a tenger és a szigeten tartás ---
+(() => {
+  const test = (name, fn) => { let ok = false; try { ok = !!fn(); } catch (e) { console.error(e); } check('sziget: ' + name, ok); };
+  const B = World.islandBounds(), M = 60, E = 0.001, P = G.player;
+  const inside = p => p.x >= B.x0 + M - E && p.x <= B.x1 - M + E && p.y >= B.y0 + M - E && p.y <= B.y1 - M + E;
+  const reset = () => { for (const k of Object.keys(G.keys)) G.keys[k] = false; G.navClear(); P.inHouse = null; P.riding = null; P.holding = ''; P.x = SP.x; P.y = SP.y; };
+  // a négy part: a kifelé mutató irány, és a part mentén több, akadálytól mentes indulópont 200 px-re a szélétől
+  const SIDES = [['nyugat', -1, 0], ['kelet', 1, 0], ['észak', 0, -1], ['dél', 0, 1]].map(([name, dx, dy]) => {
+    const pts = [];
+    for (let k = 0.04; k < 0.97; k += 0.06) {
+      const along = v => B[v + '0'] + (B[v + '1'] - B[v + '0']) * k;
+      const x = dx ? (dx < 0 ? B.x0 + 200 : B.x1 - 200) : along('x'), y = dy ? (dy < 0 ? B.y0 + 200 : B.y1 - 200) : along('y');
+      if (G.lineClear(x, y, x + dx * 135, y + dy * 135, 30)) pts.push({ x, y });
+    }
+    return { name, dx, dy, pts };
+  });
+  const atCoast = (p, s) => Math.abs((s.dx < 0 ? p.x - B.x0 : s.dx > 0 ? B.x1 - p.x : s.dy < 0 ? p.y - B.y0 : B.y1 - p.y) - M) < 1;
+
+  test('COAST_MARGIN = 60, mind a négy parton van szabad indulópont, a kezdőpont a szigeten', () =>
+    G.COAST_MARGIN === M && SIDES.every(s => s.pts.length >= 3) && inside(SP) && World.inIsland(SP.x, SP.y));
+  test('clampToIsland: a kinti pont a legközelebbi szigeti pontra kerül, a benti nem változik, a megosztott pontot nem módosítja', () => {
+    const c = (x, y) => G.clampToIsland(x, y), src_ = { x: 100, y: 200 };
+    const a = c(B.x0 - 900, 300), b = c(B.x1 + 5, B.y1 + 9999), d = c(src_.x, src_.y);
+    return a.x === B.x0 + M && a.y === 300 && b.x === B.x1 - M && b.y === B.y1 - M && d.x === 100 && d.y === 200 && [a, b, d].every(p => World.inIsland(p.x, p.y));
+  });
+  test('a gyalogos (nyíllal és koppintásos céllal is) megáll a part előtt, mind a négy oldalon', () => {
+    let ok = true;
+    for (const s of SIDES) for (const p of s.pts) {
+      reset(); P.x = p.x; P.y = p.y; const g = { x: p.x + s.dx * 900, y: p.y + s.dy * 900 }; G.navSet(g, [g]);
+      for (let i = 0; i < 100; i++) { G.updatePlayer(0.02); ok = ok && inside(P); }
+      ok = ok && atCoast(P, s);
+    }
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) for (const s of SIDES) {
+      reset(); P.x = s.pts[0].x; P.y = s.pts[0].y; G.keys[key] = true;
+      for (let i = 0; i < 200; i++) { G.updatePlayer(0.05); ok = ok && inside(P); }
+    }
+    reset(); return ok;
+  });
+  test('az autó és a ló teljes sebességgel, nagy dt-vel sem lép ki', () => {
+    let ok = true;
+    for (const kind of ['auto', 'lo']) for (const s of SIDES) for (const p of s.pts) {
+      const v = { x: p.x, y: p.y, angle: Math.atan2(s.dy, s.dx), speed: 300, kind };
+      for (let i = 0; i < 60; i++) { G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.05); ok = ok && inside(v); }
+      ok = ok && atCoast(v, s) && Math.abs(v.speed) < 60;     // a partnak ütközve meg is áll
+      for (let i = 0; i < 40; i++) G.updateVehiclePhysics(v, { fwd: -1, turn: 0 }, 0.05);
+      ok = ok && !atCoast(v, s);                             // tolatva el tud jönni
+    }
+    return ok;
+  });
+  test('a part mentén haladva a jármű csúszik, nem ragad le', () => {
+    const p = SIDES[0].pts[0], v = { x: B.x0 + M, y: p.y, angle: Math.PI / 2 + 0.3, speed: 200, kind: 'auto' }, y0 = v.y;
+    for (let i = 0; i < 20; i++) G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.02);
+    return inside(v) && v.y > y0 + 50;
+  });
+  test('a déli hegynél (a parton átlógó csúcsok) sem lehet a tengerbe vagy a hegybe jutni', () => {
+    const T = World.terrainIn(-1850, 5300, 400).peaks; if (T.length < 3) return false;
+    let ok = true;
+    for (const [x0, dir] of [[-2150, 1], [-1450, -1]]) for (const y0 of [5200, 5300, 5340]) for (const dy of [0, 0.3, 1]) {
+      reset(); P.x = x0; P.y = y0; const g = { x: x0 + dir * 3000, y: y0 + dy * 3000 }; G.navSet(g, [g]);
+      for (let i = 0; i < 300; i++) { G.updatePlayer(0.02); ok = ok && inside(P) && T.every(c => Math.hypot(P.x - c.x, P.y - c.y) > c.r); }
+    }
+    reset(); return ok;
+  });
+  test('a csónak a szigeti tóban marad, bármerre indul és bárhová koppintunk', () => {
+    const slot = World.boatSlotsIn(LAKE[0].x, LAKE[0].y, 900)[0]; if (!slot) return false;
+    let ok = true;
+    for (let k = 0; k < 8; k++) {
+      const v = { x: slot.x, y: slot.y, angle: k * Math.PI / 4, speed: 170, kind: 'csonak' };
+      for (let i = 0; i < 200; i++) { G.updateVehiclePhysics(v, { fwd: 1, turn: 0 }, 0.05); ok = ok && World.inIsland(v.x, v.y) && World.inWater(v.x, v.y); }
+      const c = G.clampToWater(v.x + Math.cos(v.angle) * 5000, v.y + Math.sin(v.angle) * 5000, v);
+      ok = ok && !!c && inside(c) && World.inWater(c.x, c.y);
+    }
+    return ok;
+  });
+  test('isBlocked / blockedAt: a parti sáv és a tenger foglalt, a part előtti sáv széle szabad', () => SIDES.every(s => s.pts.every(p => {
+    const at = d => G.blockedAt(p.x + s.dx * d, p.y + s.dy * d, 12);   // az indulópont 200 px-re van a széltől
+    return !at(0) && !at(200 - M) && at(200 - M + 3) && at(200) && at(700);
+  })));
+  test('findPath: tengeri célra nincs út vagy a legközelebbi szigeti pontra visz; az útpontok mind a szigeten', () => {
+    let near = 0;
+    for (const s of SIDES) for (const p of s.pts) for (const d of [250, 1000]) for (const clear of [G.CLEAR_FOOT, G.CLEAR_VEH]) {
+      const r = G.findPath(p.x, p.y, p.x + s.dx * d, p.y + s.dy * d, clear);
+      if (r && !r.every(inside)) return false;
+      if (r) near++;
+    }
+    return near > 0;
+  });
+  test('handleTap: a tengerre koppintva a cél a legközelebbi szigeti pont, gyalog és járműben is odaér', () => {
+    let ok = true;
+    for (const s of SIDES) for (const riding of [false, true]) {
+      reset(); const p = s.pts[0]; P.x = p.x; P.y = p.y;
+      if (riding) P.riding = { id: 'v_part', kind: 'auto', x: p.x, y: p.y, a: 0, angle: Math.atan2(s.dy, s.dx), speed: 0 };
+      const [sx, sy] = G.worldToScreen(p.x + s.dx * 420, p.y + s.dy * 420); G.handleTap(sx, sy);
+      ok = ok && !!G.nav.goal && inside(G.nav.goal) && G.nav.pts.length > 0 && G.nav.pts.every(inside)
+        && Math.hypot(G.nav.goal.x - (p.x + s.dx * (200 - M)), G.nav.goal.y - (p.y + s.dy * (200 - M))) < 1;
+      if (!riding) { for (let i = 0; i < 200; i++) G.updatePlayer(0.02); ok = ok && atCoast(P, s) === true || Math.hypot(P.x - (p.x + s.dx * 140), P.y - (p.y + s.dy * 140)) < 10; }
+    }
+    reset(); return ok;
+  });
+  test('a kiszállás a part mellett a szigeten tesz le', () => {
+    const ok = SIDES.every(s => [0, Math.PI / 2, Math.PI, -Math.PI / 2].every(a => {
+      reset(); const p = { x: s.pts[0].x + s.dx * 140, y: s.pts[0].y + s.dy * 140 };
+      P.x = p.x; P.y = p.y; P.riding = { id: 'v_part', kind: 'auto', x: p.x, y: p.y, a, angle: a, speed: 0, color: '#f4a6c8', model: 'kabrio' };
+      G.toggleVehicle(); return !P.riding && inside(P);
+    }));
+    G.movedVehicles.delete('v_part'); G.saveVehicles(); reset(); return ok;
+  });
+  test('a forgalmi autó nem lép ki, és a partnál a gyalogost / járművet sem löki a tengerbe', () => {
+    let n = 0, ok = true;
+    for (const t of World.townsOnIsland()) {
+      if (Math.abs(t.rx) !== 2 && Math.abs(t.ry) !== 2) continue;
+      reset(); P.x = t.x; P.y = t.y; G.resetTraffic();
+      for (let i = 0; i < 300; i++) { G.updateTraffic(0.05); for (const c of G.traffic.cars) { n++; ok = ok && World.inIsland(c.x, c.y, 70); } }
+    }
+    const fake = { id: 'k', x: 0, y: 0, a: 0, speed: 0 };
+    for (const s of SIDES) for (const riding of [false, true]) {
+      reset(); G.resetTraffic(); const p = { x: s.pts[0].x + s.dx * 140, y: s.pts[0].y + s.dy * 140 };
+      P.x = p.x; P.y = p.y; if (riding) P.riding = { id: 'v_part', kind: 'auto', x: p.x, y: p.y, a: 0, angle: 0, speed: 200 };
+      G.traffic.bump = () => {};                          // a kamu autónak nincs útja
+      G.traffic.cars.push({ ...fake, x: p.x - s.dx * 15, y: p.y - s.dy * 15 }); G.checkTrafficHits(0.02); ok = ok && inside(P);
+    }
+    G.resetTraffic(); reset(); return ok && n > 100;
+  });
+  test('a szigeten kívül mentett (régi világbeli) jármű visszakerül az eredeti helyére; a hibás mentés nem dob', () => {
+    G.movedVehicles.clear(); const v0 = G.vehiclesIn(SP.x, SP.y, 3000).find(v => v.kind === 'auto');
+    const old = { x: B.x1 + 4000, y: 0, angle: 1, speed: 0, kind: 'auto', color: '#f4a6c8' };
+    global.localStorage.setItem('cica.vehicles2', JSON.stringify({ [v0.id]: old, rossz: null, jo: { ...old, x: 7, y: 8 } }));
+    G.loadVehicles();
+    const ok = !G.movedVehicles.has(v0.id) && !G.movedVehicles.has('rossz') && G.movedVehicles.has('jo') && G.vehiclesIn(v0.x, v0.y, 5).some(v => v.id === v0.id);
+    G.movedVehicles.clear(); G.saveVehicles(); return ok;
+  });
+
+  // rajz: a ctx hívásai (név, argumentumok, kitöltőszín)
+  function record(fn) {
+    const log = [], names = ['fill', 'stroke', 'fillRect', 'moveTo', 'lineTo', 'quadraticCurveTo', 'ellipse', 'clip', 'save', 'restore'];
+    for (const n of names) ctxStub[n] = (...args) => log.push({ n, args, col: String(ctxStub.fillStyle), line: String(ctxStub.strokeStyle) });
+    try { fn(); } finally { for (const n of names) delete ctxStub[n]; }
+    return log;
+  }
+  const finite = log => log.every(c => c.args.every(a => typeof a !== 'number' || Number.isFinite(a)) && !/NaN|undefined/.test(c.col + c.line));
+  const size = (w, h) => { window.innerWidth = w; window.innerHeight = h; G.resize(); };
+  test('drawSea: minden kamera-helyzetben hibátlan (NaN nélkül); a part közelében rajzol, a sziget közepén semmit', () => {
+    let ok = true;
+    try {
+      for (const [w, h] of [[1280, 720], [568, 320], [3840, 2160]]) {
+        size(w, h);
+        for (const fx of [0, 0.25, 0.5, 0.75, 1]) for (const fy of [0, 0.25, 0.5, 0.75, 1]) {
+          P.x = B.x0 + M + (B.x1 - B.x0 - 2 * M) * fx; P.y = B.y0 + M + (B.y1 - B.y0 - 2 * M) * fy;
+          const log = record(() => G.drawSea()), edge = fx % 1 === 0 || fy % 1 === 0;
+          ok = ok && finite(log) && (!edge || log.some(c => c.n === 'fill' && c.col === G.SEA_COLOR)) && log.filter(c => c.n === 'save').length === log.filter(c => c.n === 'restore').length;
+          if (fx === 0.5 && fy === 0.5 && w < 3000) ok = ok && log.length === 0;
+        }
+      }
+    } finally { size(1280, 720); reset(); }
+    return ok;
+  });
+  test('drawCity: a tenger a talaj és a tavak után, az utak előtt; a part mentén végig NaN nélkül', () => {
+    let ok = true;
+    for (const s of SIDES) for (const p of s.pts) { P.x = p.x + s.dx * 140; P.y = p.y + s.dy * 140; ok = ok && finite(record(() => G.drawCity())); }
+    P.x = B.x0 + M; const log = record(() => G.drawCity());
+    ok = ok && log[0].n === 'fillRect' && log.findIndex(c => c.col === G.SEA_COLOR) > 0;
+    reset(); return ok;
+  });
+  test('a parton átlógó hegycsúcsok a partvonalra vágva rajzolódnak, a szárazföldi hegy nem kap vágást', () => {
+    P.x = -1850; P.y = 5240; const n = record(() => G.drawCity()).filter(c => c.n === 'clip').length;
+    P.x = PEAKS[0].x; P.y = PEAKS[0].y; const over = World.terrainIn(P.x, P.y, G.viewRadius()).peaks.filter(c => c.x - c.r < B.x0 || c.x + c.r > B.x1 || c.y - c.r < B.y0 || c.y + c.r > B.y1).length;
+    const n2 = record(() => G.drawCity()).filter(c => c.n === 'clip').length;
+    reset(); return n === 3 && n2 === over;
+  });
+  test('a szigeten kívül maradt régi tárgy és hóember nem kerül a rajzlistába', () => {
+    G.net.online = false; G.localDropped.length = 0; reset(); P.x = B.x1 - M;
+    G.localDropped.push({ id: 1, name: 'maci', x: B.x1 + 200, y: P.y }, { id: 2, name: 'konyv', x: B.x1 - 100, y: P.y });
+    const L = G.buildDrawList().filter(e => e.type === 'targy'); G.localDropped.length = 0; reset();
+    return L.length === 1 && L[0].name === 'konyv';
+  });
+  test('teljesítmény: a parton 1280×720-ban a képkocka ≤ 6 ms, 4K-ban a drawCity ≤ 30 ms, a drawSea ≤ 2 ms', () => {
+    const avg = fn => { fn(); const t0 = process.hrtime.bigint(); for (let i = 0; i < 20; i++) { P.x = B.x0 + M + i; fn(); } return Number(process.hrtime.bigint() - t0) / 1e6 / 20; };
+    let a, b, c;
+    try { P.y = B.y0 + M; a = avg(() => G.drawCity()); size(3840, 2160); b = avg(() => G.drawCity()); c = avg(() => G.drawSea()); } finally { size(1280, 720); reset(); }
+    console.log(`  (part: képkocka ${a.toFixed(2)} ms, drawCity 4K ${b.toFixed(2)} ms, drawSea 4K ${c.toFixed(2)} ms)`);
+    return a <= 6 && b <= 30 && c <= 2;
+  });
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }

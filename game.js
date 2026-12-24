@@ -58,7 +58,7 @@ function goFullscreenOnce() {
   } catch (e) { /* nem támogatott (pl. iOS Safari) */ }
 }
 
-// ===== Világ (végtelen, determinisztikus, régió-alapú) – ADR-0003, a world.js-ből =====
+// ===== Világ (véges sziget, determinisztikus, régió-alapú) – ADR-0003, a world.js-ből =====
 // A világ (városok, utak, táj, házak, fák, járműhelyek) a world.js `World` moduljából jön; itt csak a
 // játék-oldali burkolók vannak (azonos alakú objektumok, mint korábban). A World objektumai MEGOSZTOTTAK
 // (gyorsítótár): a game.js sosem módosítja őket – ha kell, másolatot készít.
@@ -102,7 +102,10 @@ function loadVehicles() {
     const raw = (typeof localStorage !== 'undefined' && localStorage.getItem(VEH_KEY)) || null;
     if (!raw) return;
     const o = JSON.parse(raw);
-    for (const id of Object.keys(o)) movedVehicles.set(id, o[id]);
+    for (const id of Object.keys(o)) {                 // a szigeten kívül (a régi, végtelen világban) hagyott jármű az eredeti helyén indul
+      const m = o[id];
+      if (m && World.inIsland(m.x, m.y)) movedVehicles.set(id, m);
+    }
     vehiclesVer++;
   } catch (e) { /* hibás/üres mentés – a formula-helyeket használjuk */ }
 }
@@ -150,6 +153,28 @@ function collideTrees(p, pad) { for (const t of treesIn(p.x, p.y, pad + 60)) pus
 function collideTerrain(p, pad) {
   const cs = World.circlesIn(p.x, p.y, pad + 40);
   for (let k = 0; k < 4; k++) { let moved = false; for (const c of cs) if (pushOutOfCircle(p, c, pad)) moved = true; if (!moved) break; }
+}
+
+// ===== A sziget partja: a parton túl tenger van, oda semmi sem mehet =====
+const COAST_MARGIN = 60;         // a mozgás ennyivel a part (World.islandBounds) előtt áll meg (px)
+const ISLE = World.islandBounds();
+const COAST_X0 = ISLE.x0 + COAST_MARGIN, COAST_Y0 = ISLE.y0 + COAST_MARGIN, COAST_X1 = ISLE.x1 - COAST_MARGIN, COAST_Y1 = ISLE.y1 - COAST_MARGIN;
+// a (x,y)-hoz legközelebbi bejárható szigeti pont (a benti pont önmaga)
+function clampToIsland(x, y) { return { x: Math.max(COAST_X0, Math.min(COAST_X1, x)), y: Math.max(COAST_Y0, Math.min(COAST_Y1, y)) }; }
+// a part előtti sávban vagy a tengeren van-e (fél px tűréssel: a clampToIsland pontja biztosan szabad)
+function pastCoast(x, y) { return x < COAST_X0 - 0.5 || x > COAST_X1 + 0.5 || y < COAST_Y0 - 0.5 || y > COAST_Y1 + 0.5; }
+// láthatatlan fal: a játékost / járművet visszateszi a szigetre; a többi kitolás UTÁN hívandó. dt > 0 (vezetés): a jármű a
+// partnak hajtva megáll, a part mentén csúszva alig lassul (a sebesség partra merőleges része számít)
+function collideCoast(p, dt) {
+  const c = clampToIsland(p.x, p.y), ox = p.x - c.x, oy = p.y - c.y;
+  if (!ox && !oy) return false;
+  p.x = c.x; p.y = c.y;
+  if (dt > 0 && p.speed) {
+    const dir = Math.sign(p.speed), vx = Math.cos(p.angle) * dir, vy = Math.sin(p.angle) * dir;
+    const f = Math.max(vx * Math.sign(ox), vy * Math.sign(oy), 0);   // 1: szemből, 0: párhuzamosan
+    p.speed *= Math.max(0, 1 - 12 * f * f * dt);
+  }
+  return true;
 }
 
 // ===== Hóember télen (a spec „Hóember télen”): helyi, mentett, tavasszal elolvad =====
@@ -246,6 +271,7 @@ function collectObstacles(cx, cy, r) {
   return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles };
 }
 function isBlocked(o, x, y, clear) {
+  if (pastCoast(x, y)) return true;                      // a part előtti sáv és a tenger
   for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
   for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
   for (const c of o.circles || []) if (Math.hypot(x - c.x, y - c.y) < c.r + clear) return true;   // tó, hegy
@@ -1054,6 +1080,7 @@ function handleTap(sx, sy) {
     if (goal) navSet(goal, [goal]); else navClear();
     return;
   }
+  goal = clampToIsland(goal.x, goal.y);                // a tengerre koppintva: a part legközelebbi pontja
   const clear = player.riding ? CLEAR_VEH : CLEAR_FOOT;
   navSet(goal, findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);   // nincs út / túl messze → egyenes
 }
@@ -1107,7 +1134,7 @@ function updatePlayer(dt) {
     const d = navStepFoot(dt);                       // koppintásos cél: az útvonalon haladunk
     if (d) { player.x += d.x * SPEED * dt; player.y += d.y * SPEED * dt; player.a = Math.atan2(d.y, d.x); }
   }
-  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); collideSnowmen(player, 10); }
+  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); collideSnowmen(player, 10); collideCoast(player); }
 }
 
 // ===== Közös járműfizika (autó + ló), irányított – ADR-0004 =====
@@ -1131,6 +1158,7 @@ function updateVehiclePhysics(v, input, dt) {
   collideHouses(v, 14);
   collideTrees(v, 12);
   collideTerrain(v, 14);
+  collideCoast(v, dt);
 }
 
 // ===== Csónak: csak a vízben mozoghat (a tó-körök uniója, World.inWater) =====
@@ -1312,7 +1340,7 @@ function checkTrafficHits(dt) {
         if ((Math.cos(ang) * p.nx + Math.sin(ang) * p.ny) * (v.speed || 0) < 0) v.speed = 0;
         traffic.bump(c, { x: -p.nx * (p.d + 0.5 - pd), y: -p.ny * (p.d + 0.5 - pd) });
       }
-      collideHouses(v, 14); collideTrees(v, 12); collideTerrain(v, 14);   // a kitolás se vigye házba / fába / tóba
+      collideHouses(v, 14); collideTrees(v, 12); collideTerrain(v, 14); collideCoast(v);   // a kitolás se vigye házba / fába / tóba / tengerbe
       player.x = v.x; player.y = v.y;
     } else {
       // gyalogos: kitolás a test (+ a játékos sugara) széléig, a kisebb behatolás irányában; sebzés nincs
@@ -1322,6 +1350,7 @@ function checkTrafficHits(dt) {
       let nx = lx, ny = ly;
       if (ox < oy) nx = Math.sign(lx || 1) * (hb.hl + pad + 0.5); else ny = Math.sign(ly || 1) * (hb.hw + pad + 0.5);
       player.x = c.x + nx * cs - ny * sn; player.y = c.y + nx * sn + ny * cs;
+      collideCoast(player);
     }
   }
 }
@@ -1341,6 +1370,7 @@ function toggleVehicle() {
     setVehicleMoved(v.id, v); saveVehicles();             // a jármű az aktuális helyén marad (mentve)
     player.x = v.x + Math.cos(v.angle + Math.PI / 2) * 24;
     player.y = v.y + Math.sin(v.angle + Math.PI / 2) * 24;
+    collideCoast(player);                                 // a part mellett sem a tengerbe
     player.riding = null; navClear();
     return;
   }
@@ -2579,8 +2609,8 @@ function buildDrawList() {
     list.push({ type: 'allat', wx, wy, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(wx, wy) });
   }
   { const sm = cycleClock();
-    for (const m of snowmenNear(player.x, player.y, R)) list.push({ type: 'hoember', wx: m.x, wy: m.y, s: m.s, melt: snowmanMelt(sm), grow: m.t0 == null ? 1 : Math.max(0, Math.min(1, (time - m.t0) / SNOWMAN_GROW)), key: depthKey(m.x, m.y) }); }
-  for (const it of groundItems()) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak
+    for (const m of snowmenNear(player.x, player.y, R)) if (World.inIsland(m.x, m.y)) list.push({ type: 'hoember', wx: m.x, wy: m.y, s: m.s, melt: snowmanMelt(sm), grow: m.t0 == null ? 1 : Math.max(0, Math.min(1, (time - m.t0) / SNOWMAN_GROW)), key: depthKey(m.x, m.y) }); }
+  for (const it of groundItems()) if (World.inIsland(it.x, it.y)) list.push({ type: 'targy', wx: it.x, wy: it.y, name: it.name, key: depthKey(it.x, it.y) });   // földön lévő tárgyak (a régi világból a tengerbe került nem látszik)
   for (const v of vehiclesIn(player.x, player.y, R)) {
     if (player.riding && player.riding.id === v.id) continue;
     list.push({ type: vehType(v.kind), wx: v.x, wy: v.y, a: v.a, color: v.color, model: v.model, key: depthKey(v.x, v.y) });
@@ -2750,6 +2780,61 @@ function drawLakes() {
   if (!lakes.length) return;
   const pass = (color, extra) => { ctx.fillStyle = color; ctx.beginPath(); for (const c of lakes) if (!discOff(c, extra) && c.r + extra > 0) isoEllipse(c.x, c.y, c.r + extra); ctx.fill(); };
   pass(SHORE_COLOR, SHORE_W); pass(WATER_COLOR, 0); pass(DEEP_COLOR, -0.45 * Math.min(...lakes.map(c => c.r)));
+}
+
+// ===== Tenger: a szigeten túl mindent elfed (a talaj és a tavak UTÁN, az utak előtt rajzoljuk) =====
+// Így a parton átlógó erdő / mező a partvonalra vágódik. Kívülről befelé: mélykék víz hullámokkal, világos sekély sáv, hab, homok.
+const SEA_COLOR = '#3a76b0', SHALLOW_COLOR = '#5d9fcb', FOAM_COLOR = '#e4f2f8', SAND_COLOR = '#e3d29a', SNOW_SAND = '#e9e8e0';
+const SHALLOW_W = 80, SAND_W = 46, WAVE_DX = 150, WAVE_DY = 46;   // sávszélességek (világ-px); a hullámrács lépése (izo-px)
+// a sziget körvonala d px-szel kifelé tolva (ctx.beginPath után; a képe izo-rombusz)
+function islePath(d) {
+  const x0 = ISLE.x0 - d, y0 = ISLE.y0 - d, x1 = ISLE.x1 + d, y1 = ISLE.y1 + d;
+  ctx.moveTo(scrX(x0, y0), scrY(x0, y0)); ctx.lineTo(scrX(x1, y0), scrY(x1, y0)); ctx.lineTo(scrX(x1, y1), scrY(x1, y1)); ctx.lineTo(scrX(x0, y1), scrY(x0, y1)); ctx.closePath();
+}
+// látszik-e a part: a képernyő világ-képe konvex, elég a négy sarkát nézni
+function coastVisible() {
+  for (const sx of [0, W]) for (const sy of [0, H]) {
+    const u = (sx - cam.ox) / ISO_X, v = (sy - cam.oy) / ISO_Y;
+    if (!World.inIsland((u + v) / 2, (v - u) / 2, SAND_W + 4)) return true;
+  }
+  return false;
+}
+function drawSea() {
+  camUpdate();
+  if (!coastVisible()) return;
+  const ring = (color, outer, inner) => { ctx.fillStyle = color; ctx.beginPath(); islePath(outer); islePath(inner); ctx.fill('evenodd'); };
+  ctx.fillStyle = SEA_COLOR; ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(W, 0); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  islePath(0); ctx.fill('evenodd');
+  drawWaves();
+  const surf = 5 * Math.sin(worldClock() * 0.9);         // a hab lassan ki-be húzódik
+  ring(SHALLOW_COLOR, SHALLOW_W + surf, 0);
+  ring(FOAM_COLOR, 12 + surf, 0);
+  ring(mixHex(SAND_COLOR, SNOW_SAND, 0.8 * snowCover(cycleClock())), 2, -SAND_W);
+}
+// hullámmotívum: kis kettős ívek egy a világhoz rögzített rácson, lassan ringva; egyetlen útvonal
+function drawWaves() {
+  const t = worldClock();
+  ctx.strokeStyle = 'rgba(214,234,246,.55)'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let j = Math.floor(-cam.oy / WAVE_DY) - 1; j <= (H - cam.oy) / WAVE_DY + 1; j++) for (let i = Math.floor(-cam.ox / WAVE_DX) - 1; i <= (W - cam.ox) / WAVE_DX + 1; i++) {
+    const q = hash32(i, j) % 97 / 97, ix = (i + (j & 1) / 2 + 0.4 * q) * WAVE_DX, iy = (j + 0.4 * q) * WAVE_DY;   // izo-koordináták
+    const u = ix / ISO_X, v = iy / ISO_Y;
+    if (World.inIsland((u + v) / 2, (v - u) / 2, -(SHALLOW_W + 40))) continue;   // a sekély sávban és a szárazon nincs
+    const x = ix + cam.ox + 6 * Math.sin(t * 0.7 + q * 6), y = iy + cam.oy, l = 9 + 6 * q;
+    ctx.moveTo(x - l, y); ctx.quadraticCurveTo(x - l / 2, y - 6, x, y); ctx.quadraticCurveTo(x + l / 2, y - 6, x + l, y);
+  }
+  ctx.stroke();
+}
+// a parton átlógó hegy (a középpontja akár a tengerben is lehet): a sziget fölötti térrészre vágva, sziklafalként áll a partvonalon
+const crossesCoast = (x, y, r) => x - r < ISLE.x0 || x + r > ISLE.x1 || y - r < ISLE.y0 || y + r > ISLE.y1;
+function drawCoastMountain(sx, sy, e) {
+  camUpdate();
+  const up = e.h + 20, pt = (x, y, z) => ctx.lineTo(scrX(x, y), scrY(x, y) - z);
+  ctx.save(); ctx.beginPath();
+  ctx.moveTo(scrX(ISLE.x0, ISLE.y1), scrY(ISLE.x0, ISLE.y1)); pt(ISLE.x1, ISLE.y1, 0); pt(ISLE.x1, ISLE.y0, 0);   // a két elülső (déli, keleti) part
+  pt(ISLE.x1, ISLE.y0, up); pt(ISLE.x0, ISLE.y0, up); pt(ISLE.x0, ISLE.y1, up); ctx.closePath(); ctx.clip();        // hátul és fölül a hegy magasságáig nyitva
+  drawMountain(sx, sy, e.r, e.h);
+  ctx.restore();
 }
 
 // egy út sávja a középvonal (pts) mentén: a bal és jobb szél pontjai (világban), útonként egyszer kiszámolva.
@@ -3531,12 +3616,12 @@ function drawNight(list) {
 
 function drawCity() {
   windowGlow = Math.min(1, nightState(cycleClock()).dark * 1.5);
-  drawGround(); drawLakes(); drawRoads(); drawTracks();   // talaj → tavak → utak → keréknyom → rajzlista
+  drawGround(); drawLakes(); drawSea(); drawRoads(); drawTracks();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
   const list = buildDrawList(), clock = cycleClock(), windT = worldClock();
   for (const e of list) {
     if (e.type === 'house') { drawHouse(e.h); continue; }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
-    if (e.type === 'hegy') drawMountain(sx, sy, e.r, e.h);
+    if (e.type === 'hegy') { if (crossesCoast(e.wx, e.wy, e.r)) drawCoastMountain(sx, sy, e); else drawMountain(sx, sy, e.r, e.h); }
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
     else if (e.type === 'lampa') drawLight(sx, sy, e.state);
     else if (e.type === 'fa') {
@@ -4488,6 +4573,7 @@ netConnect();                                         // többjátékos mód, ha
 if (typeof global !== 'undefined') {
   global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
+    COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,
     screenToWorld, isTap, handleTap, navSet, navClear, navStepFoot, get nav() { return nav; },
