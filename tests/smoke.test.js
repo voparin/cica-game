@@ -3129,7 +3129,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   // --- gyár: fajták (ruha / játék / telefon), termékek, gyártás ---
   const SPEC = {                                         // a tervezet szerinti [idő mp, bér Ft, felirat]
     ruha: { zokni: [12, 30, 'ZOKNI'], sapka: [15, 40, 'SAPKA'], kesztyu: [18, 50, 'KESZTYŰ'], pulover: [24, 70, 'PULÓVER'], nadrag: [28, 85, 'NADRÁG'], kabat: [36, 120, 'KABÁT'] },
-    jatek: { kocka: [10, 25, 'ÉPÍTŐKOCKA'], plusz: [16, 45, 'PLÜSS'], kisauto: [22, 65, 'KISAUTÓ'], baba: [30, 100, 'DIVATBABA'] },
+    jatek: { kocka: [10, 25, 'ÉPÍTŐKOCKA'], plusz: [16, 45, 'PLÜSS'], kisauto: [22, 65, 'KISAUTÓ'], baba: [30, 100, 'DIVATBABA'], nintendo: [38, 140, 'NINTENDO'] },
     telefon: { fejhallgato: [14, 45, 'FEJHALLGATÓ'], okosora: [22, 75, 'OKOSÓRA'], telefon: [34, 130, 'TELEFON'], tablet: [42, 160, 'TABLET'] },
   };
   const FK = Object.keys(SPEC), gySeed = k => seeds.find(s => E.factoryKind(s) === k);
@@ -3199,11 +3199,11 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     Object.assign(ctxStub, ops); try { f(); } finally { for (const o of Object.keys(ops)) delete ctxStub[o]; }
     return e;
   };
-  test('drawProductIcon: mind a 14 termék rajzol, véges, a méret 1,5-szeresén belül; ismeretlen névre semmit', () => WK.length === 14 && WK.every(n => [18, 40, 80].every(sz => {
+  test('drawProductIcon: mind a 15 termék rajzol, véges, a méret 1,5-szeresén belül; ismeretlen névre semmit', () => WK.length === 15 && WK.every(n => [18, 40, 80].every(sz => {
     const e = extents(() => E.drawProductIcon(n, 300, 200, sz)), m = sz * 0.75;
     return e.n > 6 && !e.bad && e.x0 >= 300 - m && e.x1 <= 300 + m && e.y0 >= 200 - m && e.y1 <= 200 + m && Math.max(e.x1 - e.x0, e.y1 - e.y0) >= sz * 0.8;
   })) && ['szvetter', '__proto__', 'constructor', null, undefined].every(n => extents(() => E.drawProductIcon(n, 0, 0, 20)).n === 0));
-  test('drawProductIcon: a 14 rajz páronként különböző', () => new Set(WK.map(n => { const l = []; ctxStub.moveTo = ctxStub.lineTo = ctxStub.fillRect = ctxStub.quadraticCurveTo = ctxStub.arc = (...a) => l.push(a.join()); try { E.drawProductIcon(n, 0, 0, 20); } finally { for (const o of ['moveTo', 'lineTo', 'fillRect', 'quadraticCurveTo', 'arc']) delete ctxStub[o]; } return l.join('|'); })).size === 14);
+  test('drawProductIcon: a 15 rajz páronként különböző', () => new Set(WK.map(n => { const l = []; ctxStub.moveTo = ctxStub.lineTo = ctxStub.fillRect = ctxStub.quadraticCurveTo = ctxStub.arc = (...a) => l.push(a.join()); try { E.drawProductIcon(n, 0, 0, 20); } finally { for (const o of ['moveTo', 'lineTo', 'fillRect', 'quadraticCurveTo', 'arc']) delete ctxStub[o]; } return l.join('|'); })).size === 15);
   test('drawLoom: minden termék, p = 0 / 0,5 / 1, egész és fél asztalon is hibátlan és az asztalon belül marad; üres gép is', () => [...WK, null].every(n => [0, 0.5, 1].every(pr => [110, 51].every(w => [0, 3, 120].every(done => {
     const e = extents(() => E.drawLoom(200, 150, w, 70, n, pr, 2.2, { done, last: done ? 'zokni' : null }));
     return !e.bad && e.n > 6 && e.x0 >= 200 - w / 2 - 0.5 && e.x1 <= 200 + w / 2 + 0.5 && e.y0 >= 115 - 0.5 && e.y1 <= 185.5;

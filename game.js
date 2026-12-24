@@ -949,6 +949,7 @@ const PRODUCTS = {                                       // fajta → termék �
   jatek: {
     kocka: { label: 'ÉPÍTŐKOCKA', time: 10, pay: 25 }, plusz: { label: 'PLÜSS', time: 16, pay: 45 },
     kisauto: { label: 'KISAUTÓ', time: 22, pay: 65 }, baba: { label: 'DIVATBABA', time: 30, pay: 100 },
+    nintendo: { label: 'NINTENDO', time: 38, pay: 140 },
   },
   telefon: {
     fejhallgato: { label: 'FEJHALLGATÓ', time: 14, pay: 45 }, okosora: { label: 'OKOSÓRA', time: 22, pay: 75 },
@@ -2243,10 +2244,10 @@ function makeMathProblems() {
 function drawOpenBook(cx, cy, word) {
   word = word || SCHOOL_WORDS[0];
   ctx.fillStyle = '#6b4a30'; ctx.fillRect(cx - 34, cy - 2, 68, 6);                 // könyvgerinc/alap
-  ctx.fillStyle = '#fbf6e9'; ctx.fillRect(cx - 32, cy - 22, 30, 22); ctx.fillRect(cx + 2, cy - 22, 30, 22);   // két lap
-  ctx.strokeStyle = '#caa'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, cy - 22); ctx.lineTo(cx, cy); ctx.stroke();   // gerincvonal
+  ctx.fillStyle = '#fbf6e9'; ctx.fillRect(cx - 32, cy - 22, 64, 22);                 // a két lap egy összefüggő felület: a szót nem vágja ketté semmi
+  ctx.strokeStyle = '#caa'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(cx, cy - 22); ctx.lineTo(cx, cy - 19); ctx.moveTo(cx, cy - 3); ctx.lineTo(cx, cy); ctx.stroke();   // gerinc: csak a két szélén jelölve
   ctx.fillStyle = '#1b1410'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(word, cx, cy - 11);                         // a szó a nyitott könyvön
+  ctx.fillText(word, cx, cy - 11, 60);                     // a szó a nyitott könyvön (a lapnál nem szélesebb)
   ctx.textBaseline = 'alphabetic';
 }
 function drawRestaurant(ox, oy, rw, rh, npcs = []) {
@@ -2610,6 +2611,11 @@ const PRODUCT_ICONS = {
     b.circ('#f9d5b5', 0, -5, 3.1); b.shape('#ff5fa8', [-2.2, -1.4], [2.2, -1.4], [1.6, 1.4], [6.2, 7.2], [-6.2, 7.2], [-1.6, 1.4]);
     b.line('#fff', 1, [-1.7, 1.6], [1.7, 1.6]); for (const k of [-1, 1]) b.circ('#2a1c14', k * 1.2, -5.2, 0.55, false);
     b.line('#d6342b', 0.7, [-1, -3.7], [0, -3, 1, -3.7]);
+  },
+  nintendo(b) {                                          // kézi játékkonzol: kék és piros fogó, középen a képernyő
+    b.box('#2f8fe0', -9.8, -5.6, 5.2, 11.2); b.box('#e0453a', 4.6, -5.6, 5.2, 11.2); b.box('#2b2b33', -5, -6.4, 10, 12.8); b.box('#9fe8c4', -3.8, -5, 7.6, 9.6, false);
+    b.circ('#fff', -7.2, -2, 1, false); b.circ('#fff', 7.2, 2, 1, false); b.circ('#2b2b33', -7.2, 2.4, 0.9, false); b.circ('#2b2b33', 7.2, -2.4, 0.9, false);
+    b.line('#e0453a', 1, [-2.4, 2.8], [0, -1.6], [2.4, 2.8]);
   },
   fejhallgato(b) {
     b.line('#3a2a22', 3.6, [-7, 1.5], [-7.4, -8.4, 0, -8.4], [7.4, -8.4, 7, 1.5]); b.line('#39b8c9', 2, [-7, 1.5], [-7.4, -8.4, 0, -8.4], [7.4, -8.4, 7, 1.5]);

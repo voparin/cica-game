@@ -105,7 +105,7 @@ követi.
   a `roomScale(r)` minden szobát kicsinyít, ha nem fér (a koppintás is ezzel számol). Étterem: `MENU` (6 tétel), `player.meal`
   (`sel`, `dishes`, `eating`), `orderDish` (levonja az árat, `ORDER_TIME` 2,5 mp múlva kész, ≤ `MENU_MAX` = 4 tétel), `eatDish`,
   `drawDish`/`drawDishes`; a `drawMeal` megszűnt. Gyár (módosítva: ADR-0028): három fajta a ház seedjéből (`factoryKind(seed)` → `'ruha'`/`'jatek'`/`'telefon'`, `factoryProducts(kind)`),
-  a termékek a `PRODUCTS[kind]` táblában (`label`/`time`/`pay`; 14 termék: ruha 6, játék 4, telefon 4; a szvetter megszűnt, a `WEAVE` nincs), minden termékhez ikon (`drawProductIcon(name, cx, cy, size)`, `PRODUCT_ICONS`; **új termékhez ikon is kell**),
+  a termékek a `PRODUCTS[kind]` táblában (`label`/`time`/`pay`; 15 termék: ruha 6, játék 5 (NINTENDO konzol is), telefon 4; a szvetter megszűnt, a `WEAVE` nincs), minden termékhez ikon (`drawProductIcon(name, cx, cy, size)`, `PRODUCT_ICONS`; **új termékhez ikon is kell**),
   `player.weave` (`{ sel, kind, t, done, last }`), `startWeave`/`weaveTick`, `drawLoom(cx, cy, w, h, kind, p, tm, o = { made, done, last })` (ruhagyárban szövőszék, máshol futószalag; „N DARAB KÉSZ” számláló, kimeneti tálca); `earnTick` csak az irodában fizet. A menü
   vezérlése közös (`menuKind`/`menuActive`/`menuNav`/`menuConfirm`/`menuLayout`/`menuTap`), a billentyű, az `onUse` és a koppintás
   ugyanazt hívja. A `standUp()` törli az étel-/szövésállapotot (a félkész darab elvész). NPC-k: `roomNpcs(r, t)` tiszta függvény

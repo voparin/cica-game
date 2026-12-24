@@ -11,6 +11,11 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.32.2 – 2026-12-24
+
+- Új: a játékgyárban NINTENDO konzol is gyártható (38 mp, +140 Ft, saját képpel).
+- Javítás: az iskolában a nyitott könyv két lapja közötti rés két csíkkal vágta ketté a szót; most egy összefüggő lapon áll, a szó nem lóg ki.
+
 ## 0.32.1 – 2026-12-24
 
 - Javítás: minden menüsorhoz kép tartozik. Az étterem menüjében minden ételnek (palacsinta stb.) saját képe van, az „Eszem” és „Felállok” sornak is; a járműszalon-panelben az autók / a ló kicsinyített képe látszik; a „Bezár / Bezárom / Felállok” sorok ✕ vagy nyíl jelet kaptak (ruha, bútor, szalon, hűtő, gyár).
