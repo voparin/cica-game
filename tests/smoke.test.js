@@ -4871,5 +4871,88 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
 })();
 
+// --- otthon és bútor (ADR-0033): „Itt lakom”, bútor a boltban, elhelyezés, mentés, hálózat-mentes ---
+(() => {
+  const E = G, P = E.player;
+  const lak = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).filter(h => h.type === 'lakohaz');
+  const h1 = lak[0], h2 = lak.find(h => h.seed !== h1.seed);
+  const bolt = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).find(h => h.type === 'bolt');
+  const reset = () => { P.money = 500; P.inHouse = null; P.riding = null; E.closeFurniture(); E.applyHomeDecor(null, null); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('bútor: ' + name, ok); };
+  const at = (z, dx = 0, dy = 0) => { P.ix = z.x + dx; P.iy = z.y + dy; };
+  const home = () => { E.enterHouse(h1); return E.homeLayout(P.inHouse.rw, P.inHouse.rh); };
+  const shop = () => { E.enterHouse(bolt); return E.shopLayout(P.inHouse.rw, P.inHouse.rh); };
+  const watch = f => { const o = { bad: 0, texts: [] }; for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText', 'strokeRect']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText', 'strokeRect']) delete ctxStub[m]; } return o; };
+  test('a katalógus: 8 fajta, fix árak, ikon mindegyiknek (nem dob)', () => E.DECOR_KEYS.length === 8 && E.DECOR_KEYS.every(k => Number.isInteger(E.DECOR[k].price) && E.DECOR[k].price >= 100 && /^[A-ZÁÉÍÓÖŐÚÜŰ]+$/.test(E.DECOR[k].label)) && (E.DECOR_KEYS.forEach(k => E.drawDecor(k, 10, 10, 24)), true));
+  test('a lakóházban az „ITT LAKOM” lábtörlő beállítja az otthont; az otthonon kívül nincs bútor-hely hatása; más háznál másik otthon', () => {
+    const L = home(); if (E.isHome(h1)) return false; at(L.claim); E.onUse();
+    if (!E.isHome(h1) || E.home.seed !== h1.seed || !/ITT LAKOM/.test(E.hudMsg.text)) return false;
+    E.leaveHouse(); E.enterHouse(h2); const L2 = E.homeLayout(P.inHouse.rw, P.inHouse.rh); if (E.isHome(h2)) return false; at(L2.decorSlots[0]); E.onUse(); if (E.decor.placed[0]) return false;
+    at(L2.claim); E.onUse(); return E.isHome(h2) && !E.isHome(h1);
+  });
+  test('az elrendezés: 6 hely a szobán belül, a bútorokat, ágyat, hűtőt, kijárat útját és egymást nem fedik (minden szobaméret)', () => [[620, 440], [720, 440], [620, 520], [720, 520], [670, 480]].every(([rw, rh]) => {
+    const L = E.homeLayout(rw, rh), ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    const fixed = [L.bed, L.wardrobe, L.fridge, L.kitchenTable, L.chair, L.tree, L.cabinet, L.rug, { ...L.exit, w: 52, h: 24 }, L.claim];
+    return L.decorSlots.length === 6 && L.decorSlots.every(z => z.x - z.w / 2 >= 4 && z.x + z.w / 2 <= rw - 4 && z.y - z.h / 2 >= 4 && z.y + z.h / 2 <= rh - 4 && !fixed.some(f => ov(z, f))) && L.decorSlots.every((a, i) => L.decorSlots.every((b, j) => j <= i || !ov(a, b)));
+  }));
+  test('a boltban az állvány a szobán belül, a bolt zónáit és a kijárat útját nem fedi (minden szobaméret)', () => [[520, 380], [640, 380], [520, 480], [640, 480]].every(([rw, rh]) => {
+    const S = E.shopLayout(rw, rh), f = S.furniture, ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    return f.x - f.w / 2 >= 4 && f.x + f.w / 2 <= rw - 4 && f.y + f.h / 2 <= rh - 4 && ![S.rack, S.basketSpot, S.counter, S.sell, ...S.shelves, { ...S.exit, w: 52, h: 24 }].some(z => ov(f, z)) && !S.goods.some(g => ov(f, { x: g.x, y: g.y, w: 24, h: 24 }));
+  }));
+  test('a boltban E az állványnál panelt nyit (a játékos áll); E vásárol: levon, megvan; másodszor „MÁR MEGVAN”; kevés pénzzel nem', () => {
+    const S = shop(); at(S.furniture); E.onUse(); if (E.menuKind() !== 'butor') return false;
+    P.furnSel = 0; P.money = 130; E.onUse(); if (P.money !== 10 || !E.decor.own.noveny) return false;
+    E.onUse(); if (P.money !== 10 || !/MÁR MEGVAN/.test(E.hudMsg.text)) return false;
+    P.furnSel = 7; P.money = 700; E.onUse(); if (E.decor.own.zongora || P.money !== 700 && P.money !== 0 || false) { /* 800 Ft kell */ }
+    return !E.decor.own.zongora && P.money === 700 && /KEVÉS/.test(E.hudMsg.text);
+  });
+  test('a BEZÁR sor bezárja a panelt; fel/le lép; oldalra lépés bezár; kilépés is', () => {
+    const S = shop(); at(S.furniture); E.onUse(); if (!E.menuActive()) return false; P.furnSel = 8; E.onUse(); if (E.menuActive()) return false;
+    at(S.furniture); E.onUse(); E.menuNav(-1); if (P.furnSel !== 8) return false; E.keys.ArrowLeft = true; E.updateInterior(0.1); E.keys.ArrowLeft = false; if (E.menuActive()) return false;
+    at(S.furniture); E.onUse(); E.leaveHouse(); return !P.furnOpen;
+  });
+  test('az otthonban E a helynél leteszi a megvett bútort (a következőt körbe), újabb E felveszi; nem tesz le kétszer ugyanazt; nincs mit letenni → üzenet', () => {
+    const L = home(); at(L.claim); E.onUse(); at(L.decorSlots[0]); E.onUse(); if (!/NINCS MIT LETENNI/.test(E.hudMsg.text)) return false;
+    P.money = 1e5; E.buyDecor('lampa'); E.buyDecor('tv');
+    at(L.decorSlots[0]); E.onUse(); if (E.decor.placed[0] !== 'lampa') return false;
+    at(L.decorSlots[1]); E.onUse(); if (E.decor.placed[1] !== 'tv') return false;
+    at(L.decorSlots[2]); E.onUse(); if (E.decor.placed[2] !== null) return false;     // csak két bútor van, mindkettő kint
+    at(L.decorSlots[0]); E.onUse(); return E.decor.placed[0] === null && E.decor.placed.filter(Boolean).length === 1 && E.decor.own.lampa === true;
+  });
+  test('az ágy, a hűtő, a szekrény, a fa és a kijárat az otthonban változatlan (a bútor-hely nem nyeli el)', () => {
+    const L = home(); at(L.claim); E.onUse(); at(L.fridge); E.onUse(); if (E.menuKind() !== 'hut') return false; P.fridgeOpen = false;
+    at(L.bed); E.onUse(); if (!P.inBed) return false; P.inBed = false; at(L.exit); E.onUse(); return !P.inHouse;
+  });
+  test('mentés: a localStorage-ban, újratöltés után ugyanaz; a sérült adat tisztítva (ismeretlen bútor, kétszer, nem megvett, rossz seed, tömb/szöveg)', () => {
+    P.money = 1e5; E.claimHome(h1); E.buyDecor('kep'); E.buyDecor('tv'); const L = home(); at(L.decorSlots[0]); E.onUse(); at(L.decorSlots[1]); E.onUse();
+    const saved = [localStorage.getItem('cica.home'), localStorage.getItem('cica.decor')]; if (!saved[0] || !saved[1]) return false;
+    E.applyHomeDecor(JSON.parse(saved[0]), JSON.parse(saved[1])); if (E.home.seed !== h1.seed || E.decor.placed.filter(Boolean).length !== 2 || !E.decor.own.kep) return false;
+    const c = E.cleanHomeDecor(-5, { own: ['kep', 'xx', '__proto__', 'kep', 'tv'], placed: ['tv', 'tv', 'zongora', 'xx', null, 'kep', 'lampa'] });
+    if (c.seed !== null || c.placed[0] !== 'tv' || c.placed[1] !== null || c.placed[2] !== null || c.placed[5] !== 'kep' || c.placed.length !== 6 || Object.keys(c.own).sort().join() !== 'kep,tv') return false;
+    const d = E.cleanHomeDecor(1.5, 'x'), e = E.cleanHomeDecor('7', [1]), f = E.cleanHomeDecor(2 ** 60, { own: 'tv', placed: 'tv' });
+    return d.seed === null && e.seed === null && f.seed === null && Object.keys(d.own).length === 0 && Object.keys(f.own).length === 0 && d.placed.every(x => x === null);
+  });
+  test('fiók: a buildProgress viszi az otthont és a bútort, az applyProgress ugyanazon a tisztítón át tölti vissza', () => {
+    P.money = 1e5; E.claimHome(h1); E.buyDecor('akvarium'); const L = home(); at(L.decorSlots[3]); E.onUse(); E.leaveHouse();
+    const pr = JSON.parse(JSON.stringify(E.buildProgress())); if (pr.home !== h1.seed || !pr.decor || pr.decor.placed[3] !== 'akvarium') return false;
+    E.applyHomeDecor(null, null); if (E.home.seed !== null) return false;
+    E.applyProgress({ ...pr, decor: { own: ['akvarium', 'hack'], placed: [null, null, null, 'akvarium', 'hack', null] } }); return E.home.seed === h1.seed && E.decor.placed[3] === 'akvarium' && E.decor.placed[4] === null;
+  });
+  test('rajz: az otthon (lábtörlő, helyek, bútor) és a bútor-panel NaN nélkül; NAGYBETŰS nevek és árak', () => {
+    P.money = 1e5; E.claimHome(h1); E.buyDecor('kanape'); let L = home(); at(L.decorSlots[2]); E.onUse();
+    const w0 = watch(() => E.drawInterior()); if (w0.bad || !w0.texts.some(t => /OTTHON/.test(t))) return false;
+    E.leaveHouse(); const S = shop(); at(S.furniture); E.onUse(); const w = watch(() => E.drawInterior());
+    return !w.bad && w.texts.includes('BÚTOR – ↑↓ és E') && w.texts.includes('NÖVÉNY') && w.texts.includes('MEGVAN') && w.texts.includes('BEZÁR') && w.texts.includes('BÚTOR (E)');
+  });
+  test('koppintással (568×320): a sor kiválaszt és vesz; a sorok a képen belül', () => {
+    try {
+      window.innerWidth = 568; window.innerHeight = 320; E.resize();
+      const S = shop(); at(S.furniture); E.onUse(); const M = E.menuLayout(E.W, E.H);
+      if (M.rows.length !== 9 || !M.rows.every(q => q.h >= 24 && q.y >= 0 && q.y + q.h <= E.H && q.x + q.w <= E.W)) return false;
+      const q = M.rows[2]; P.money = 250; E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return E.decor.own.lampa === true && P.money === 50;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+})();
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);

@@ -178,6 +178,8 @@ követi.
   (12 hiábavaló próba után feladja). Házban érintős módban nincs térkép-gomb. Új, a szigetre kerülő elemet a szigetszűrt
   lekérdezésekből olvasd. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
+- Otthon és bútor (ADR-0033): `home.seed` (az otthon ház-seedje, `claimHome`/`isHome`; a `homeLayout().claim` lábtörlő), `DECOR` (8 bútor, fix ár), `decor.own`/`decor.placed` (6 hely: `homeLayout().decorSlots`), `buyDecor(id)`, `useDecorSlot(i)`;
+  a boltban `shopLayout().furniture` (E → bútor-panel, `menuKind() === 'butor'`, `drawFurniturePanel`); rajz `drawDecor(id, cx, cy, size)`. Mentés: `cica.home` + `cica.decor` (`cleanHomeDecor`, korlátos), `buildProgress().home/.decor`. **Új bútorhoz** a `DECOR`-ba és a `drawDecor`-ba kell felvenni.
 - Járműszalon (ADR-0032): a `world.js`-ben `'szalon'` háztípus (városonként egy, faluban nincs; a `buildTownHouses1` városi ága osztja ki az ipari negyed után; a `SPECIAL_TYPES`-ból kiszűrt); a `game.js`-ben `SALON`
   (5 autómodell + ló, fix ár), `salonLayout`/`drawSalon`/`drawSalonPanel` (az `E` a talapzatnál panelt nyit, `menuKind() === 'szalon'`), `buyVehicle(i)` (a jármű a `movedVehicles`-be kerül `own:<n>` id-vel, az ajtó előtt, `vehicleSpotNear`;
   ≤ `OWN_MAX` = 8). **Új háztípushoz kell:** `HOUSE_TYPES`, `HOUSE_FEATURES`, `houseSign`, `drawHouseIcon`, `WALL_STYLE` + `WALL_GLASS`, `roomFor`/`TYPE_LABEL`, a szoba rajza és az `onUse`-ág, és a tesztek típus-listái.
