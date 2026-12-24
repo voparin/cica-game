@@ -1021,6 +1021,8 @@ function listCounts(o) { return Object.keys(o).map(k => `${o[k]} ${FOODS[k].labe
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
+  if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
+  if (mapOpen) { if (e.key === 'Escape') closeMap(); return; }   // nyitott térképnél nincs más parancs
   if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
   if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
@@ -1036,9 +1038,9 @@ const nav = { goal: null, pts: [], indoor: false, refX: 0, refY: 0, refT: 0, mar
 function navSet(goal, pts, indoor = false) {
   nav.goal = goal; nav.pts = pts.slice(); nav.indoor = indoor; nav.mark = time;
   nav.refX = indoor ? player.ix : player.x; nav.refY = indoor ? player.iy : player.y; nav.refT = 0;
-  nav.bestD = Infinity; nav.bestT = 0;
+  nav.bestD = Infinity; nav.bestT = 0; nav.town = null;
 }
-function navClear() { nav.goal = null; nav.pts = []; nav.indoor = false; }
+function navClear() { nav.goal = null; nav.pts = []; nav.indoor = false; nav.town = null; }
 function anyArrow() { return !!(keys.ArrowLeft || keys.ArrowRight || keys.ArrowUp || keys.ArrowDown); }
 function navStuck(dt, x, y) {                          // 1,5 mp alatt alig mozdult → elakadt
   nav.refT += dt;
@@ -1052,7 +1054,7 @@ function navStepFoot(dt) {
   if (anyArrow()) { navClear(); return null; }
   while (nav.pts.length && Math.hypot(nav.pts[0].x - player.x, nav.pts[0].y - player.y) <= (nav.pts.length > 1 ? 10 : 8)) nav.pts.shift();
   if (!nav.pts.length) { navClear(); return null; }
-  if (navStuck(dt, player.x, player.y)) { navClear(); return null; }
+  if (navStuck(dt, player.x, player.y) && !navRetry()) { navClear(); return null; }
   const p = nav.pts[0], dx = p.x - player.x, dy = p.y - player.y, d = Math.hypot(dx, dy) || 1;
   return { x: dx / d, y: dy / d };
 }
@@ -1065,6 +1067,7 @@ function screenToWorld(sx, sy) {
 // koppintás = rövid, kis mozgású érintés (a húzás/nagyítás/mozgatás nem az)
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
+  if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (menuActive() && menuTap(sx, sy)) return;         // étteremben ülve a menüsor koppintása
     if (player.inBed || player.sitting != null) return;  // alvás/ülés közben nincs mozgás
@@ -1074,6 +1077,7 @@ function handleTap(sx, sy) {
     return;
   }
   if (timeButtonHit(sx, sy)) { toggleTimeFreeze(); return; }   // a HUD-gomb koppintása nem mozgás
+  if (inBox(miniMapBox(), sx, sy)) { openMap(); return; }      // a kis térkép a térkép gombja
   let goal = screenToWorld(sx, sy);
   if (player.riding && player.riding.kind === 'csonak') {   // csónak: a cél a vízre vágva, egyenesen (nincs A*; a part mentén csúszik)
     goal = clampToWater(goal.x, goal.y, player.riding);
@@ -1110,7 +1114,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
   canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); });
   canvas.addEventListener('pointerup', e => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse') { if (mapOpen) { const p = pos(e); mapTap(p.x, p.y); } return; }   // az egér csak a nyitott térképen él
     const tap = tracker.up(pos(e));
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
@@ -1406,11 +1410,18 @@ function updateDriving(dt) {
       if (d < nav.bestD - 5) { nav.bestD = d; nav.bestT = 0; }
       else if ((nav.bestT += dt) > 5) { nav.pts.shift(); nav.bestD = Infinity; nav.bestT = 0; }
     }
-    if (!nav.pts.length || navStuck(dt, v.x, v.y)) navClear();
+    if (!nav.pts.length || (navStuck(dt, v.x, v.y) && !navRetry())) navClear();
     else {
       const p = nav.pts[0], k = VEH[v.kind] || VEH.auto;
       const brake = nav.pts.length === 1 ? v.speed * v.speed / (2 * k.accel) + 40 : 0;   // csak az utolsó pontnál fékez
       ({ fwd, turn } = navVehicleInput(v, p.x, p.y, brake));
+      if (nav.town) {                                    // hosszú út: nyugodt tempó, a kanyar előtt lassít (különben kisodródna / körözne)
+        const q = nav.pts[Math.min(4, nav.pts.length - 1)], e = Math.atan2(q.y - v.y, q.x - v.x) - v.angle;
+        if (v.speed > (Math.cos(e) < 0.88 ? 140 : 340)) fwd = -1;
+      }
+      const n = nav.town;                                // elakadás után: kitolat, majd (minden másodszor) megvárja, míg az álló kocsisor feloszlik
+      if (n && n.back > 0) { n.back -= dt; fwd = -1; turn = 0; }
+      else if (n && n.wait > 0) { n.wait -= dt; nav.refT = 0; nav.bestT = 0; fwd = v.speed < -5 ? 1 : 0; turn = 0; }
     }
   }
   updateVehiclePhysics(v, { fwd, turn }, dt);
@@ -1480,6 +1491,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
+  if (mapOpen) return;                                   // nyitott térképnél a játék áll
   if (player.inHouse) {
     if (player.inBed || player.eating) return;           // alvás / evés alatt nincs más
     const r = player.inHouse, L = bedroomLayout(r.rw, r.rh);
@@ -4222,6 +4234,7 @@ function drawBoatSprite(sx, sy, a, color, name, flags) {
 function drawPlayer(x, y, a, color, name) { const [sx, sy] = worldToScreen(x, y); drawPerson(sx, sy, a, color, name); }
 
 function draw() {
+  if (mapOpen) { drawFullMap(); return; }              // a teljes térkép mindent elfed
   if (player.inHouse) { drawInterior(); return; }
   drawCity();                                          // a talaj az egész képet kitölti
   drawNavMark();
@@ -4239,6 +4252,7 @@ function drawHud() {
   ctx.fillText(lines[1], 12, 40);
   if (town) { ctx.font = 'bold 18px sans-serif'; ctx.fillText(town.name, 12, 66); }
   drawSkyHud();
+  drawMiniMap();
   drawEconomyHud();
 }
 // napszak- és évszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben + az évszak ikonja és neve
@@ -4264,6 +4278,213 @@ function timeButtonHit(sx, sy) {
   const b = timeButton();
   return touchMode && !player.inHouse && sx >= b.x && sx <= b.x + b.w && sy >= b.y && sy <= b.y + b.h;
 }
+// ===== Térkép: kis térkép a HUD-ban és teljes térkép (M / koppintás a kis térképre) =====
+// A térkép ugyanabban a 2:1-es izometrikus nézetben áll, mint a játék (a sziget rombusz): ami a képernyőn fölfelé van, az a térképen
+// is, és a fekvő telefont jól kitölti. Nézet: V = { k, ox, oy }: térkép-px egy izo-egységre + a világ (0,0) pontjának helye.
+// A domborzat és az utak egyszer rajzolt offscreen alapról jönnek; az ikonok, a nevek és a pontok minden méretben élesen, fölé.
+const MAP_K = 0.2, MAP_PAD = 500;                        // az alap felbontása (px/izo-egység); a tenger ráhagyása (izo-egység)
+const MAP_U0 = (ISLE.x0 - ISLE.y1) * 0.5 - MAP_PAD, MAP_V0 = (ISLE.x0 + ISLE.y0) * 0.25 - MAP_PAD;       // az alap bal felső sarka
+const MAP_UW = (ISLE.x1 - ISLE.x0 + ISLE.y1 - ISLE.y0) * 0.5 + 2 * MAP_PAD, MAP_VH = (ISLE.x1 - ISLE.x0 + ISLE.y1 - ISLE.y0) * 0.25 + 2 * MAP_PAD;
+const MINI_SPAN = 1900, MINI_TOP = 82;                   // a kis térkép ennyi izo-egységnyi környéket mutat; a felső szöveges HUD (≤ 76 px) alatt kezdődik
+const MAP_VEH_MAX = 20;                                  // legfeljebb ennyi saját jármű (a legutóbb mozgatottak)
+let mapOpen = false, mapBase = null, mapBuilds = 0;      // mapBase: { cv } vagy { cv: null } (nincs offscreen vászon)
+function worldToMap(V, x, y) { return [V.ox + (x - y) * ISO_X * V.k, V.oy + (x + y) * ISO_Y * V.k]; }
+function mapToWorld(V, mx, my) { const u = (mx - V.ox) / (V.k * ISO_X), v = (my - V.oy) / (V.k * ISO_Y); return { x: (u + v) / 2, y: (v - u) / 2 }; }
+// az egész sziget a képernyő közepén
+function fullMapView() {
+  const k = Math.min((W - 16) / (MAP_UW - 2 * MAP_PAD), (H - 16) / (MAP_VH - 2 * MAP_PAD));
+  return { k, ox: W / 2 - (MAP_U0 + MAP_UW / 2) * k, oy: H / 2 - (MAP_V0 + MAP_VH / 2) * k };
+}
+// a kis térkép doboza: a képernyő ~18%-a, bal felül, a szöveges sáv alatt és az idő-gomb fölött; egyben a térkép gombja
+function miniMapBox() { const s = Math.round(Math.min(180, Math.max(84, 0.18 * W), Math.max(40, H - 90 - MINI_TOP))); return { x: 6, y: MINI_TOP, w: s, h: s }; }
+function miniMapView() {                                 // a játékos mindig középen
+  const b = miniMapBox(), k = b.w / MINI_SPAN, c = iso(player.x, player.y, 0);
+  return { k, ox: b.x + b.w / 2 - c.x * k, oy: b.y + b.h / 2 - c.y * k };
+}
+function mapCloseBox() { return { x: 8, y: 8, w: 48, h: 48 }; }
+const inBox = (b, x, y) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+
+// a térkép alapja (tenger, part, erdő, mező, tó, út, hegy): egyszer épül, utána csak másoljuk
+function buildMapBase() {
+  if (mapBase) return mapBase;
+  mapBase = { cv: null }; mapBuilds++;
+  try {
+    const cv = document.createElement('canvas'), g = cv.getContext('2d');
+    cv.width = Math.round(MAP_UW * MAP_K); cv.height = Math.round(MAP_VH * MAP_K);
+    const V = { k: MAP_K, ox: -MAP_U0 * MAP_K, oy: -MAP_V0 * MAP_K }, pt = (x, y) => worldToMap(V, x, y);
+    const line = pts => pts.forEach((p, i) => { const [a, b] = pt(p.x, p.y); i ? g.lineTo(a, b) : g.moveTo(a, b); });
+    const rect = (x0, y0, x1, y1) => { line([{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]); g.closePath(); };
+    const isle = (d, col) => { g.fillStyle = col; g.beginPath(); rect(ISLE.x0 - d, ISLE.y0 - d, ISLE.x1 + d, ISLE.y1 + d); g.fill(); };
+    const discs = (list, d, col) => { g.fillStyle = col; g.beginPath(); for (const c of list) { const [a, b] = pt(c.x, c.y), q = (c.r + d) * MAP_K; g.moveTo(a + q * ISO_RX, b); g.ellipse(a, b, q * ISO_RX, q * ISO_RY, 0, 0, Math.PI * 2); } g.fill(); };
+    g.fillStyle = SEA_COLOR; g.fillRect(0, 0, cv.width, cv.height);
+    isle(200, SHALLOW_COLOR); isle(0, SAND_COLOR); isle(-70, GROUND_COLOR);
+    const mx = (ISLE.x0 + ISLE.x1) / 2, my = (ISLE.y0 + ISLE.y1) / 2, r = Math.hypot(ISLE.x1 - ISLE.x0, ISLE.y1 - ISLE.y0) / 2;
+    const L = World.terrainIn(mx, my, r), roads = World.roadsNear(mx, my, r);
+    g.save(); g.beginPath(); rect(ISLE.x0 + 70, ISLE.y0 + 70, ISLE.x1 - 70, ISLE.y1 - 70); g.clip();   // a parton átlógó erdő, mező levágódik
+    discs(L.woods, 0, WOOD_COLOR);
+    for (const f of L.fields) { g.fillStyle = FIELD_COLORS[hash32(Math.round(f.x), Math.round(f.y)) % FIELD_COLORS.length]; g.beginPath(); rect(f.x - f.w / 2, f.y - f.h / 2, f.x + f.w / 2, f.y + f.h / 2); g.fill(); }
+    discs(L.lakes, 40, SHORE_COLOR); discs(L.lakes, 0, WATER_COLOR);
+    g.lineJoin = g.lineCap = 'round';
+    for (const [kind, w, col] of [['ut', 20, ROAD_EDGE], ['ut', 14, '#f3e3b0'], ['utca', 7, '#f3e3b0']]) {   // világos, vastag utak: kicsiben is látszanak
+      g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const q of roads) if (q.kind === kind) line(q.pts); g.stroke();
+    }
+    g.restore();
+    for (const c of L.peaks.slice().sort((a, b) => a.x + a.y - b.x - b.y)) {   // hegy: kúp hósapkával
+      const [a, b] = pt(c.x, c.y), q = c.r * MAP_K * ISO_RX * 1.1, h = (c.h || c.r) * MAP_K * 1.6;
+      const tri = (w, y, top, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(a - w, y); g.lineTo(a, top); g.lineTo(a + w, y); g.closePath(); g.fill(); };
+      tri(q, b + q * 0.3, b - h, ROCK_DARK); tri(q * 0.36, b - h * 0.6, b - h, SNOW_COLOR);
+    }
+    mapBase.cv = cv;
+  } catch (e) { mapBase.cv = null; }                     // nincs offscreen vászon: a drawMapBase egyszerű rombuszt rajzol
+  return mapBase;
+}
+function drawMapBase(V) {
+  const B = buildMapBase();
+  if (B.cv) { ctx.drawImage(B.cv, V.ox + MAP_U0 * V.k, V.oy + MAP_V0 * V.k, MAP_UW * V.k, MAP_VH * V.k); return; }
+  fillPoly([[ISLE.x0, ISLE.y0], [ISLE.x1, ISLE.y0], [ISLE.x1, ISLE.y1], [ISLE.x0, ISLE.y1]].map(([x, y]) => worldToMap(V, x, y)), GROUND_COLOR);
+}
+// a települések a teljes térképen: ikon, név és koppintható doboz – a rajz és a mapTap közös forrása
+const mapFont = () => `bold ${Math.round(Math.max(11, Math.min(20, H * 0.034)))}px sans-serif`;
+function mapTowns(V) {
+  const s0 = Math.max(30, Math.min(56, H * 0.08));
+  ctx.font = mapFont(); const fh = parseInt(ctx.font.replace(/^\D+/, ''), 10) || 12;
+  return World.townsOnIsland().map(t => {
+    const [x, y] = worldToMap(V, t.x, t.y), s = t.kind === 'varos' ? s0 : s0 * 0.84, name = t.name.toLocaleUpperCase('hu'), lw = ctx.measureText(name).width + 6;
+    const icon = { x: x - s / 2, y: y - s / 2, w: s, h: s }, label = { x: x - lw / 2, y: y + s / 2 + 1, w: lw, h: fh + 2 };
+    const hw = Math.max(22, lw / 2), up = Math.max(22, s / 2);
+    return { t, x, y, s, name, icon, label, hit: { x: x - hw, y: y - up, w: 2 * hw, h: up + s / 2 + 1 + label.h } };
+  });
+}
+// település-ikon s × s px-ben: város = három magas ház egymás mellett, falu = egy piros tetős házikó fával
+function drawTownIcon(x, y, s, kind) {
+  const u = s / 20, box = (bx, by, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x + bx * u, y + by * u, w * u, h * u); };
+  const roof = (bx, by, w, h, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x + bx * u, y + by * u); ctx.lineTo(x + (bx + w / 2) * u, y + (by - h) * u); ctx.lineTo(x + (bx + w) * u, y + by * u); ctx.closePath(); ctx.fill(); };
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.arc(x, y, s / 2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = kind === 'varos' ? '#3d5a98' : '#4e7f3b'; ctx.lineWidth = Math.max(1.5, s / 18); ctx.stroke();
+  if (kind === 'varos') {
+    box(-6.5, -1, 4.5, 7, '#e58fa8'); box(2, -2.5, 4.5, 8.5, '#f0b95a'); box(-2.6, -5, 5.2, 11, '#6f94d6'); roof(-3, -5, 6, 3.2, '#3d5a98');
+    for (const wy of [-3, 0]) { box(-1.6, wy, 1.2, 1.6, '#fff'); box(0.5, wy, 1.2, 1.6, '#fff'); }
+    box(-0.9, 3.2, 1.8, 2.8, '#33456f');
+  } else {
+    ctx.fillStyle = '#5b9a45'; ctx.beginPath(); ctx.arc(x + 5 * u, y - 0.5 * u, 2.6 * u, 0, Math.PI * 2); ctx.fill(); box(4.5, 1.5, 1, 4, '#7a5a3a');
+    box(-5.5, -0.5, 8, 6, '#fbe6c0'); roof(-6.5, -0.3, 10, 5, '#d2543f'); box(-2.5, 2, 2, 3.5, '#7a5a3a');
+  }
+}
+function drawMapGoal(V, s) {                             // a kijelölt cél: zászló
+  if (!nav.goal || nav.indoor) return;
+  const [x, y] = worldToMap(V, nav.goal.x, nav.goal.y);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = s / 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 1.6 * s); ctx.stroke();
+  ctx.fillStyle = '#ffd23e'; ctx.beginPath(); ctx.moveTo(x, y - 1.6 * s); ctx.lineTo(x + s, y - 1.2 * s); ctx.lineTo(x, y - 0.8 * s); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#7a4d00'; ctx.lineWidth = 1; ctx.stroke();
+}
+function drawMapPlayer(V, s) {                           // a játékos: piros pont fehér szegéllyel, a haladási irányba mutató csúccsal
+  const at = player.inHouse ? player.inHouse.back : player, [x, y] = worldToMap(V, at.x, at.y);
+  const a = player.a || 0, d = Math.atan2((Math.cos(a) + Math.sin(a)) * ISO_Y, (Math.cos(a) - Math.sin(a)) * ISO_X);
+  ctx.beginPath(); ctx.arc(x, y, s, d + 0.7, d - 0.7 + Math.PI * 2); ctx.lineTo(x + Math.cos(d) * s * 2.1, y + Math.sin(d) * s * 2.1); ctx.closePath();   // csepp alak
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = s * 0.8; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fillStyle = '#e0262f'; ctx.fill();
+}
+function drawMiniMap() {
+  if (player.inHouse) return;
+  const b = miniMapBox(), V = miniMapView();
+  ctx.save(); ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.clip();
+  ctx.fillStyle = SEA_COLOR; ctx.fillRect(b.x, b.y, b.w, b.h);
+  drawMapBase(V);
+  for (const t of World.townsOnIsland()) { const [x, y] = worldToMap(V, t.x, t.y); drawTownIcon(x, y, t.kind === 'varos' ? 24 : 20, t.kind); }
+  drawMapGoal(V, 9); drawMapPlayer(V, 5);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 3; ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+  if (touchMode) return;                                 // asztalon a billentyű jele a sarokban
+  ctx.fillStyle = 'rgba(30,40,60,.75)'; ctx.fillRect(b.x + b.w - 24, b.y + b.h - 24, 21, 21);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('M', b.x + b.w - 13.5, b.y + b.h - 8.5); ctx.textAlign = 'left';
+}
+function drawFullMap() {
+  const V = fullMapView(), towns = mapTowns(V), s = Math.max(6, Math.min(11, H * 0.017));
+  ctx.fillStyle = SEA_COLOR; ctx.fillRect(0, 0, W, H);
+  drawMapBase(V);
+  ctx.textAlign = 'center'; ctx.font = `${Math.round(s * 2.4)}px sans-serif`; ctx.fillStyle = '#fff';
+  for (const v of [...movedVehicles.values()].slice(-MAP_VEH_MAX)) {   // a saját (már vezetett) járművek
+    const [x, y] = worldToMap(V, v.x, v.y); ctx.fillText(v.kind === 'lo' ? '🐴' : v.kind === 'csonak' ? '⛵' : '🚗', x, y + s * 0.8);
+  }
+  for (const e of towns) drawTownIcon(e.x, e.y, e.s, e.t.kind);
+  ctx.font = mapFont(); ctx.lineJoin = 'round';
+  for (const e of towns) {                               // fehér név sötét kontúrral: úton, erdőn is olvasható
+    const y = e.label.y + e.label.h - 3;
+    ctx.strokeStyle = 'rgba(20,32,48,.9)'; ctx.lineWidth = 4; ctx.strokeText(e.name, e.x, y); ctx.fillStyle = '#fff'; ctx.fillText(e.name, e.x, y);
+  }
+  drawMapGoal(V, s * 2); drawMapPlayer(V, s);
+  const b = mapCloseBox(), m = 15;                       // bezárás: nagy ✕ bal felül
+  ctx.fillStyle = '#c7563f'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+  ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(b.x + m, b.y + m); ctx.lineTo(b.x + b.w - m, b.y + b.h - m); ctx.moveTo(b.x + b.w - m, b.y + m); ctx.lineTo(b.x + m, b.y + b.h - m); ctx.stroke();
+  ctx.textAlign = 'left';
+}
+// nyitott térkép alatt a játék (mozgás, vezetés, szoba, forgalom) szünetel, az E-gomb eltűnik, asztalon az egér használható
+function setMapOpen(on) {
+  mapOpen = on;
+  for (const k of Object.keys(keys)) keys[k] = false;    // a nyitáskor lenyomva tartott nyíl ne ragadjon be
+  const btn = typeof document !== 'undefined' && document.getElementById ? document.getElementById('eBtn') : null;
+  if (btn && btn.style) btn.style.display = on ? 'none' : '';
+  if (canvas.style) canvas.style.cursor = on ? 'pointer' : '';
+}
+function openMap() { setMapOpen(true); }
+function closeMap() { setMapOpen(false); }
+// koppintás a nyitott térképen: ✕ zár; település → oda visz (a térkép bezár); tenger / üres föld → semmi. Házban csak nézni lehet.
+function mapTap(sx, sy) {
+  if (inBox(mapCloseBox(), sx, sy)) { closeMap(); return; }
+  let best = null, bd = Infinity;
+  for (const e of mapTowns(fullMapView())) { const d = Math.hypot(sx - e.x, sy - e.y); if (inBox(e.hit, sx, sy) && d < bd) { bd = d; best = e; } }
+  if (!best || player.inHouse) return;
+  navToTown(best.t); closeMap(); showMsg(`IRÁNY: ${best.name}`);
+}
+// A cél a település közepe: ott futnak össze az országutak, így mindig szabad. Az útkereső csak PATH_MAX-ig lát, ezért messzebbről
+// az országúton visz az út: a legközelebbi útponthoz, onnan a települések közti legrövidebb úton (Dijkstra az utak végpontjain).
+const ROAD_DIRECT = 900;                                 // ennél közelebb az útkereső közvetlenül is odatalál
+const ROAD_LANES = [1, -1, 0], RETRY_MAX = 12;           // sáv: jobb szél / bal szél / közép; ennyi hiábavaló újratervezés után adjuk fel
+function navToTown(t) { navTownPath(t, ROAD_LANES[0]); if (nav.goal) nav.town = { t, tries: 0, lane: 0, x: player.x, y: player.y }; }
+// a hosszú úton elakadva (pl. álló kocsisor) nem adjuk fel rögtön: másik sávban újratervezünk. Igaz, ha van új útvonal.
+function navRetry() {
+  const n = nav.town; if (!n) return false;
+  if (Math.hypot(player.x - n.x, player.y - n.y) > 150) { n.x = player.x; n.y = player.y; n.tries = 0; }   // haladtunk: tiszta lap
+  if (++n.tries > RETRY_MAX) return false;
+  n.lane = (n.lane + 1) % ROAD_LANES.length; navTownPath(n.t, ROAD_LANES[n.lane]); nav.town = n; n.back = player.riding ? 0.9 : 0; n.wait = player.riding && n.tries % 2 ? 7 : 0;
+  return !!nav.goal && nav.pts.length > 0;
+}
+function navTownPath(t, lane) {
+  const goal = clampToIsland(t.x, t.y), v = player.riding;
+  if (v && v.kind === 'csonak') { const w = clampToWater(goal.x, goal.y, v); if (w) navSet(w, [w]); else navClear(); return; }   // a csónak a tavon marad
+  const clear = v ? CLEAR_VEH : CLEAR_FOOT, near = Math.hypot(goal.x - player.x, goal.y - player.y) <= ROAD_DIRECT;
+  navSet(goal, (near && findPath(player.x, player.y, goal.x, goal.y, clear)) || roadRoute(player.x, player.y, goal, clear, lane) || findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);
+}
+function roadRoute(x, y, goal, clear, lane = 1) {
+  const roads = World.roadsNear((ISLE.x0 + ISLE.x1) / 2, (ISLE.y0 + ISLE.y1) / 2, ISLE.x1 - ISLE.x0).filter(q => q.kind === 'ut');
+  const id = p => Math.round(p.x) + ',' + Math.round(p.y);
+  let on = null, bd = Infinity;                          // a legközelebbi útpont: innen indulunk az úton
+  for (const q of roads) q.pts.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; on = { q, i }; } });
+  if (!on) return null;
+  const len = pts => { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); return l; };
+  const edges = [];                                      // irányított élek: { from, to, pts, w (sávszélesség), l }
+  const edge = (from, pts, w) => edges.push({ from, to: id(pts[pts.length - 1]), pts, w, l: len(pts) });
+  edge('start', on.q.pts.slice(on.i), on.q.w); edge('start', on.q.pts.slice(0, on.i + 1).reverse(), on.q.w);
+  for (const q of roads) { edge(id(q.pts[0]), q.pts, q.w); edge(id(q.pts[q.pts.length - 1]), q.pts.slice().reverse(), q.w); }
+  const dist = new Map([['start', 0]]), via = new Map(), done = new Set(), end = id(goal);
+  for (;;) {
+    let at = null; for (const [k, d] of dist) if (!done.has(k) && (at === null || d < dist.get(at))) at = k;
+    if (at === null) return null;                        // a célhoz nem vezet országút
+    if (at === end) break;
+    done.add(at);
+    for (const e of edges) if (e.from === at && dist.get(at) + e.l < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, dist.get(at) + e.l); via.set(e.to, e); }
+  }
+  const legs = []; for (let k = end; k !== 'start'; k = via.get(k).from) legs.unshift(via.get(k));
+  const out = [];
+  for (const { pts, w } of legs) for (let i = 1; i < pts.length; i++) {   // az út jobb oldalán, hogy a szembejövő forgalom elférjen
+    const dx = pts[i].x - pts[i - 1].x, dy = pts[i].y - pts[i - 1].y, l = Math.hypot(dx, dy) || 1, o = lane * w / 4;
+    out.push(clampToIsland(pts[i].x - dy / l * o, pts[i].y + dx / l * o));
+  }
+  out.push(goal);
+  const first = out[0];
+  return (findPath(x, y, first.x, first.y, clear) || [first]).concat(out.slice(1));
+}
+
 // pénz/szatyor/kosár (kint jobb felül, házban rövid sor bal alul), középen felül a rövid üzenet
 const ACCT_BTN_BOTTOM = 44;                                // a fiók-gomb alja (px): 8 + ~30 + keret; a pénz-HUD ez alatt kezdődik
 let ecoBox = null;                                         // a legutóbb rajzolt pénz-HUD doboza (teszt: ne fedje a gombot)
@@ -4290,7 +4511,7 @@ const MONEY_FONT = 'bold 20px sans-serif';                 // a pénz nagy szám
 function drawOutdoorEconomy() {
   ctx.font = '14px sans-serif'; ctx.textAlign = 'right';   // jobb felül: pénz, szatyor, kosár
   const eco = [`💰 ${player.money} Ft`];
-  const maxW = Math.max(60, W - 24);                       // ennyi fér a vászonra a doboz szélei nélkül
+  const maxW = Math.max(60, W - 32 - miniMapBox().w);      // ennyi fér a kis térkép mellé a doboz szélei nélkül
   const fit = (full, short) => {                           // a hosszú felsorolás helyett összegzés, végül „…”-ra vágás
     let t = ctx.measureText(full).width <= maxW ? full : short;
     while (t.length > 1 && ctx.measureText(t).width > maxW) t = t.slice(0, -2) + '…';
@@ -4300,7 +4521,7 @@ function drawOutdoorEconomy() {
   if (countSum(player.basket)) eco.push(fit(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`, `Kosár: ${countSum(player.basket)} db – ${basketTotal()} Ft`));
   const small = eco.slice(1).map(t => ctx.measureText(t).width);
   ctx.font = MONEY_FONT;                                   // a pénzt a saját (nagyobb) betűjével mérjük
-  const ew = Math.min(W - 12, Math.max(ctx.measureText(eco[0]).width, ...small) + 14);
+  const ew = Math.min(maxW + 14, Math.max(ctx.measureText(eco[0]).width, ...small) + 14);
   const top = ACCT_BTN_BOTTOM + 4;                         // a DOM-os fiók-gomb (jobb felül) alatt, hogy ne fedjék egymást
   ecoBox = { x: W - ew - 6, y: top, w: ew, h: 36 + (eco.length - 1) * 18 };
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(ecoBox.x, ecoBox.y, ecoBox.w, ecoBox.h);
@@ -4546,13 +4767,15 @@ function frame(now) {
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
-  if (player.inHouse) updateInterior(dt);
-  else { updatePlayer(dt); updateDriving(dt); }
-  earnTick(dt);                                      // fizetés: iroda asztalánál ülve
-  updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
-  updateTraffic(dt);                                 // a forgalom lépése (házban nem)
-  checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
-  checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
+  if (!mapOpen) {                                     // nyitott térképnél a játék áll (a hálózat él)
+    if (player.inHouse) updateInterior(dt);
+    else { updatePlayer(dt); updateDriving(dt); }
+    earnTick(dt);                                      // fizetés: iroda asztalánál ülve
+    updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
+    updateTraffic(dt);                                 // a forgalom lépése (házban nem)
+    checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
+    checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
+  }
   updateNet(dt);
   updateLeaves(dt);                                  // őszi falevelek / téli hópelyhek (csak képernyő)
   draw();
@@ -4573,6 +4796,7 @@ netConnect();                                         // többjátékos mód, ha
 if (typeof global !== 'undefined') {
   global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
+    worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,

@@ -4499,6 +4499,134 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
 })();
 
+// --- Térkép: kis térkép a HUD-ban, teljes térkép, koppintás a településre ---
+(() => {
+  const test = (name, fn) => { let ok = false; try { reset(); ok = !!fn(); } catch (e) { console.error(e); } finally { try { reset(); } catch (e) { /* a RED futásnál még nincs térkép */ } } check('térkép: ' + name, ok); };
+  const P = G.player, T = World.townsOnIsland(), B = World.islandBounds();
+  const SIZES = [[568, 320], [667, 375], [844, 390], [1280, 720]];
+  const fontW = t => { const f = String(ctxStub.font), px = +(/(\d+)px/.exec(f) || [0, 14])[1]; return { width: String(t).length * px * (/bold/.test(f) ? 0.72 : 0.55) }; };
+  const size = (w, h) => { window.innerWidth = w; window.innerHeight = h; G.resize(); };
+  const onScreens = f => SIZES.every(([w, h]) => { size(w, h); ctxStub.measureText = fontW; try { return f(w, h); } finally { delete ctxStub.measureText; size(1280, 720); } });
+  const reset = () => {
+    for (const k of Object.keys(G.keys)) G.keys[k] = false;
+    G.navClear(); P.inHouse = null; P.riding = null; P.holding = ''; P.x = SP.x; P.y = SP.y; G.setTouchMode(false); G.showMsg(''); G.resetTraffic();
+    if (G.mapOpen) G.closeMap();
+  };
+  const key = (k, o) => { listeners.keydown({ key: k, ...o }); listeners.keyup({ key: k }); };
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const inScreen = b => b.x >= 0 && b.y >= 0 && b.x + b.w <= G.W && b.y + b.h <= G.H;
+  function record(fn) {
+    const log = [], names = ['fill', 'stroke', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'moveTo', 'lineTo', 'arc', 'ellipse', 'rect', 'clip', 'save', 'restore', 'drawImage'];
+    for (const n of names) ctxStub[n] = (...args) => log.push({ n, args });
+    try { fn(); } finally { for (const n of names) delete ctxStub[n]; }
+    return log;
+  }
+  const clean = log => log.every(c => c.args.every(a => typeof a !== 'number' || Number.isFinite(a))) && log.filter(c => c.n === 'save').length === log.filter(c => c.n === 'restore').length;
+  const tapTown = t => { const e = G.mapTowns(G.fullMapView()).find(q => q.t === t); G.mapTap(e.x, e.y); };
+
+  test('worldToMap / mapToWorld körút (±1 px), a játékos a kis térkép közepén, az irány a képernyővel egyezik', () => onScreens(() => {
+    for (const V of [G.fullMapView(), G.miniMapView()]) for (let i = 0; i < 100; i++) {
+      const x = B.x0 + 9000 * ((i * 37) % 100) / 100, y = B.y0 + 9000 * ((i * 71) % 100) / 100, [mx, my] = G.worldToMap(V, x, y), w = G.mapToWorld(V, mx, my), [bx, by] = G.worldToMap(V, w.x, w.y);
+      if (Math.hypot(w.x - x, w.y - y) > 1 || Math.hypot(bx - mx, by - my) > 1) return false;
+    }
+    const b = G.miniMapBox(), [px, py] = G.worldToMap(G.miniMapView(), P.x, P.y), V = G.fullMapView(), [ax, ay] = G.worldToMap(V, 0, 0), d = G.screenToWorldDir(0, -1), [ux, uy] = G.worldToMap(V, d.x * 500, d.y * 500);
+    return Math.abs(px - b.x - b.w / 2) <= 1 && Math.abs(py - b.y - b.h / 2) <= 1 && Math.abs(ux - ax) < 0.01 && uy < ay;
+  }));
+  test('minden település ikonja a saját világbeli helyén, a teljes sziget a képen belül', () => onScreens(() => {
+    const V = G.fullMapView(), L = G.mapTowns(V);
+    return L.length === T.length && L.every(e => { const w = G.mapToWorld(V, e.x, e.y); return T.includes(e.t) && Math.hypot(w.x - e.t.x, w.y - e.t.y) <= 1; })
+      && [[B.x0, B.y0], [B.x1, B.y0], [B.x0, B.y1], [B.x1, B.y1]].every(([x, y]) => { const [a, b] = G.worldToMap(V, x, y); return a >= 0 && a <= G.W && b >= 0 && b <= G.H; });
+  }));
+  test('teljes térkép: az ikonok ≥ 24 px, minden ikon és NAGYBETŰS név a képen, egymást és a gombokat nem fedik', () => onScreens(() => {
+    const L = G.mapTowns(G.fullMapView()), boxes = L.flatMap(e => [e.icon, e.label]), acct = { x: G.W - 208, y: 0, w: 208, h: G.ACCT_BTN_BOTTOM };
+    return L.every(e => e.icon.w >= 24 && e.icon.h >= 24 && e.hit.w >= 24 && e.hit.h >= 24 && e.name === e.t.name.toLocaleUpperCase('hu')) && G.mapCloseBox().w >= 44 && G.mapCloseBox().h >= 44
+      && boxes.every((b, i) => inScreen(b) && !hit(b, G.mapCloseBox()) && !hit(b, acct) && boxes.every((c, j) => i === j || !hit(b, c)));
+  }));
+  test('a rajz: 13 név, a város és a falu ikonja különbözik, NaN nincs', () => onScreens(() => {
+    G.openMap(); G.navSet({ x: 0, y: 0 }, [{ x: 0, y: 0 }]); G.movedVehicles.set('v_t', { x: 100, y: 100, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8' });
+    const log = record(() => G.draw()), texts = log.filter(c => c.n === 'fillText').map(c => c.args[0]); G.movedVehicles.delete('v_t');
+    const icon = kind => record(() => G.drawTownIcon(100, 100, 40, kind)).map(c => c.n).join();
+    return clean(log) && T.every(t => texts.includes(t.name.toLocaleUpperCase('hu'))) && icon('varos') !== icon('falu') && icon('falu') !== '';
+  }));
+  test('kis térkép: kint rajzol, házban nem; nem fedi a többi HUD-dobozt', () => onScreens((w, h) => {
+    G.setTouchMode(true); P.money = 500; const b = G.miniMapBox(), log = record(() => G.drawMiniMap()), hud = record(() => G.drawHud());
+    const rects = hud.filter(c => c.n === 'fillRect').map(c => ({ x: c.args[0], y: c.args[1], w: c.args[2], h: c.args[3] })), sky = rects.find(r => r.y === h - 32);
+    const boxes = [G.timeButton(), G.ecoHudBox(), sky, rects.find(r => r.x === 6 && r.y === 6), { x: w - 208, y: 0, w: 208, h: G.ACCT_BTN_BOTTOM }, { x: w - 100, y: h - 100, w: 100, h: 100 }];
+    const inTown = !!World.townAt(P.x, P.y); G.enterHouse(NEAR[0]); const none = record(() => G.drawMiniMap()).length === 0; G.leaveHouse();
+    return inTown && clean(log) && log.some(c => c.n === 'drawImage') && none && inScreen(b) && b.w >= 84 && b.w <= 0.2 * w && boxes.every(q => q && !hit(b, q)) && !hit(b, { x: w / 2 - 40, y: h / 2 - 60, w: 80, h: 80 });
+  }));
+  test('kis térkép: tele szatyornál a pénz-HUD sem ér bele', () => onScreens(() => {
+    const old = { ...P.bag }; for (const k of Object.keys(G.FOODS)) P.bag[k] = 99;
+    G.drawEconomyHud(); const ok = !hit(G.miniMapBox(), G.ecoHudBox()); for (const k of Object.keys(P.bag)) delete P.bag[k]; Object.assign(P.bag, old); return ok;
+  }));
+  test('M nyit/zár (kis- és nagybetű), Esc csak zár; nyomva tartás és Cmd/Ctrl+M nem; házban is nyitható', () => {
+    key('Escape'); const a = !G.mapOpen; key('m'); const b = G.mapOpen; key('M'); const c = !G.mapOpen;
+    listeners.keydown({ key: 'm', repeat: true }); key('m', { metaKey: true }); key('m', { ctrlKey: true }); const d = !G.mapOpen;
+    key('m'); key('Escape'); const e = !G.mapOpen; G.enterHouse(NEAR[0]); key('m'); const f = G.mapOpen && clean(record(() => G.draw()));
+    tapTown(T[0]); const g = !G.nav.goal; G.closeMap(); G.leaveHouse(); return a && b && c && d && e && f && g;
+  });
+  test('koppintás: a kis térkép nyit (nem mozgás), a gomb zár', () => {
+    const b = G.miniMapBox(); G.handleTap(b.x + b.w / 2, b.y + b.h / 2); const a = G.mapOpen && !G.nav.goal;
+    const q = G.mapCloseBox(); G.handleTap(q.x + q.w / 2, q.y + q.h / 2); return a && !G.mapOpen && !G.nav.goal;
+  });
+  test('nyitott térképnél nincs mozgás (gyalog, autóval, házban), az E sem csinál semmit; zárás után a cél folytatódik', () => {
+    const frames = n => { for (let i = 0; i < n; i++) rafCb((now += 50)); };
+    frames(1); G.navSet({ x: SP.x + 300, y: SP.y }, [{ x: SP.x + 300, y: SP.y }]); G.openMap(); listeners.keydown({ key: 'ArrowUp' }); frames(10);
+    let ok = P.x === SP.x && P.y === SP.y && !!G.nav.goal; listeners.keyup({ key: 'ArrowUp' });
+    P.riding = { id: 'v_t', kind: 'auto', x: SP.x, y: SP.y, a: 0, angle: 0, speed: 200, color: '#f4a6c8', model: 'kabrio' }; frames(10); key('e'); ok = ok && P.x === SP.x && P.riding && P.riding.speed === 200; P.riding = null;
+    G.closeMap(); frames(5); ok = ok && P.x !== SP.x; G.enterHouse(NEAR[0]); const ix = P.ix, iy = P.iy; G.navSet({ x: 50, y: 50 }, [], true); G.openMap(); frames(10); ok = ok && P.ix === ix && P.iy === iy;
+    G.closeMap(); G.leaveHouse(); return ok;
+  });
+  test('mapTap: a településre a főtere lesz a cél (szabad, szigeti pont), a térkép bezár', () => onScreens(() => T.every(t => {
+    reset(); G.openMap(); tapTown(t); const g = G.nav.goal;
+    return !G.mapOpen && !!g && Math.hypot(g.x - t.x, g.y - t.y) < t.r && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && World.onRoad(g.x, g.y) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inIsland(p.x, p.y, G.COAST_MARGIN - 1));
+  })));
+  test('mapTap: a tengerre vagy üres földre koppintva nincs új cél, a régi marad, a térkép nyitva', () => onScreens(() => {
+    const goal = { x: SP.x + 50, y: SP.y }; G.navSet(goal, [goal]); G.openMap(); const V = G.fullMapView();
+    for (const [x, y] of [[B.x0 - 300, B.y0 + 4500], [B.x1 + 300, B.y1 - 4500], [B.x1 - 1500, B.y0 - 900]]) G.handleTap(...G.worldToMap(V, x, y));
+    G.handleTap(G.W - 4, G.H - 4); G.handleTap(4, G.H - 4); return G.mapOpen && G.nav.goal === goal;
+  }));
+  test('csónakban a cél a víz településhez közeli széle (a csónak a tóban marad)', () => {
+    const s = World.boatSlotsIn(LAKE[0].x, LAKE[0].y, 900)[0]; P.x = s.x; P.y = s.y; P.riding = { ...s, speed: 0 };
+    G.openMap(); tapTown(T.find(t => t.rx === 0 && t.ry === 0)); return !!G.nav.goal && World.inWater(G.nav.goal.x, G.nav.goal.y);
+  });
+  // a kijelölt településre tényleg oda is ér, a sziget túlsó végéből is (az útkereső önmagában csak 3000 px-ig keres)
+  const travel = (from, to, kind, traffic) => {
+    reset(); P.x = from.x; P.y = from.y; if (kind) P.riding = { id: 'v_t', kind, x: from.x, y: from.y, a: 0, angle: 0, speed: 0, color: '#f4a6c8', model: 'kabrio' };
+    G.openMap(); tapTown(to);
+    for (let i = 0; i < 8000 && G.nav.goal; i++) { G.updatePlayer(0.03); G.updateDriving(0.03); if (traffic) { const t = 100 + i * 0.03; G.setWorldClock(() => t); G.updateTraffic(0.03); G.checkTrafficHits(0.03); } }
+    return Math.hypot(P.x - to.x, P.y - to.y);
+  };
+  const far = [[-2, -2, 2, 2], [2, 2, -2, -2], [-2, 2, 2, -2], [2, -2, 0, 0], [0, 0, -2, 2], [-1, 1, 0, 2]].map(q => [T.find(t => t.rx === q[0] && t.ry === q[1]), T.find(t => t.rx === q[2] && t.ry === q[3])]);
+  test('gyalog, autóval és lóval a sziget túlsó végéről is odaér', () => {
+    let ok = true;
+    for (const [a, b] of far) for (const kind of [null, 'auto', 'lo']) { const d = travel(a, b, kind); if (d > 90) { ok = false; console.log(`  (${a.name} → ${b.name}, ${kind || 'gyalog'}: ${Math.round(d)} px-re elakadt)`); } }
+    return ok;
+  });
+  test('forgalomban is odaér: az álló kocsisornál kitolat, vár, sávot vált, nem adja fel rögtön', () => {
+    const c0 = G.worldClock, at = n => T.find(t => t.name === n); let ok = true;
+    try {
+      for (const [a, b, kind] of [['Kisdomb', 'Mezőtelek', 'auto'], ['Hegypart', 'Fenyőváros', 'auto'], ['Almatelek', 'Almamajor', 'auto'], ['Kisvölgy', 'Kisdomb', 'lo'], ['Almatelek', 'Kisdomb', null], ['Napváros', 'Almapart', null]]) {
+        const d = travel(at(a), at(b), kind, true); if (d > at(b).r) { ok = false; console.log(`  (forgalomban ${a} → ${b}, ${kind || 'gyalog'}: ${Math.round(d)} px-re elakadt)`); }
+      }
+    } finally { G.setWorldClock(c0); }
+    return ok;
+  });
+  test('ha végleg elállják az utat, egy idő után feladja (nem próbálkozik örökké)', () => {
+    G.openMap(); tapTown(T[0]); let i = 0; const x = P.x, y = P.y;
+    for (; i < 4000 && G.nav.goal; i++) { G.updatePlayer(0.03); P.x = x; P.y = y; } return i > 100 && i < 1500 && !G.nav.goal;
+  });
+  test('az útról letérve, a mezőről indulva is odaér', () => [[-2000, -1500], [1900, 3700], [4900, 300]].every(([x, y]) => {
+    let p = { x, y }; for (let i = 0; i < 40 && G.blockedAt(p.x, p.y, 40); i++) p = { x: x + i * 25, y };
+    return travel(p, T.find(t => t.rx === 0 && t.ry === 0), null) < 20;
+  }));
+  test('a térkép alapja egyszer épül (sok képkocka, átméretezés, nyitás után is), és a rajz gyors', () => {
+    G.drawMiniMap(); const n = G.mapBuilds, avg = fn => { const t0 = process.hrtime.bigint(); for (let i = 0; i < 50; i++) { P.x = SP.x + i; fn(); } return Number(process.hrtime.bigint() - t0) / 5e7; };
+    const a = avg(() => G.drawMiniMap()); G.openMap(); const b = avg(() => G.drawFullMap()); size(568, 320); G.drawFullMap(); size(1280, 720);
+    console.log(`  (térkép: kicsi ${a.toFixed(3)} ms, teljes ${b.toFixed(3)} ms)`); return n === 1 && G.mapBuilds === 1 && a <= 2 && b <= 4;
+  });
+})();
+
 // egy képkocka lerajzolása nem dob hibát (kamu ctx)
 let drewOk = true;
 try { rafCb && rafCb(16); } catch (e) { drewOk = false; console.error(e); }
