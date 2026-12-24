@@ -108,7 +108,7 @@ check('houseType és a paletták átkerültek (azonos értékkel)', (() => {
   if (!W.houseType || !W.HOUSE_TYPES) return false;
   const regi = (s) => { const r = (s >>> 12) % 10; return r < 5 ? 'lakohaz' : W.HOUSE_TYPES[1 + ((s >>> 16) % 5)]; };
   for (let i = 0; i < 500; i++) { const s = World.hash32(i, 7 * i); if (W.houseType(s) !== regi(s)) return false; }
-  return JSON.stringify(W.HOUSE_TYPES) === JSON.stringify(['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'])
+  return JSON.stringify(W.HOUSE_TYPES) === JSON.stringify(['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'])
     && JSON.stringify(W.ROOF_TYPES) === JSON.stringify(['nyereg', 'sator', 'lapos'])
     && W.HOUSE_WALLS.length === 8 && W.HOUSE_WALLS[0] === '#b85c4a' && W.HOUSE_ROOFS.length === 5 && W.HOUSE_ROOFS[0] === '#8a3b2e'
     && W.SPECIAL_WALLS.length === 5 && W.SPECIAL_WALLS[0] === '#8a8f98';
@@ -138,7 +138,7 @@ check('coversDoor: oldalt (az ajtó oszlopán kívül) álló ház nem takar', (
 // --- felépítmények (houseFeatures) és a takarási sziluett ---
 check('minden speciális háztípusnak van felépítménye, a lakóháznak nincs', (() => {
   if (typeof World.houseFeatures !== 'function') return false;
-  return ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'].every((t) => World.houseFeatures(t).length > 0)
+  return ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'].every((t) => World.houseFeatures(t).length > 0)
     && World.houseFeatures('lakohaz').length === 0;
 })());
 check('a felépítmények az alapterületen belül vannak, hátul', (() => {
@@ -303,7 +303,7 @@ const TELEPULESEK = (() => {   // 200+ régió települései, a házaikkal
   return out;
 })();
 const FALVAK = TELEPULESEK.filter((t) => t.kind === 'falu'), VAROSOK = TELEPULESEK.filter((t) => t.kind === 'varos');
-check('falu: az állandók (VILLAGE_R_MIN/MAX, VILLAGE_PROB) és a tanya a háztípusok végén', World.C.VILLAGE_R_MIN === 220 && World.C.VILLAGE_R_MAX === 300 && World.C.VILLAGE_PROB === 0.4 && World.HOUSE_TYPES[6] === 'tanya' && World.HOUSE_TYPES.length === 7);
+check('falu: az állandók (VILLAGE_R_MIN/MAX, VILLAGE_PROB) és a tanya a háztípusok végén', World.C.VILLAGE_R_MIN === 220 && World.C.VILLAGE_R_MAX === 300 && World.C.VILLAGE_PROB === 0.4 && World.HOUSE_TYPES[6] === 'tanya' && World.HOUSE_TYPES[7] === 'szalon' && World.HOUSE_TYPES.length === 8);
 check('falu: a (0,0) kezdő település mindig város', World.regionAt(0, 0).town.kind === 'varos');
 check('falu: minden település kind-ja varos vagy falu, a falvak aránya 5–70%', FALVAK.length + VAROSOK.length === TELEPULESEK.length && FALVAK.length / TELEPULESEK.length >= 0.05 && FALVAK.length / TELEPULESEK.length <= 0.7);
 check('falu: a kind a gyorsítótárból kiesve is ugyanaz', (() => {
@@ -1125,6 +1125,17 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('tanyaudvar: a kerítés az udvar peremén fut, a kapu rése ≥ 32 px', tanyak.every(({ Y }) => Y.fence.every((f) => [[f.x1, f.y1], [f.x2, f.y2]].every(([x, y]) => x >= Y.x0 - 0.01 && x <= Y.x1 + 0.01 && y >= Y.y0 - 0.01 && y <= Y.y1 + 0.01)) && Y.gate.w >= 32
     && Y.fence.filter((f) => f.x1 === Y.gate.x && f.x2 === Y.gate.x).length >= 2));
   check('falu: a déli sorban nincs tanya, és minden faluban van bolt és 2 tanya (udvarral)', FALVAK.every((t) => t.H.filter((h) => h.type === 'tanya').length === 2 && t.H.some((h) => h.type === 'bolt') && t.H.every((h) => h.type !== 'tanya' || h.y < t.g.node.y)));
+}
+
+// --- járműszalon (ADR-0032): városonként egy, faluban nincs ---
+{
+  const szalonDb = (t) => t.H.filter((h) => h.type === 'szalon').length;
+  check('szalon: faluban nincs, városban legfeljebb egy', VAROSOK.length > 0 && FALVAK.every((t) => szalonDb(t) === 0) && VAROSOK.every((t) => szalonDb(t) <= 1));
+  const nincs = VAROSOK.filter((t) => szalonDb(t) === 0);
+  console.log(`  (szalon: ${VAROSOK.length - nincs.length} / ${VAROSOK.length} városban, hiányzik: ${nincs.length})`);
+  check('szalon: a városok legalább 90%-ában van', VAROSOK.length > 0 && nincs.length <= VAROSOK.length * 0.1);
+  check('szalon: a város megtartja a lakóházat és a boltot (ahol volt), és a szigeti városok mindegyikében van szalon', VAROSOK.every((t) => t.H.length < 4 || t.H.some((h) => h.type === 'lakohaz')) && Sziget.townsOnIsland().filter((t) => t.kind === 'varos').every((t) => Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon' && h.town.rx === t.rx && h.town.ry === t.ry)));
+  check('szalon: a háznak van felépítménye és szalon a típusa; a (0,0) kezdőváros szalonja a szigeten', World.houseFeatures('szalon').length > 0 && Sziget.townsOnIsland().some((t) => t.kind === 'varos' && Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon')));
 }
 
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }

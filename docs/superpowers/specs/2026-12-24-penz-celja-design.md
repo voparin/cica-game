@@ -16,7 +16,7 @@ Dátum: 2026-12-24 · Állapot: **1. fázis (ruhák, 0.30.0) megvalósítva (ADR
   a szerver `cleanState`-je átengedi, nincs szerverváltozás).
 - Mentés: `cica.clothes` (`{ own: [id…], wear: { hely: id } }`), a fiók-szinkronban is (`buildProgress`/`applyProgress`, tisztítva).
 
-## 2. fázis – Saját jármű (tervezett, 0.31.0)
+## 2. fázis – Saját jármű (megvalósítva: 0.31.0, ADR-0032: járműszalon új háztípussal)
 Autó / ló megvásárlása (pl. 2000 / 1500 Ft), színválasztással; a jármű a tiéd: a ház előtt áll, és csak te ülhetsz be (a mozgatott járművek
 mentése, `movedVehicles`, már létezik). Kérdés a megvalósításkor: hol jelenik meg az új jármű, és mi lesz a már álló, „közös” járművekkel.
 

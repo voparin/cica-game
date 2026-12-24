@@ -36,3 +36,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0029](0029-sziget-terkep-ipari-negyed.md) | Véges sziget (5×5 régió), tenger és part, kis és teljes térkép (`M`), ipari negyed a kis városokban, kényszerített tó a csónaknak (kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |
 | [0030](0030-tanyaudvar.md) | Szabadtéri tanyaudvar a falu északi sorában (kerítés, látható ágyások, kint kószáló állatok; felváltja a szoba-alapú tanyát, kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |
 | [0031](0031-ruhak.md) | Ruhák a boltban (a gyár termékei megvehetők és felvehetők; kinézet, hálózat a `legs` mezőn, mentés; kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |
+| [0032](0032-jarmuszalon.md) | Járműszalon (új háztípus városonként egy): saját autó / ló vásárlása, a jármű a szalon előtt áll (kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |

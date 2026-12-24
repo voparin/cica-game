@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.31.0 – 2026-12-24
+
+- Új: járműszalon (új háztípus, SZALON tábla, kék-zöld autó-ikon): a városok szinte mindegyikében van egy. Belül 6 talapzat: kabrió, bogár, kupé, kisbusz, limuzin (2000–3000 Ft) és ló (1500 Ft).
+  `E`-re panel nyílik (NAGYBETŰS név + ár), újabb `E` vásárol: a jármű a szalon előtt áll, beszállhatsz és vezetheted. Legfeljebb 8 saját jármű („TELE A GARÁZS”). Nincs büntetés.
+- Változás: a kisvárosokban a szalon egy fölös lakóház vagy (ritkán) egy egyedi iroda / étterem helyére került (ADR-0032). Nincs szerverváltozás.
+
 ## 0.30.0 – 2026-12-24
 
 - Új: ruhák. A boltban ruhásállvány áll (RUHA): a gyár termékei (zokni, sapka, kesztyű, pulóver, nadrág, kabát) megvehetők (100–500 Ft) és felvehetők.

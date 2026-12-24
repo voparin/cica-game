@@ -252,7 +252,7 @@ check('a lakóház a leggyakoribb típus', (() => {
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
 check('minden háznak van type mezője (a hat városi típus vagy a falusi tanya)', (() => {
-  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'].includes(h.type));
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
   const hs = G.housesIn(SP.x, SP.y, 4000);
@@ -269,7 +269,7 @@ check('houseSign a típushoz címkét és színt ad', (() => {
   return s && typeof s.label === 'string' && s.label.length >= 1 && typeof s.color === 'string';
 })());
 check('minden speciális típushoz van jel, a lakóházhoz nincs', (() => {
-  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'];
+  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'];
   return special.every(t => { const s = G.houseSign(t); return s && s.label && s.color; }) && G.houseSign('lakohaz') === null;
 })());
 check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad', (() => {
@@ -278,7 +278,7 @@ check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad'
 })());
 check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   if (typeof G.drawHouseIcon !== 'function') return false;
-  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
+  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
 // --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
@@ -297,7 +297,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   }
   const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
     wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
-  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya'];
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'];
   check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
   check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
     if (typeof G.drawRoofFeatures !== 'function') return false;
@@ -891,7 +891,7 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
 })());
 check('a speciális típusok belseje sem dob hibát (mind a 6)', (() => {
   let ok = true;
-  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya']) {
+  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon']) {
     const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
@@ -4809,6 +4809,65 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     for (const k of Object.keys(E.wardrobe)) delete E.wardrobe[k]; for (const k of Object.keys(E.wear)) delete E.wear[k];
     E.applyProgress({ ...pr, clothes: { own: ['kabat', 'hack'], wear: { top: 'kabat', fej: 'hack' } } });
     return E.wardrobe.kabat === true && !E.wardrobe.sapka && E.wear.top === 'kabat' && Object.keys(E.wear).length === 1;
+  });
+})();
+
+// --- járműszalon (ADR-0032): vásárlás, a jármű a szalon előtt, mentés, panel ---
+(() => {
+  const E = G, P = E.player;
+  const szal = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).find(h => h.type === 'szalon');
+  const reset = () => { P.money = 500; P.inHouse = null; P.riding = null; E.closeSalon(); for (const id of [...E.movedVehicles.keys()]) if (id.startsWith('own:')) E.movedVehicles.delete(id); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('szalon: ' + name, ok); };
+  const enter = () => { E.enterHouse(szal); return E.salonLayout(P.inHouse.rw, P.inHouse.rh); };
+  const at = (z, dx = 0, dy = 0) => { P.ix = z.x + dx; P.iy = z.y + dy; };
+  const key = k => { listeners.keydown({ key: k, preventDefault() {} }); listeners.keyup({ key: k }); };
+  const watch = f => { const o = { bad: 0, texts: [] }; for (const m of ['fillRect', 'arc', 'ellipse', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ['fillRect', 'arc', 'ellipse', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText']) delete ctxStub[m]; } return o; };
+  test('van szalon a szigeten, a jele SZALON, a szoba járműszalon (nem sima felirat)', () => !!szal && E.houseSign('szalon').label === 'SZALON' && E.roomFor('szalon').salon === true && E.TYPE_LABEL.szalon === 'Szalon');
+  test('a katalógus: 5 autómodell + ló, fix árak, ismert modellek', () => E.SALON.length === 6 && E.SALON.slice(0, 5).every(v => v.kind === 'auto' && World.CAR_MODELS.includes(v.model)) && E.SALON[5].kind === 'lo' && E.SALON.every(v => Number.isInteger(v.price) && v.price >= 1500));
+  test('az elrendezés: 6 talapzat a szobán belül, nem fedik egymást és a kijárat útját (minden szobaméret)', () => [[520, 380], [640, 380], [520, 480], [640, 480], [580, 430]].every(([rw, rh]) => {
+    const L = E.salonLayout(rw, rh), ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    return L.pads.length === 6 && L.pads.every(z => z.x - z.w / 2 >= 8 && z.x + z.w / 2 <= rw - 8 && z.y - z.h / 2 >= 8 && z.y + z.h / 2 <= rh - 8 && !ov(z, { ...L.exit, w: 52, h: 20 })) && L.pads.every((a, i) => L.pads.every((b, j) => j <= i || !ov(a, b)));
+  }));
+  test('E a talapzatnál panelt nyit (a játékos áll); E vásárol: levon, a jármű a szalon előtt áll, szabad helyen, mentve', () => {
+    const L = enter(); at(L.pads[1]); E.onUse(); if (E.menuKind() !== 'szalon' || P.salonSel !== 1) return false;
+    P.money = 2500; E.onUse(); const v = E.ownedVehicles();
+    if (v.length !== 1 || P.money !== 500 || v[0].kind !== 'auto' || v[0].model !== 'bogar' || !/MEGVETTED: BOGÁR/.test(E.hudMsg.text)) return false;
+    if (Math.hypot(v[0].x - szal.door.x, v[0].y - szal.door.y) > 400 || E.blockedAt(v[0].x, v[0].y, 30) || World.inWater(v[0].x, v[0].y, 10)) return false;
+    return /own:/.test(localStorage.getItem('cica.vehicles2') || '') && E.vehiclesIn(v[0].x, v[0].y, 50).some(q => q.id === v[0].id);
+  });
+  test('kevés pénzzel nem vásárol, üzenet; a ló 1500 Ft, lóként jelenik meg', () => {
+    const L = enter(); at(L.pads[0]); E.onUse(); P.money = 1999; E.onUse(); if (E.ownedVehicles().length || P.money !== 1999 || !/KEVÉS/.test(E.hudMsg.text)) return false;
+    P.salonSel = 5; P.money = 1600; E.onUse(); const v = E.ownedVehicles(); return v.length === 1 && v[0].kind === 'lo' && P.money === 100;
+  });
+  test('több vásárlás: a járművek nem fedik egymást; legfeljebb 8, aztán TELE A GARÁZS, a pénz marad', () => {
+    const L = enter(); at(L.pads[5]); E.onUse(); P.money = 1e6;
+    for (let i = 0; i < 8; i++) E.onUse();
+    const v = E.ownedVehicles(); if (v.length !== 8 || new Set(v.map(q => q.id)).size !== 8) return false;
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (Math.hypot(v[i].x - v[j].x, v[i].y - v[j].y) < 100) return false;
+    const m = P.money; E.onUse(); return E.ownedVehicles().length === 8 && P.money === m && /TELE/.test(E.hudMsg.text);
+  });
+  test('a BEZÁR sor és az oldalra lépés bezárja; fel/le nem mozgat; kilépés is zár', () => {
+    const L = enter(); at(L.pads[0]); E.onUse(); key('ArrowUp'); if (P.salonSel !== 6) return false; E.onUse(); if (E.menuActive()) return false;
+    at(L.pads[0]); E.onUse(); const y = P.iy; E.keys.ArrowDown = true; E.updateInterior(0.2); E.keys.ArrowDown = false; if (!E.menuActive() || P.iy !== y) return false;
+    E.keys.ArrowLeft = true; E.updateInterior(0.1); E.keys.ArrowLeft = false; if (E.menuActive()) return false;
+    at(L.pads[0]); E.onUse(); E.leaveHouse(); return !P.salonOpen && !E.menuActive();
+  });
+  test('koppintással: a sor kiválaszt és vesz; telefonon (568×320) a sorok a képen belül', () => {
+    try {
+      window.innerWidth = 568; window.innerHeight = 320; E.resize();
+      const L = enter(); at(L.pads[0]); E.onUse(); const M = E.menuLayout(E.W, E.H);
+      if (M.rows.length !== 7 || !M.rows.every(q => q.h >= 24 && q.y >= 0 && q.y + q.h <= E.H && q.x + q.w <= E.W)) return false;
+      const q = M.rows[2]; P.money = 2300; E.handleTap(q.x + q.w / 2, q.y + q.h / 2); return E.ownedVehicles().length === 1 && P.money === 100;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('rajz: a szoba és a panel NaN nélkül, NAGYBETŰS nevek és árak', () => {
+    const L = enter(); const w0 = watch(() => E.drawInterior()); if (w0.bad || !['KABRIÓ', 'BOGÁR', 'KUPÉ', 'KISBUSZ', 'LIMUZIN', 'LÓ'].every(t => w0.texts.includes(t))) return false;
+    at(L.pads[0]); E.onUse(); const w = watch(() => E.drawInterior()); return !w.bad && w.texts.includes('SZALON – ↑↓ és E') && w.texts.includes('BEZÁR');
+  });
+  test('a vásárolt jármű beszállható és vezethető; kintről a rajzlistában látszik', () => {
+    const L = enter(); at(L.pads[0]); E.onUse(); P.money = 2000; E.onUse(); const v = E.ownedVehicles()[0]; E.leaveHouse();
+    P.x = v.x - 40; P.y = v.y; if (!E.buildDrawList().some(e => e.type === 'car' && Math.hypot(e.wx - v.x, e.wy - v.y) < 1)) return false;
+    E.onUse(); return !!P.riding && P.riding.id === v.id;
   });
 })();
 
