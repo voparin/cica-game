@@ -519,7 +519,7 @@
         const w0 = L + Math.floor(rnd(2) * 30), h0 = L + Math.floor(rnd(3) * 30);
         const size = [[w0, h0], [L, h0], [w0, L], [L, L]].find(([w, h]) => lotOk(x, front - h, x + w, front));
         if (!size) { x += 1; continue; }
-        const [w, h] = size, seed = hash32(ix, iy + j), H = makeHouse(x + w / 2, front - h / 2, w, h, seed, rx, ry, villageType(seed));
+        const [w, h] = size, seed = hash32(ix, iy + j), H = makeHouse(x + w / 2, front - h / 2, w, h, seed, rx, ry, row && villageType(seed) === 'tanya' ? 'lakohaz' : villageType(seed));   // a déli sor mögött nincs hely udvarnak
         if (!houseOk(H)) H.height = H.type === 'lakohaz' ? HOUSE_H_MIN : SPECIAL_H_MIN;   // takarásnál a legkisebb magasság
         if (houseOk(H)) out.push(H);
         x += w + C.LOT_GAP_MIN + Math.floor(rnd(4) * 20);
@@ -536,7 +536,6 @@
   // többi házával és a szomszéd városok (még át nem sorsolt) házaival mindkét irányban takarásmentes – a magasabb (70+) magasság
   // sért, a legkisebbet (70) próbáljuk, ha az is, a jelölt kimarad. Determinisztikus: a sorrend (központtól való távolság, seed) rögzített.
   const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya');   // a városi speciálisok
-  const VILLAGE_NEED = ['bolt', 'tanya', 'tanya'];   // a falu kötelező épületei, ebben a sorrendben
   const MIN_SPECIAL = 3;
   // --- ipari negyed: a város gyárai csoportosan, a csomóponttól nyugatra ('w') vagy keletre ('e') állnak; az oldal a régió hash-éből jön ---
   const industrialSide = (rx, ry) => (rand01(rx, ry, 8) < 0.5 ? 'w' : 'e');
@@ -587,15 +586,22 @@
       }
       return false;
     };
-    if (g.town.kind === 'falu') {   // falu: legalább 1 bolt és 2 tanya – előbb lakóházból, aztán a fölös boltból/tanyából
-      const count = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0), min = { lakohaz: 0, bolt: 1, tanya: 2 };
-      const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y);
-      VILLAGE_NEED.slice(0, out.length).forEach((type, k, need) => {
-        if (count(type) >= need.slice(0, k + 1).filter((t) => t === type).length) return;
-        const order = out.map((h, i) => i).filter((i) => out[i].type !== type && count(out[i].type) > min[out[i].type])
-          .sort((a, b) => (out[a].type !== 'lakohaz') - (out[b].type !== 'lakohaz') || dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed);
-        order.some((i) => swap(i, type));
-      });
+    if (g.town.kind === 'falu') {   // falu: a tanyák az északi sorban (ott van hely az udvarnak), a bolt lehetőleg délen; a többi lakóház
+      const north = (h) => h.y < N.y, count = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0);
+      const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y), by = (a, b) => dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed;
+      const idx = out.map((h, i) => i);
+      for (const i of idx.filter((i) => !north(out[i]) && out[i].type === 'tanya')) swap(i, 'lakohaz');   // a déli tanya lakóház lesz
+      // 1. tanyák: előbb az északi lakóházak, aztán az északi boltok (a bolt úgyis délre kerül)
+      const rank = (i) => (out[i].type === 'lakohaz' ? 0 : out[i].type === 'bolt' ? 1 : 2);
+      for (const i of idx.filter((i) => north(out[i]) && out[i].type !== 'tanya').sort((a, b) => rank(a) - rank(b) || by(a, b))) {
+        if (count('tanya') >= 2) break;
+        swap(i, 'tanya');
+      }
+      // 2. bolt: legalább egy; a déli lakóházak elsőbbséggel (a tanya ne vesszen el)
+      if (!count('bolt') && out.length > count('tanya')) {
+        const order = idx.filter((i) => out[i].type === 'lakohaz').sort((a, b) => (north(out[a]) - north(out[b])) || by(a, b));
+        order.some((i) => swap(i, 'bolt'));
+      }
       return out;
     }
     const want = Math.min(MIN_SPECIAL, out.length);
@@ -647,6 +653,49 @@
       for (const h of townHouses(rx, ry)) if (Math.abs(h.x - cx) <= r + h.w / 2 && Math.abs(h.y - cy) <= r + h.h / 2) out.push(h);
     }
     return out;
+  }
+
+  // --- tanyaudvar: a falu északi sorában álló tanya-ház mögötti, kerítéses udvar (ADR-0030) ---
+  // Az udvar a ház hátsó fala mögött (északra) áll, a ház szélességénél YARD_PAD-dal szélesebben, YARD_D mélyen. Elöl (a ház felől) 2×3 ágyás,
+  // mögötte a karám (3 állat: 2 tyúk, 1 tehén) és a takarmányláda; a kapu a kereszt-utcától távolabbi oldalon van (ott szabad a hely).
+  // Érvényes, ha az udvar a szigeten van (part-ráhagyással), nem lóg útra, tóra/hegyre, házra, másik udvarra; különben null.
+  const YARD_PAD = 10, YARD_D = 190, YARD_BACK = 6, YARD_GATE = 38, YARD_ROAD_PAD = 0, YARD_COAST = 70;
+  const yardRect = (h, out) => ({ x0: h.x - h.w / 2 - (out < 0 ? YARD_PAD : 0), x1: h.x + h.w / 2 + (out > 0 ? YARD_PAD : 0), y1: h.y - h.h / 2 - YARD_BACK, y0: h.y - h.h / 2 - YARD_BACK - YARD_D });
+  const yards = new WeakMap();
+  function buildYard(h) {
+    if (h.type !== 'tanya') return null;
+    const g = regionAt(h.town.rx, h.town.ry);
+    if (!g.town || h.y >= g.node.y) return null;                       // csak az északi sor
+    const out = (h.x < g.node.x ? -1 : 1), R = yardRect(h, out), W = R.x1 - R.x0;   // out: a kereszt-utcától távolabbi oldal
+    if (![[R.x0, R.y0], [R.x1, R.y0], [R.x0, R.y1], [R.x1, R.y1]].every(([x, y]) => inIsland(x, y, YARD_COAST))) return null;
+    if (roadsNear((R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2, 400).some((rd) => rectHitsRoad(rd, R.x0, R.y0, R.x1, R.y1, YARD_ROAD_PAD))) return null;
+    const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2;
+    if (circlesIn(cx, cy, 500).some((c) => Math.hypot(Math.max(Math.abs(cx - c.x) - W / 2, 0), Math.max(Math.abs(cy - c.y) - YARD_D / 2, 0)) < c.r + 12)) return null;
+    for (const o of housesIn(cx, cy, 400)) {
+      if (o === h) continue;
+      if (o.x + o.w / 2 + 6 > R.x0 && o.x - o.w / 2 - 6 < R.x1 && o.y + o.h / 2 + 6 > R.y0 && o.y - o.h / 2 - 6 < R.y1) return null;
+      if (o.type === 'tanya' && o.seed !== h.seed) {                   // másik udvarral nem fedhet át
+        const Q = yardRect(o, o.x < g.node.x ? -1 : 1);
+        if (Q.x0 - 6 < R.x1 && Q.x1 + 6 > R.x0 && Q.y0 - 6 < R.y1 && Q.y1 + 6 > R.y0) return null;
+      }
+    }
+    const gx = out < 0 ? R.x0 : R.x1, gy = R.y1 - 60;   // a kapu a kereszt-utcától távolabbi oldalon
+    const seg = (x1, y1, x2, y2) => Object.freeze({ x1, y1, x2, y2 });
+    const fence = [seg(R.x0, R.y0, R.x1, R.y0), seg(R.x0, R.y1, R.x1, R.y1),
+      seg(out < 0 ? R.x1 : R.x0, R.y0, out < 0 ? R.x1 : R.x0, R.y1),                                   // a kapu nélküli oldal
+      seg(gx, R.y0, gx, gy - YARD_GATE / 2), seg(gx, gy + YARD_GATE / 2, gx, R.y1)];                    // a kapus oldal két fele
+    const pw = (W - 3 * 8) / 2, ph = 30, plots = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) plots.push(Object.freeze({ x: R.x0 + 8 + pw / 2 + c * (pw + 8), y: R.y1 - 12 - ph / 2 - r * (ph + 6), w: pw, h: ph }));
+    const penY1 = R.y1 - 12 - 3 * ph - 2 * 6 - 8;                                                        // a karám déli széle
+    const pen = Object.freeze({ x: cx, y: (R.y0 + 8 + penY1) / 2, w: W - 16, h: penY1 - R.y0 - 8 });
+    const feed = Object.freeze({ x: out < 0 ? R.x1 - 18 : R.x0 + 18, y: penY1 - 14, w: 24, h: 18 });
+    return Object.freeze({ x0: R.x0, y0: R.y0, x1: R.x1, y1: R.y1, out, plots: Object.freeze(plots), pen, feed,
+      gate: Object.freeze({ x: gx, y: gy, w: YARD_GATE }), fence: Object.freeze(fence) });
+  }
+  function farmyardOf(h) {   // a tanya-ház udvara (megosztott, befagyasztott) vagy null
+    if (!h || h.type !== 'tanya') return null;
+    if (!yards.has(h)) yards.set(h, buildYard(h));
+    return yards.get(h);
   }
 
   // --- táj: tó, hegy, erdő, mező (csak nem-város régióban) ---
@@ -812,6 +861,8 @@
     const r = C.TREE_R;
     if (circles.some((c) => Math.hypot(x - c.x, y - c.y) < c.r + r)) return false;
     for (const h of houses) {
+      const Y = farmyardOf(h);
+      if (Y && x > Y.x0 - r - 2 && x < Y.x1 + r + 2 && y > Y.y0 - r - 2 && y < Y.y1 + r + 2) return false;
       if (Math.hypot(Math.max(Math.abs(x - h.x) - h.w / 2, 0), Math.max(Math.abs(y - h.y) - h.h / 2, 0)) < r + 2) return false;
       if (treeBlocksDoor({ x, y }, h)) return false;
     }
@@ -1354,7 +1405,7 @@
     housesIn: isleHousesIn, treesIn: isleTreesIn, vehicleSlotsIn: isleVehicleSlotsIn, boatSlotsIn: isleBoatSlotsIn,
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
-    coversDoor, silhouette, houseFeatures, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
+    coversDoor, silhouette, houseFeatures, farmyardOf, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
     terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };

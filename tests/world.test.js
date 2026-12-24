@@ -1103,5 +1103,29 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 
+// --- tanyaudvar (ADR-0030): a tanya az északi sorban, az udvar a háta mögött ---
+{
+  const tanyak = FALVAK.flatMap((t) => t.H.filter((h) => h.type === 'tanya' && Sziget.inIsland(h.x, h.y)).map((h) => ({ t, h, Y: World.farmyardOf(h) })));
+  const inR = (Y, x, y, p) => x > Y.x0 - p && x < Y.x1 + p && y > Y.y0 - p && y < Y.y1 + p;
+  check('tanyaudvar: a szigeten a tanya csak a falu északi sorában áll, és minden tanyának van udvara', tanyak.length > 0 && tanyak.every(({ t, h, Y }) => h.y < t.g.node.y && Y));
+  check('tanyaudvar: nem-tanya háznak nincs udvara', TELEPULESEK.every((t) => t.H.every((h) => h.type === 'tanya' || World.farmyardOf(h) === null)) && World.farmyardOf(null) === null);
+  check('tanyaudvar: a ház mögött áll (a ház hátsó fala és az udvar déli széle között ≤ 10 px), a ház sávjában', tanyak.every(({ h, Y }) => Y.y1 <= h.y - h.h / 2 && h.y - h.h / 2 - Y.y1 <= 10 && Y.x0 <= h.x - h.w / 2 && Y.x1 >= h.x + h.w / 2));
+  check('tanyaudvar: determinisztikus és megosztott (ugyanaz az objektum), befagyasztott', tanyak.every(({ h, Y }) => World.farmyardOf(h) === Y && Object.isFrozen(Y) && Object.isFrozen(Y.plots) && Object.isFrozen(Y.fence)));
+  check('tanyaudvar: 6 ágyás, a karám, a takarmányláda, a kapu az udvaron belül/szélén', tanyak.every(({ Y }) => Y.plots.length === 6 && [...Y.plots, Y.pen, Y.feed].every((r) => r.x - r.w / 2 >= Y.x0 - 0.01 && r.x + r.w / 2 <= Y.x1 + 0.01 && r.y - r.h / 2 >= Y.y0 - 0.01 && r.y + r.h / 2 <= Y.y1 + 0.01) && (Y.gate.x === Y.x0 || Y.gate.x === Y.x1) && Y.gate.y > Y.y0 && Y.gate.y < Y.y1));
+  check('tanyaudvar: az ágyások nem fedik egymást és a karámot', tanyak.every(({ Y }) => Y.plots.every((a, i) => Y.plots.every((b, j) => i === j || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2) && Math.abs(a.y - Y.pen.y) >= (a.h + Y.pen.h) / 2)));
+  check('tanyaudvar: nem lóg útra, házra, tóra/hegyre, másik udvarra, és a szigeten belül van', tanyak.every(({ h, Y }) => {
+    const cx = (Y.x0 + Y.x1) / 2, cy = (Y.y0 + Y.y1) / 2;
+    if (World.roadsNear(cx, cy, 400).some((rd) => World.onRoad && [[Y.x0, Y.y0], [Y.x1, Y.y0], [Y.x0, Y.y1], [Y.x1, Y.y1], [cx, cy]].some(([x, y]) => World.roadDist(x, y).d <= rd.w / 2 && World.roadDist(x, y).road === rd))) return false;
+    if (World.housesIn(cx, cy, 400).some((o) => o !== h && o.x + o.w / 2 > Y.x0 && o.x - o.w / 2 < Y.x1 && o.y + o.h / 2 > Y.y0 && o.y - o.h / 2 < Y.y1)) return false;
+    if (World.circlesIn(cx, cy, 500).some((c) => Math.hypot(Math.max(Math.abs(cx - c.x) - (Y.x1 - Y.x0) / 2, 0), Math.max(Math.abs(cy - c.y) - (Y.y1 - Y.y0) / 2, 0)) < c.r)) return false;
+    if (tanyak.some((o) => o.h !== h && o.Y.x0 < Y.x1 && o.Y.x1 > Y.x0 && o.Y.y0 < Y.y1 && o.Y.y1 > Y.y0)) return false;
+    return Sziget.inIsland(Y.x0, Y.y0) && Sziget.inIsland(Y.x1, Y.y1);
+  }));
+  check('tanyaudvar: fa nem áll az udvaron', tanyak.every(({ h, Y }) => World.treesIn((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2, 220).every((tr) => !inR(Y, tr.x, tr.y, 0))));
+  check('tanyaudvar: a kerítés az udvar peremén fut, a kapu rése ≥ 32 px', tanyak.every(({ Y }) => Y.fence.every((f) => [[f.x1, f.y1], [f.x2, f.y2]].every(([x, y]) => x >= Y.x0 - 0.01 && x <= Y.x1 + 0.01 && y >= Y.y0 - 0.01 && y <= Y.y1 + 0.01)) && Y.gate.w >= 32
+    && Y.fence.filter((f) => f.x1 === Y.gate.x && f.x2 === Y.gate.x).length >= 2));
+  check('falu: a déli sorban nincs tanya, és minden faluban van bolt és 2 tanya (udvarral)', FALVAK.every((t) => t.H.filter((h) => h.type === 'tanya').length === 2 && t.H.some((h) => h.type === 'bolt') && t.H.every((h) => h.type !== 'tanya' || h.y < t.g.node.y)));
+}
+
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
