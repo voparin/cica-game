@@ -11,6 +11,14 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.35.0 – 2026-12-25
+
+- Új: a bolt áruház lett – nagyobb szoba, világos kockás padló, valódi polcok táblákkal (ZÖLDSÉG, FRISS, PÉKÁRU, GYÜMÖLCS, TEJ).
+- Új: ELEKTRO, BARKÁCS és SPORT részleg (5–5 tétel, kép + szó + fix ár), a BÚTOR mellett; mind panelből vásárolható. Kiállítótér szőnyeggel.
+- Új: 9 új étel (banán, alma, eper, görögdinnye, szőlő, narancs, kenyér, sajt, sütemény); a gyümölcs szezonális – ami nincs, az halvány, „MA NINCS”.
+- Új: élő bolt – a vásárlók csak a raktáron lévő árut veszik, délben többen vannak.
+- Megjegyzés: nincs szerverváltozás (ADR-0036).
+
 ## 0.34.0 – 2026-12-25
 
 - Új: homokos **strand** a nyugati parton, a kezdőváros magasságában (a térképen 🏖 STRAND). Széles homok, kagylók, móló, 6 színes napágy napernyővel (`E`: ráfekszel, mozdulatra felkelsz), **fagylaltos kocsi** (4 íz, 60–110 Ft, a fagyi pár mp alatt elfogy), **vízibicikli-bérlés** (100 Ft, 3 perc, hattyúfejes bicikli a bóják között, a vége felé villog az óra, a bicikli magától visszatér), és **átöltöző fülke** (a megvett ruhákat lehet fel- / levenni). Nincs büntetés, nincs szerverváltozás (ADR-0035).
