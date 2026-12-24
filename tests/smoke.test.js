@@ -4447,6 +4447,22 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     G.movedVehicles.clear(); G.saveVehicles(); return ok;
   });
 
+  test('a tóba eső régi mentett autó nem marad a vízben (visszakerül az eredeti helyére); a csónak a vízben maradhat', () => {
+    G.movedVehicles.clear(); const L0 = LAKE[0];
+    global.localStorage.setItem('cica.vehicles2', JSON.stringify({ auto_tavon: { x: L0.x, y: L0.y, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8' }, csonak_tavon: { x: L0.x, y: L0.y, angle: 0, speed: 0, kind: 'csonak', color: '#f4a6c8' } }));
+    G.loadVehicles();
+    const ok = World.inWater(L0.x, L0.y) && !G.movedVehicles.has('auto_tavon') && G.movedVehicles.has('csonak_tavon');
+    G.movedVehicles.clear(); G.saveVehicles(); return ok;
+  });
+  test('a szigeten kívül (a tengerben) álló másik játékos nem kerül a rajzlistába', () => {
+    const was = new Map(G.net.others);
+    G.net.others.clear(); G.net.others.set(901, { x: B.x0 - 400, y: 0, a: 0, name: 'Tenger' }); G.net.others.set(902, { x: SP.x + 30, y: SP.y, a: 0, name: 'Szigeten' });
+    G.player.x = SP.x; G.player.y = SP.y;
+    const list = G.buildDrawList(), names = list.filter(d => d.name === 'Tenger' || d.name === 'Szigeten').map(d => d.name);
+    G.net.others.clear(); for (const [k, v] of was) G.net.others.set(k, v);
+    return names.includes('Szigeten') && !names.includes('Tenger');
+  });
+
   // rajz: a ctx hívásai (név, argumentumok, kitöltőszín)
   function record(fn) {
     const log = [], names = ['fill', 'stroke', 'fillRect', 'moveTo', 'lineTo', 'quadraticCurveTo', 'ellipse', 'clip', 'save', 'restore'];

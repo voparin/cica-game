@@ -104,7 +104,7 @@ function loadVehicles() {
     const o = JSON.parse(raw);
     for (const id of Object.keys(o)) {                 // a szigeten kívül (a régi, végtelen világban) hagyott jármű az eredeti helyén indul
       const m = o[id];
-      if (m && World.inIsland(m.x, m.y)) movedVehicles.set(id, m);
+      if (m && World.inIsland(m.x, m.y) && (m.kind === 'csonak' || !World.inWater(m.x, m.y))) movedVehicles.set(id, m);   // a tóba (a kényszerített tó) esett autó/ló az eredeti helyére tér vissza
     }
     vehiclesVer++;
   } catch (e) { /* hibás/üres mentés – a formula-helyeket használjuk */ }
@@ -2632,6 +2632,7 @@ function buildDrawList() {
     for (const g of trafficGhosts) list.push({ type: 'car', wx: g.x, wy: g.y, a: g.a, color: g.color, model: g.model, key: depthKey(g.x, g.y), traffic: true, alpha: Math.max(0, g.t / TRAFFIC_FADE) });
   }
   for (const o of net.others.values()) {
+    if (!World.inIsland(o.x, o.y)) continue;                // a szigeten kívül (régi, végtelen világú kliens) járó játékos nem rajzolódik
     const key = depthKey(o.x, o.y);
     if (o.car) {                                         // jármű + a rajta ülő másik játékos
       list.push({ type: vehType(o.kind), wx: o.x, wy: o.y, a: o.a, color: o.color || '#d42020', model: o.model || 'kabrio', key, moving: true });
