@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.27.0 – 2026-12-24
+
+- Új: három gyárfajta. A gyár a ház seedjéből ruha-, játék- vagy telefongyár; a külső tábla is mutatja (RUHAGYÁR / JÁTÉKGYÁR /
+  TELEFONGYÁR), a szoba felirata is.
+- Új: 14 termék. Ruha: zokni, sapka, kesztyű, pulóver, nadrág, kabát. Játék: építőkocka, plüss, kisautó, divatbaba. Telefon:
+  fejhallgató, okosóra, telefon, tablet. Mindegyiknek más az ideje és a bére (+25…+160 Ft).
+- Változás: a szvetter kiesik (helyette kesztyű, sapka, nadrág, kabát).
+- Új: ikonok. Minden termékhez rajzolt ikon; a menüsorban ikon + NAGYBETŰS név + bér, a gépen a termék haladással teljesedik.
+- Új: számláló. A gép fején „N DARAB KÉSZ”, széles gépen kimeneti tálca az utolsó kész darabbal.
+- Új: a gyári dolgozók a saját gyáruk termékeit gyártják; ruhagyárban szövőszék, máshol futószalag.
+- Megjegyzés: nincs szerver- és mentésváltozás (ADR-0028).
+
 ## 0.26.0 – 2026-12-24
 
 - Új: falvak. A települések ~40%-a falu: kisebb, ~4 házzal (lakóház, tanya, bolt), főutcával és keresztutcával; a

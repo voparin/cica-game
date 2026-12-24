@@ -32,3 +32,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0025](0025-napszak-evszak-hoember.md) | Napszak, évszak, őszi szél, hóember, megállítható idő (kliens-oldali, a közös világórából, nincs szerverváltozás) | Elfogadva | 2026-12-23 |
 | [0026](0026-fiok-hutopanel-mentes.md) | Hűtő-panel (kinyitható hűtő) és fiókos játékállás-mentés (pénz, szatyor, hűtő, díszek, hóemberek; a meglévő szerver-protokollon, nincs szerverváltozás) | Elfogadva | 2026-12-23 |
 | [0027](0027-falu-tanya.md) | Falvak, tanya (vetés, öntözés, aratás, tyúk/tehén), eladás a boltban; a tanya mentése és fiók-szinkronja (kliens-oldali, nincs szerverváltozás) | Elfogadva | 2026-12-24 |
+| [0028](0028-gyarfajtak.md) | Gyárfajták (ruha-, játék-, telefongyár) a ház seedjéből, 14 termék ikonnal, számláló és külső táblák (kliens-oldali, nincs szerverváltozás; módosítja: ADR-0024) | Elfogadva | 2026-12-24 |

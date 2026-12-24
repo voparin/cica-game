@@ -74,7 +74,7 @@ követi.
   A `vehicleSlotsIn` / `signsIn` hívásához képernyő-ablak méretű sugár kell (néhány ezer
   px; nagy sugárral lassú). A játék kezdőpontja `G.spawnPoint()` (a (0,0) város főutcája).
 - Háztípusok (ADR-0010): `houseType(seed)` (lakóház/gyár/iskola/iroda/bolt/étterem),
-  a speciálisok jele `houseSign` szerint az ajtó fölött; a belső `roomFor(type)` –
+  a speciálisok jele `houseSign(type, seed)` szerint az ajtó fölött (a gyár táblája a fajtája: RUHAGYÁR / JÁTÉKGYÁR / TELEFONGYÁR, ADR-0028); a belső `roomFor(type, seed)` –
   a lakóház berendezett (`drawBedroom`, felirat nélkül), a többi a típus nevével.
   Minden városban legalább `min(3, házszám)` speciális ház van (ADR-0020): a `townHouses0` a nyers,
   seed szerinti kiosztás, a `townHouses1` a központhoz legközelebbi lakóházakat sorsolja át – ezért a
@@ -103,8 +103,9 @@ követi.
   nagyobbak (520–640 × 380–480), az asztalok is (pad 76×40, étterem 112×64, iroda 104×56, szövőszék 110×70, konyhaasztal 130×73);
   a `roomScale(r)` minden szobát kicsinyít, ha nem fér (a koppintás is ezzel számol). Étterem: `MENU` (6 tétel), `player.meal`
   (`sel`, `dishes`, `eating`), `orderDish` (levonja az árat, `ORDER_TIME` 2,5 mp múlva kész, ≤ `MENU_MAX` = 4 tétel), `eatDish`,
-  `drawDish`/`drawDishes`; a `drawMeal` megszűnt. Gyár: `WEAVE` (zokni 12 s +30, pulóver 24 s +70, szvetter 30 s +90 Ft),
-  `player.weave`, `startWeave`/`weaveTick`, `drawLoom(cx, cy, w, h, kind, p, tm)`; `earnTick` csak az irodában fizet. A menü
+  `drawDish`/`drawDishes`; a `drawMeal` megszűnt. Gyár (módosítva: ADR-0028): három fajta a ház seedjéből (`factoryKind(seed)` → `'ruha'`/`'jatek'`/`'telefon'`, `factoryProducts(kind)`),
+  a termékek a `PRODUCTS[kind]` táblában (`label`/`time`/`pay`; 14 termék: ruha 6, játék 4, telefon 4; a szvetter megszűnt, a `WEAVE` nincs), minden termékhez ikon (`drawProductIcon(name, cx, cy, size)`, `PRODUCT_ICONS`; **új termékhez ikon is kell**),
+  `player.weave` (`{ sel, kind, t, done, last }`), `startWeave`/`weaveTick`, `drawLoom(cx, cy, w, h, kind, p, tm, o = { made, done, last })` (ruhagyárban szövőszék, máshol futószalag; „N DARAB KÉSZ” számláló, kimeneti tálca); `earnTick` csak az irodában fizet. A menü
   vezérlése közös (`menuKind`/`menuActive`/`menuNav`/`menuConfirm`/`menuLayout`/`menuTap`), a billentyű, az `onUse` és a koppintás
   ugyanazt hívja. A `standUp()` törli az étel-/szövésállapotot (a félkész darab elvész). NPC-k: `roomNpcs(r, t)` tiszta függvény
   (ház seed + idő, nincs `Math.random`; iskola 3–5 diák + tanár, étterem 2–4 vendég + pincér, bolt 2–3 vásárló + eladó

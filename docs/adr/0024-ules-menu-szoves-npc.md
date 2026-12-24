@@ -7,7 +7,7 @@
 Kérés: leülésnél ne az asztal túloldalára üljünk, ha mellette állunk; az asztalok legyenek nagyobbak
 (az étteremben férjen el rajta minden); az étteremben menüről lehessen rendelni, és az étel jelenjen meg
 az asztalon; mindenhol legyenek többen (iskola, étterem, bolt…) és csinálják a dolgukat; a gyárban szövés
-legyen (zokni, pulóver, szvetter), és szövés közben le lehessen ülni. Korlát: `server.js`/`world.js`
+legyen (zokni, pulóver, szvetter – módosítva: ADR-0028), és szövés közben le lehessen ülni. Korlát: `server.js`/`world.js`
 változatlan, a `WORLD_VERSION` és a mentett adatok kompatibilisek, a smoke perf-határok érvényesek. Terv:
 `docs/superpowers/specs/2026-12-23-ules-etterem-szoves-design.md`.
 
@@ -27,7 +27,7 @@ változatlan, a `WORLD_VERSION` és a mentett adatok kompatibilisek, a smoke per
   félig átlátszó), legfeljebb `MENU_MAX` = 4 tétel („Tele az asztal”). `eatDish` a legrégebbit eszi meg
   (`EAT_TIME` 3 mp, `eatPose`). Rajz: `drawDish`/`drawDishes`/`drawPlace` (a `drawMeal` megszűnt, lásd ADR-0010).
   A `standUp()` törli az állapotot (belépés/kilépés/felállás), maradék után nincs visszatérítés.
-- **Gyár – szövés:** `WEAVE` (zokni 12 s +30 Ft, pulóver 24 s +70, szvetter 30 s +90), `player.weave =
+- **Gyár – szövés** *(módosítva: [ADR-0028](0028-gyarfajtak.md): a `WEAVE` helyett `PRODUCTS`, három gyárfajta, a szvetter kiesett, új `drawLoom` szignatúra)*: `WEAVE` (zokni 12 s +30 Ft, pulóver 24 s +70, szvetter 30 s +90), `player.weave =
   { sel, kind, t }`, `startWeave` (egyszerre egy), `weaveTick` (kész: pénz + `saveEconomy` + üzenet). A
   `drawLoom(cx, cy, w, h, kind, p, tm)` rajzolja a gépet és a növő szövetet (a játékosnak és az NPC-nek is).
   `earnTick` csak az irodában fizet; a gyárban a szövés fizet.
