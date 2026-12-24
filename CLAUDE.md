@@ -12,7 +12,7 @@ követi.
 | Fájl | Szerep |
 |---|---|
 | `index.html` | betölti a canvas-t, a `world.js`-t, a `traffic.js`-t és a `game.js`-t |
-| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn` (az autók `model`-t és pasztell színt kapnak: `CAR_MODELS`/`CAR_COLORS`), `boatSlotsIn`/`inWater`/`nearestShore` (csónakok a tavakban, a víz = a tó-körök uniója; ADR-0022), `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `hash32`/`rand01`, állandók (`World.C`) |
+| `world.js` | a világgenerátor (tiszta függvények, globális `World`, Node-ban `module.exports`; ADR-0017): `regionAt`/`townAt`/`townName`, `roadsNear`/`roadDist`/`onRoad`, `housesIn`/`coversDoor`/`houseFeatures`, `terrainAt`/`terrainIn`/`circlesIn`, `treesIn`/`treeBlocksDoor`, `vehicleSlotsIn` (az autók `model`-t és pasztell színt kapnak: `CAR_MODELS`/`CAR_COLORS`), `boatSlotsIn`/`inWater`/`nearestShore` (csónakok a tavakban, a víz = a tó-körök uniója; ADR-0022), `signsIn`, `spawnPoint`, `crossingsIn`/`crossingAnimal`, `lightsIn`/`lightState` (ADR-0018), `islandBounds`/`inIsland`/`townsOnIsland`/`industrialSide` (a sziget: `C.ISLAND_MIN/MAX` = ±2 régió; a lekérdezések a szigetre szűrtek, a szűretlen generátor `World.gen`, csak teszthez; ADR-0029), `hash32`/`rand01`, állandók (`World.C`) |
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot (a `FILES` whitelist **minden** kliens-scriptet felsorol: `index.html`, `world.js`, `traffic.js`, `game.js` – új kliens-script esetén ide, a `Dockerfile` COPY-jába és a `deploy.yml` cp/`?v=` lépéseibe is be kell venni), `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
@@ -44,6 +44,7 @@ követi.
   szabály), gyalogosan, szabadban, üres kézzel az `E` hóembert épít/folytat (a legalacsonyabb prioritás). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
   erősíti meg (rendel / szövést indít / „Felállok” = áll fel), a fel/le nyíl a menüben lép (ülve nem mozgat);
   az iskolában, irodában és otthon az `E` feláll. Koppintás: a menüsorra = kijelöl + megerősít.
+- **M:** a teljes térkép nyitása/zárása (házban is, nézni); `Esc` és a ✕ zár; a kis térkép (bal felül, szabadban) koppintásra nyitja. Nyitva a játék áll; településre koppintva a játékos odamegy (ADR-0029).
 - **T:** a napszak- és évszakváltás megállítása / elindítása (házban is); érintős módban a bal alsó
   HUD-gomb (`timeButton`, csak szabadban). Helyi, mentett (`cica.idofagy`). A napszaktól vagy évszaktól
   függő kód a `cycleClock()`-ot használja, minden más (lámpák, állatok, forgalom, szél) a `worldClock()`-ot.
@@ -161,6 +162,18 @@ követi.
   kimenetét éjjel és mind a négy évszakban méri.
   **Hűtő-panel és fiók (ADR-0026):** az `E` a hűtőnél panelt nyit (`player.fridgeOpen`, `menuKind()` = `'hut'`, `fridgeRows`/`fridgeConfirm`/`drawFridgePanel`; a gyors művelet `useFridge`). A kliens fiókja a meglévő szerver-protokollon (`register`/`login`/`auth`/`save`, token, `rev`): `acct` (`cica.acct`), `acctLogin`/`acctRegister`/`acctLogout`/`acctOnOpen`/`acctTick`, a mentett állás `buildProgress`/`applyProgress` (tisztítva, `applyEconomy`/`cleanSnowmen`), DOM-űrlap `initAcctUi`. Belépéskor a szerver állása nyer, token-újratöltéskor a nagyobb `rev`; a mentés `{"t":"save"…` alakú (a szerver csak így fogad nagy üzenetet), ≤ 150 ház hűtője/fája. **Új mentendő játékállást a `buildProgress`-be és az `applyEconomy`-ba (vagy `applyProgress`-be) is vedd fel.** Szerverváltozás nincs.
   **Karácsonyfa + dísz-szekrény (otthon):** `homeLayout` `tree`/`treeSlots`/`cabinet`/`ornSlots`; a `holding` `'disz0'..'disz2'`, a fán lévők `xmas[houseSeed]` (`cica.xmas`, `loadEconomy`/`saveEconomy`); `takeOrnament`/`hangOrnament`; `leaveHouse` a kézben lévő díszt a szekrénybe teszi vissza (a szerver `ITEM_NAMES` nem fogadná el). Szerverváltozás nincs.
+- Sziget, tenger, térkép, ipari negyed (ADR-0029): a világ véges, 5×5 régió (`World.islandBounds`, `inIsland`, `townsOnIsland`);
+  a `World` lekérdezései a szigetre szűrtek (a szűretlen: `World.gen`, csak a tesztnek). A szigeten nincs tó magától: a
+  `forcedLake()` egy nem-város régióban kényszerít egyet (a csónaknak). **Ipari negyed:** `industrialSide(rx, ry)` (`'w'`/`'e'`) –
+  a kis városok 2–3 gyára (a speciálisak 40–60%-a) az ipari oldalon csoportosul, minden csere a takarást ellenőrző `swap`-en át.
+  **Tenger:** `COAST_MARGIN` = 60, `clampToIsland`, `collideCoast` (gyalogos/jármű/ló a parton megáll, csúszik; a forgalmi lökés és
+  a kiszállás sem visz a tengerbe), `isBlocked` a tengert foglaltnak veszi, a koppintás a part legközelebbi pontjára vezet;
+  `drawSea()` a `drawCity`-ben a talaj és tavak után, az utak előtt (a parton átlógó déli hegy `drawCoastMountain`). **Térkép:** izometrikus
+  rombusz; `buildMapBase` az alapot (táj, utak) egyszer offscreen vászonra építi, az ikonok/nevek képkockánként (`mapTowns`,
+  `drawTownIcon`) rajzolódnak; `drawMiniMap` (bal felül, `miniMapBox`), `drawFullMap`, `mapOpen` (nyitva a játék áll),
+  `mapTap` (település → cél, „IRÁNY: …”). Távoli célhoz `roadRoute` (Dijkstra az országutakon), elakadáskor `navRetry`
+  (12 hiábavaló próba után feladja). Házban érintős módban nincs térkép-gomb. Új, a szigetre kerülő elemet a szigetszűrt
+  lekérdezésekből olvasd. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró

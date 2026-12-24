@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.28.0 – 2026-12-24
+
+- Új: a játék egy véges szigeten zajlik (5×5 régió, ~13 település), körülötte tenger: homokpart, sekély sáv, hab, hullámok.
+  A part előtt a gyalogos, az autó és a ló megáll és végigcsúszik; a déli hegyek a partvonalra vágva látszanak.
+- Új: térkép. Kis térkép bal felül (a játékos középen, koppintásra nyílik) és teljes térkép (`M` vagy a kis térkép
+  koppintása; `Esc` / ✕ zár). Települések ikonnal és névvel, utak, tó, hegyek, mezők, saját járművek, cél-zászló.
+- Új: a térképen a településre koppintva a játékos odamegy („IRÁNY: …”): országúton, elakadáskor újratervezéssel.
+- Új: ipari negyed. A kis városokban 2–3 gyár áll egy csoportban, a csomóponttól nyugatra vagy keletre.
+- Új: a szigeten egy tó van (kényszerítve), benne csónakkal.
+- Megjegyzés: a települések átrendeződtek, a ház-seedhez kötött régi mentések (hűtő, tanya) árvák lehetnek; a szigeten
+  kívül mentett járművek visszakerülnek a szigetre. Nincs szerverváltozás (ADR-0029).
+
 ## 0.27.0 – 2026-12-24
 
 - Új: három gyárfajta. A gyár a ház seedjéből ruha-, játék- vagy telefongyár; a külső tábla is mutatja (RUHAGYÁR / JÁTÉKGYÁR /
