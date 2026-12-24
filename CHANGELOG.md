@@ -11,6 +11,10 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.32.1 – 2026-12-24
+
+- Javítás: minden menüsorhoz kép tartozik. Az étterem menüjében minden ételnek (palacsinta stb.) saját képe van, az „Eszem” és „Felállok” sornak is; a járműszalon-panelben az autók / a ló kicsinyített képe látszik; a „Bezár / Bezárom / Felállok” sorok ✕ vagy nyíl jelet kaptak (ruha, bútor, szalon, hűtő, gyár).
+
 ## 0.32.0 – 2026-12-24
 
 - Új: otthon és bútor. A lakóházban az „ITT LAKOM” lábtörlőre `E`-t nyomva az a ház lesz az otthonod. A boltban új BÚTOR állvány: növény, kép, lámpa, hintaló, akvárium, kanapé, tévé, zongora (120–800 Ft, NAGYBETŰS név + ár).

@@ -1036,7 +1036,7 @@ function menuConfirm() {
 function menuLayout(w, h) {
   const seeds = menuKind() === 'mag' || menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor';   // a vetőmag- és ruha-menü sorai ujjnyi magasak (kép + szó)
   const n = menuKind() === 'ruha' ? CLOTH_KEYS.length + 1 : menuKind() === 'butor' ? DECOR_KEYS.length + 1 : menuKind() === 'szalon' ? SALON.length + 1 : seeds ? SEED_ROWS : menuKind() === 'hut' ? fridgeRows(fridgeSeed()).length : menuKind() === 'gyar' ? myProducts().length + 1 : MENU_ROWS;
-  const maxH = menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor' ? 42 : seeds ? 60 : menuKind() === 'gyar' ? 32 : 24;   // a gyári sorokban ikon is van: magasabbak
+  const maxH = menuKind() === 'ruha' || menuKind() === 'szalon' || menuKind() === 'butor' ? 42 : menuKind() === 'etterem' ? 34 : seeds ? 60 : menuKind() === 'gyar' ? 32 : 24;   // a gyári sorokban ikon is van: magasabbak
   const x = 8, y = 34, headH = seeds ? 28 : 18, pw = Math.max(80, Math.min(230, w - 16));
   if (menuKind() === 'hut' && (h - y - 8 - headH) / n < 24) {   // sok sor alacsony képernyőn: két keskenyebb oszlop, hogy a sorok koppinthatók maradjanak
     const per = Math.ceil(n / 2), tw = Math.min(308, w - 16), rh2 = Math.max(12, Math.min(30, (h - y - 8 - headH) / per)), rows = [];
@@ -1930,7 +1930,10 @@ function drawSalonPanel() {
   for (const q of M.rows) {
     const v = SALON[q.i], cy = q.y + q.h / 2;
     ctx.fillStyle = q.i === sel ? '#c7563f' : 'rgba(255,255,255,0.1)'; ctx.fillRect(q.x + 3, q.y + 2, q.w - 6, q.h - 4);
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.min(16, q.h - 12)}px sans-serif`; ctx.textAlign = 'left'; ctx.fillText(v ? v.label : 'BEZÁR', q.x + 12, cy);
+    if (v) { ctx.save(); ctx.beginPath(); ctx.rect(q.x + 5, q.y + 3, 44, q.h - 6); ctx.clip(); ctx.translate(q.x + 27, cy + 1); ctx.scale(0.42, 0.42);
+      if (v.kind === 'lo') drawHorseSprite(0, 0, 0.5, HORSE_COLORS[0], '', { moving: false }); else drawCarSprite(0, 0, 0.5, World.CAR_COLORS[q.i % World.CAR_COLORS.length], '', v.model); ctx.restore(); }
+    else { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(q.x + 20, cy - 6); ctx.lineTo(q.x + 32, cy + 6); ctx.moveTo(q.x + 32, cy - 6); ctx.lineTo(q.x + 20, cy + 6); ctx.stroke(); }
+    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.min(16, q.h - 12)}px sans-serif`; ctx.textAlign = 'left'; ctx.fillText(v ? v.label : 'BEZÁR', q.x + 56, cy);
     if (v) { ctx.textAlign = 'right'; ctx.fillStyle = player.money >= v.price ? '#9fe6a8' : '#f0a0a0'; ctx.fillText(`${v.price} Ft`, q.x + q.w - 10, cy); }
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -2322,8 +2325,14 @@ function drawMenuPanel() {
   for (const q of M.rows) {
     const it = MENU[q.i], cy = q.y + q.h / 2;
     if (q.i === m.sel) { ctx.fillStyle = '#c7563f'; ctx.fillRect(q.x + 2, q.y + 1, q.w - 4, q.h - 2); }
+    const ik = Math.min(1.3, (q.h - 4) / 20), ix = q.x + 8 + 14 * ik;                         // minden sorhoz kép: étel / tányér+villa / nyíl
+    ctx.save(); ctx.beginPath(); ctx.rect(q.x + 2, q.y + 1, 2 * 14 * ik + 12, q.h - 2); ctx.clip();
+    if (it) drawDish(ix, cy, it.name);
+    else if (q.i === ROW_EAT) { drawDish(ix, cy + 1, 'palacsinta'); ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ix + 12 * ik, cy - 7 * ik); ctx.lineTo(ix + 12 * ik, cy + 8 * ik); ctx.stroke(); }
+    else { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ix - 7 * ik, cy + 3 * ik); ctx.lineTo(ix, cy - 5 * ik); ctx.lineTo(ix + 7 * ik, cy + 3 * ik); ctx.stroke(); }
+    ctx.restore();
     ctx.fillStyle = it && player.money < it.price ? '#9c8f80' : '#fff';
-    ctx.textAlign = 'left'; ctx.fillText(it ? it.label : q.i === ROW_EAT ? `Eszem (${ready} kész)` : 'Felállok', q.x + 8, cy);
+    ctx.textAlign = 'left'; ctx.fillText(it ? it.label : q.i === ROW_EAT ? `Eszem (${ready} kész)` : 'Felállok', q.x + 14 + 28 * ik + 4, cy);
     if (it) { ctx.textAlign = 'right'; ctx.fillText(`${it.price} Ft`, q.x + q.w - 8, cy); }
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
@@ -2340,7 +2349,7 @@ function drawFridgePanel() {
     ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
     const lab = it.kind === 'close' ? 'Bezárom' : (M.cols ? { hand: 'Vissza: ', take: 'Ki: ', put: 'Be: ' } : { hand: 'Visszateszem: ', take: 'Kivesz: ', put: 'Betesz (szatyor): ' })[it.kind] + FOODS[it.name].label + (it.kind === 'hand' ? '' : ' ×' + it.n);
     ctx.fillText(lab, q.x + 8, cy);
-    if (it.name) { ctx.save(); ctx.translate(q.x + q.w - 14, cy); ctx.scale(0.6, 0.6); drawItem(0, 0, it.name); ctx.restore(); }
+    if (it.name) { ctx.save(); ctx.translate(q.x + q.w - 14, cy); ctx.scale(0.6, 0.6); drawItem(0, 0, it.name); ctx.restore(); } else drawCloseX(q.x + q.w - 14, cy, 4);
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
@@ -2367,7 +2376,7 @@ function drawFurniturePanel() {
   for (const q of M.rows) {
     const id = DECOR_KEYS[q.i], d = id && DECOR[id], cy = q.y + q.h / 2;
     ctx.fillStyle = q.i === sel ? '#c7563f' : 'rgba(255,255,255,0.1)'; ctx.fillRect(q.x + 3, q.y + 2, q.w - 6, q.h - 4);
-    if (d) drawDecor(id, q.x + 24, cy, Math.min(26, q.h - 8));
+    if (d) drawDecor(id, q.x + 24, cy, Math.min(26, q.h - 8)); else drawCloseX(q.x + 24, cy, 6);
     ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.min(16, q.h - 12)}px sans-serif`; ctx.textAlign = 'left'; ctx.fillText(d ? d.label : 'BEZÁR', q.x + 48, cy);
     if (d) { const own = !!decor.own[id]; ctx.textAlign = 'right'; ctx.fillStyle = own ? '#9fe6a8' : player.money >= d.price ? '#fff' : '#f0a0a0'; ctx.fillText(own ? 'MEGVAN' : `${d.price} Ft`, q.x + q.w - 10, cy); }
   }
@@ -2381,7 +2390,7 @@ function drawClothesPanel() {
   for (const q of M.rows) {
     const id = CLOTH_KEYS[q.i], cy = q.y + q.h / 2, c = id && CLOTHES[id];
     ctx.fillStyle = q.i === sel ? '#c7563f' : 'rgba(255,255,255,0.1)'; ctx.fillRect(q.x + 3, q.y + 2, q.w - 6, q.h - 4);
-    if (c) drawProductIcon(id, q.x + 22, cy, Math.min(26, q.h - 8));
+    if (c) drawProductIcon(id, q.x + 22, cy, Math.min(26, q.h - 8)); else drawCloseX(q.x + 22, cy, 6);
     ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.min(16, q.h - 12)}px sans-serif`; ctx.textAlign = 'left'; ctx.fillText(c ? c.label : 'BEZÁR', q.x + 44, cy);
     if (c) {
       const worn = wear[c.slot] === id, own = !!wardrobe[id];
@@ -2406,6 +2415,7 @@ function drawWeavePanel() {
     if (q.i === w.sel) { ctx.fillStyle = '#c7563f'; ctx.fillRect(q.x + 2, q.y + 1, q.w - 4, q.h - 2); }
     if (d) { ctx.fillStyle = '#fff6e0'; ctx.fillRect(q.x + 5, cy - s / 2, s, s); drawProductIcon(keys[q.i], q.x + 5 + s / 2, cy, s - 3); }   // világos lapon az ikon
     ctx.fillStyle = w.kind && d && q.i !== w.sel ? '#b5a898' : '#fff'; ctx.textAlign = 'left';   // amíg a gép dolgozik, a többi sor halványabb
+    if (!d) drawCloseX(q.x + 5 + s / 2, cy, 5);
     const x = q.x + 13 + s; ctx.fillText(d ? d.label : 'Felállok', x, cy, q.x + q.w - 68 - x);
     if (d) { ctx.textAlign = 'right'; ctx.fillText(`+${d.pay} Ft`, q.x + q.w - 8, cy); }
   }
@@ -2427,6 +2437,7 @@ function drawSeedPanel() {
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
+function drawCloseX(x, y, r) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); }   // a „bezár / felállok” sorok képe
 function drawBigItem(x, y, name, k) { ctx.save(); ctx.translate(x, y); ctx.scale(k, k); drawItem(0, 0, name); ctx.restore(); }
 // a hajtás: szár + két levél; g = 0..1 a növekedés
 function drawSprout(x, y, g) {
