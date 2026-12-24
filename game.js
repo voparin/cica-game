@@ -528,7 +528,7 @@ function checkAnimalHits(dt) {
 // A világ koordináta-rendszere független a képernyőtől; a kamera a játékost követi.
 const SPEED = 240;                                   // px / mp
 const SPAWN = spawnPoint();                          // a (0,0) város főutcáján
-const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, weave: { sel: 0, kind: null, t: 0, done: 0 }, schoolWord: '', schoolMath: [], fridgeOpen: false, fridgeSel: 0, seedPlot: null, seedSel: 0, money: 500, bag: {}, basket: {}, ate: 0 };
+const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', riding: null, inHouse: null, ix: 0, iy: 0, inBed: false, holding: '', sleepT: 0, sitting: null, seat: null, eating: null, meal: { sel: 0, dishes: [], eating: null }, weave: { sel: 0, kind: null, t: 0, done: 0, last: null }, schoolWord: '', schoolMath: [], fridgeOpen: false, fridgeSel: 0, seedPlot: null, seedSel: 0, money: 500, bag: {}, basket: {}, ate: 0 };
 // ===== Gazdaság: pénztárca, kosár, szatyor, hűtő (bolt-konyha terv) =====
 // Tiszta, tesztelhető egység a `player`-hez kötve. A pénz egész Ft és sosem negatív/NaN; a darabszámok megmaradnak
 // (kosár → szatyor → hűtő → kéz → megevett). Mentés: localStorage (cica.wallet / cica.bag / cica.fridge).
@@ -796,7 +796,7 @@ function seedConfirm() {                             // a kijelölt mag elvetés
   if (crop && sow(player.inHouse.house.seed, i, crop)) showMsg(`ELVETVE: ${cropWord(crop)}`);
 }
 // ===== Gyár: három fajta (a ház seedjéből), termékek, gyártás =====
-// player.weave = { sel, kind: null | a készülő termék kulcsa, t, done }; done = a belépés óta kész darabok száma.
+// player.weave = { sel, kind: null | a készülő termék kulcsa, t, done, last }; done = a belépés óta kész darabok száma, last = az utolsó kész termék.
 // A menü sorai: a gyár termékei, majd „Felállok”
 const PRODUCTS = {                                       // fajta → termék → { felirat, idő (mp), bér (Ft) }
   ruha: {
@@ -813,6 +813,7 @@ const PRODUCTS = {                                       // fajta → termék �
   },
 };
 const FACTORY_KINDS = Object.keys(PRODUCTS);
+const FACTORY_LABEL = { ruha: 'RUHAGYÁR', jatek: 'JÁTÉKGYÁR', telefon: 'TELEFONGYÁR' };   // a külső tábla és a szoba felirata
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 function factoryKind(seed) { return FACTORY_KINDS[(seed >>> 5) % FACTORY_KINDS.length]; }   // egy ház mindig ugyanaz a fajta
 function factoryProducts(kind) { return hasOwn(PRODUCTS, kind) ? Object.keys(PRODUCTS[kind]) : []; }
@@ -834,7 +835,7 @@ function weaveTick(dt) {
   if (!d) { resetWeave(); return; }                      // nem ennek a gyárnak a terméke: nem készül el, nem fizet
   w.t += dt;
   if (w.t >= d.time) {
-    player.money += d.pay; w.done++; showMsg(`Kész: ${d.label}! +${d.pay} Ft`); w.kind = null; w.t = 0; saveEconomy();
+    player.money += d.pay; w.done++; w.last = w.kind; showMsg(`Kész: ${d.label}! +${d.pay} Ft`); w.kind = null; w.t = 0; saveEconomy();
   }
 }
 function orderDish(name) {
@@ -886,13 +887,14 @@ function menuConfirm() {
 function menuLayout(w, h) {
   const seeds = menuKind() === 'mag';                    // a vetőmag-menü sorai ujjnyi magasak (kép + szó)
   const n = seeds ? SEED_ROWS : menuKind() === 'hut' ? fridgeRows(fridgeSeed()).length : menuKind() === 'gyar' ? myProducts().length + 1 : MENU_ROWS;
+  const maxH = seeds ? 60 : menuKind() === 'gyar' ? 32 : 24;   // a gyári sorokban ikon is van: magasabbak
   const x = 8, y = 34, headH = seeds ? 28 : 18, pw = Math.max(80, Math.min(230, w - 16));
   if (menuKind() === 'hut' && (h - y - 8 - headH) / n < 24) {   // sok sor alacsony képernyőn: két keskenyebb oszlop, hogy a sorok koppinthatók maradjanak
     const per = Math.ceil(n / 2), tw = Math.min(308, w - 16), rh2 = Math.max(12, Math.min(30, (h - y - 8 - headH) / per)), rows = [];
     for (let i = 0; i < n; i++) rows.push({ x: x + (i < per ? 0 : tw / 2), y: y + headH + (i % per) * rh2, w: tw / 2, h: rh2, i });
     return { x, y, w: tw, h: headH + per * rh2, headH, rowH: rh2, rows, cols: 2 };
   }
-  const rowH = Math.max(12, Math.min(seeds ? 60 : 24, (h - y - 8 - headH) / n));
+  const rowH = Math.max(12, Math.min(maxH, (h - y - 8 - headH) / n));
   const rows = []; for (let i = 0; i < n; i++) rows.push({ x, y: y + headH + i * rowH, w: pw, h: rowH, i });
   return { x, y, w: pw, h: headH + n * rowH, headH, rowH, rows };
 }
@@ -1397,13 +1399,13 @@ function nearestDoor(x, y, range) {
 // a szoba leírása a ház típusa szerint: a lakóház berendezett (felirat nélkül),
 // a többi egyszerű szoba a típus magyar nevével
 const TYPE_LABEL = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'Tanya' };
-function roomFor(type) {
+function roomFor(type, seed) {                            // a gyár felirata a fajtája (a seedből); seed nélkül általános
   if (type === 'lakohaz') return { furnished: true, label: '', type };
   if (type === 'iskola') return { furnished: false, label: 'Iskola', school: true, type };
   if (type === 'etterem') return { furnished: false, label: 'Étterem', dining: true, type };
   if (type === 'bolt') return { furnished: false, label: 'Bolt', shop: true, type };
   if (type === 'iroda') return { furnished: false, label: 'Iroda', work: 'iroda', type };
-  if (type === 'gyar') return { furnished: false, label: 'Gyár', work: 'gyar', type };
+  if (type === 'gyar') return { furnished: false, label: houseSign(type, seed).label, work: 'gyar', type };
   if (type === 'tanya') return { furnished: false, label: 'Tanya', farm: true, type };
   return { furnished: false, label: TYPE_LABEL[type] || 'Ház', type };
 }
@@ -1413,7 +1415,7 @@ function enterHouse(h) {
   const home = (h.type || 'lakohaz') === 'lakohaz';      // a lakóház nagyobb: konyha is van benne
   const rw = home ? 620 + ((h.seed >>> 3) % 101) : 520 + ((h.seed >>> 3) % 121);   // előjeltelen eltolás; elég nagy a berendezéshez
   const rh = home ? 440 + ((h.seed >>> 11) % 81) : 380 + ((h.seed >>> 11) % 101);
-  player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz'), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
+  player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz', h.seed), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
   player.ix = rw / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
   standUp(); closeFridge(); closeSeedMenu(); player.weave.done = 0; player.inBed = false; player.eating = null;   // belépéskor állva kezdünk
   stashLast = ''; putBackLast = '';                      // a hűtő fajta-váltogatása elölről indul
@@ -2119,20 +2121,25 @@ function drawFridgePanel() {
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
-// a gyártás-panel: a gyár termékei (idő, bér), „Felállok”; szövés közben a folyamat
+// a gyártás-panel soronként: a termék ikonja, NAGYBETŰS neve és bére; alul „Felállok”; a fejlécben a kész darabok száma
 function drawWeavePanel() {
-  const M = menuLayout(W, H), w = player.weave, keys = myProducts(), fs = Math.max(9, Math.min(13, M.rowH - 5));
+  const M = menuLayout(W, H), w = player.weave, keys = myProducts();
   ctx.fillStyle = 'rgba(20,16,12,0.88)'; ctx.fillRect(M.x, M.y, M.w, M.h);
-  ctx.font = `bold ${fs}px sans-serif`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-  ctx.fillStyle = '#e8d9a0'; ctx.fillText(touchMode ? 'Gyártás – koppints' : 'Gyártás – ↑↓ és E', M.x + 8, M.y + M.headH / 2);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.font = 'bold 12px sans-serif';
+  ctx.fillStyle = '#e8d9a0'; ctx.fillText(w.done ? 'Gyártás' : touchMode ? 'Gyártás – koppints' : 'Gyártás – ↑↓ és E', M.x + 8, M.y + M.headH / 2);
+  if (w.done) { ctx.fillStyle = '#9fe6a8'; ctx.textAlign = 'right'; ctx.fillText(doneText(w.done), M.x + M.w - 8, M.y + M.headH / 2); }
+  ctx.font = 'bold 14px sans-serif';
   for (const q of M.rows) {
-    const d = myProduct(keys[q.i]), cy = q.y + q.h / 2;
+    const d = myProduct(keys[q.i]), cy = q.y + q.h / 2, s = q.h - 4;
     if (q.i === w.sel) { ctx.fillStyle = '#c7563f'; ctx.fillRect(q.x + 2, q.y + 1, q.w - 4, q.h - 2); }
-    ctx.fillStyle = w.kind && d ? '#9c8f80' : '#fff';
-    ctx.textAlign = 'left'; ctx.fillText(d ? `${d.label} (${d.time} mp, +${d.pay} Ft)` : 'Felállok', q.x + 8, cy, q.w - 16);   // a hosszú név összehúzva fér ki
+    if (d) { ctx.fillStyle = '#fff6e0'; ctx.fillRect(q.x + 5, cy - s / 2, s, s); drawProductIcon(keys[q.i], q.x + 5 + s / 2, cy, s - 3); }   // világos lapon az ikon
+    ctx.fillStyle = w.kind && d && q.i !== w.sel ? '#b5a898' : '#fff'; ctx.textAlign = 'left';   // amíg a gép dolgozik, a többi sor halványabb
+    const x = q.x + 13 + s; ctx.fillText(d ? d.label : 'Felállok', x, cy, q.x + q.w - 68 - x);
+    if (d) { ctx.textAlign = 'right'; ctx.fillText(`+${d.pay} Ft`, q.x + q.w - 8, cy); }
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
+function doneText(n) { return `${n} DARAB KÉSZ`; }
 // a vetőmag-panel: nagy kép + NAGYBETŰS szó soronként, alul BEZÁR
 function drawSeedPanel() {
   const M = menuLayout(W, H);
@@ -2290,49 +2297,145 @@ function drawWordCard(cx, bottom, icon, word, sub) {
 }
 // iroda/gyár: asztalok + székek
 function drawWork(ox, oy, rw, rh, kind, npcs = []) {
-  const L = workLayout(rw, rh, kind);
+  const L = workLayout(rw, rh, kind), made = myFactory();
   for (let i = 0; i < L.tables.length; i++) {
     const t = L.tables[i];
     drawStools(ox, oy, t);
     ctx.fillStyle = '#7a6a52'; ctx.fillRect(ox + t.x - t.w / 2, oy + t.y - t.h / 2, t.w, t.h);          // asztallap
     ctx.fillStyle = '#5a4d3a'; ctx.fillRect(ox + t.x - t.w / 2, oy + t.y + t.h / 2 - 4, t.w, 4);        // asztal-él
-    if (kind === 'gyar') {                                                                              // szövőszék: a dolgozóé és/vagy a játékosé a saját folyamatát mutatja
+    if (kind === 'gyar') {                                                                              // gép: a dolgozóé és/vagy a játékosé a saját folyamatát mutatja
       const here = player.sitting === i && player.inHouse && player.inHouse.room && player.inHouse.room.work === 'gyar', d = here ? myProduct(player.weave.kind) : null, w = d ? player.weave.kind : null;
       const n = npcs.find(q => q.seat && q.seat.table === i), S = loomSlots(t, !!n && here, player.seat ? player.seat.side : 'n');
-      if (n) drawLoom(ox + S.npc.x, oy + S.npc.y, S.npc.w, S.npc.h, n.item, n.p, time);
-      if (here || !n) drawLoom(ox + S.me.x, oy + S.me.y, S.me.w, S.me.h, w, d ? player.weave.t / d.time : 0, time);
+      if (n) drawLoom(ox + S.npc.x, oy + S.npc.y, S.npc.w, S.npc.h, n.item, n.p, time, { made });
+      if (here || !n) drawLoom(ox + S.me.x, oy + S.me.y, S.me.w, S.me.h, w, d ? player.weave.t / d.time : 0, time, here ? { made, done: player.weave.done, last: player.weave.last } : { made });
     }
   }
 }
-// a darab körvonala egységkoordinátákban ([-1,1]²): zokni (szár + láb), pulóver (rövid ujj);
-// a többi terméknek egyelőre általános doboz-alakja van (LOOM_BOX)
-const LOOM_SHAPES = {
-  zokni: [[-0.45, -1], [0.15, -1], [0.15, 0.2], [0.95, 0.35], [0.95, 1], [-0.45, 1]],
-  pulover: [[-0.4, -1], [0.4, -1], [0.95, -0.55], [0.8, -0.1], [0.4, -0.35], [0.4, 1], [-0.4, 1], [-0.4, -0.35], [-0.8, -0.1], [-0.95, -0.55]],
+// ===== Gyári termékek ikonjai =====
+// Minden rajz egy ±10 egységes négyzetben készül; a `b` ecset (iconBrush) méretezi és tolja a helyére.
+// b.shape(szín, …pontok): zárt alak vékony körvonallal; pont = [x, y] egyenes vagy [vx, vy, x, y] ív (v = vezérlőpont)
+function iconBrush(cx, cy, size) {
+  const u = size / 20, X = v => cx + v * u, Y = v => cy + v * u, EDGE = '#3a2a22';
+  const edge = () => { ctx.strokeStyle = EDGE; ctx.lineWidth = 0.9 * u; ctx.stroke(); };
+  return {
+    shape(col, ...pts) { ctx.fillStyle = col; ctx.beginPath(); pts.forEach((p, i) => !i ? ctx.moveTo(X(p[0]), Y(p[1])) : p.length === 4 ? ctx.quadraticCurveTo(X(p[0]), Y(p[1]), X(p[2]), Y(p[3])) : ctx.lineTo(X(p[0]), Y(p[1]))); ctx.closePath(); ctx.fill(); edge(); },
+    circ(col, x, y, r, line = true) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(X(x), Y(y), r * u, 0, Math.PI * 2); ctx.fill(); if (line) edge(); },
+    box(col, x, y, w, h, line = true) { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(X(x), Y(y)); ctx.lineTo(X(x + w), Y(y)); ctx.lineTo(X(x + w), Y(y + h)); ctx.lineTo(X(x), Y(y + h)); ctx.closePath(); ctx.fill(); if (line) edge(); },
+    line(col, w, ...pts) { ctx.strokeStyle = col; ctx.lineWidth = w * u; ctx.beginPath(); pts.forEach((p, i) => !i ? ctx.moveTo(X(p[0]), Y(p[1])) : p.length === 4 ? ctx.quadraticCurveTo(X(p[0]), Y(p[1]), X(p[2]), Y(p[3])) : ctx.lineTo(X(p[0]), Y(p[1]))); ctx.stroke(); },
+  };
+}
+const PRODUCT_ICONS = {
+  zokni(b) {
+    b.shape('#f07fae', [-5, -9], [3, -9], [3, 0.5], [9.5, 2.5, 9.5, 6], [9.5, 9, 6, 9], [-1, 9], [-5, 8.5, -5, 4]);
+    b.box('#fff', -5.6, -9.5, 9.2, 3.6); b.line('#fff', 1.6, [-4.4, -2.6], [2.4, -2.6]); b.line('#fff', 1.6, [6.6, 3.4], [5.4, 6, 6.6, 8.4]);
+  },
+  sapka(b) {
+    b.shape('#4a9be0', [-8, 4], [-8, -6, 0, -6], [8, -6, 8, 4]);
+    b.line('#ffd84a', 1.8, [-7, -0.6], [-3.5, 2], [0, -0.6], [3.5, 2], [7, -0.6]);
+    b.box('#fff', -9.4, 3.4, 18.8, 5); b.circ('#ffd84a', 0, -6.8, 2.9);
+  },
+  kesztyu(b) {
+    b.shape('#5cbf6a', [-3.6, 6], [-3.6, 3.4], [-9.4, 1.4, -9.4, -2], [-9, -5, -6.4, -4], [-4.6, -3, -3.6, -1.4], [-4.4, -9.6, 2, -9.6], [8.4, -9.6, 7.4, -1], [6.6, 6]);
+    b.box('#fff', -4.6, 5, 12.2, 4.4); b.line('#fff', 1.4, [2, -5.6], [2, 0.4]); b.line('#fff', 1.4, [-0.8, -2.6], [4.8, -2.6]);
+  },
+  pulover(b) {
+    b.shape('#a56ad6', [-3.6, -8.4], [0, -4.6, 3.6, -8.4], [6.4, -7.4], [9.8, 4.6], [6.6, 5.6], [5, -0.4], [5, 8.8], [-5, 8.8], [-5, -0.4], [-6.6, 5.6], [-9.8, 4.6], [-6.4, -7.4]);
+    b.box('#ffd84a', -4.6, 0.6, 9.2, 2.6, false); b.line('#7d45ad', 1.4, [-4.6, 7.2], [4.6, 7.2]); b.line('#fff', 1.4, [-3.4, -7.6], [0, -4.2, 3.4, -7.6]);
+  },
+  nadrag(b) {
+    b.shape('#3f73c4', [-6, -9.2], [6, -9.2], [7.8, 9.2], [1.8, 9.2], [0, -1.6], [-1.8, 9.2], [-7.8, 9.2]);
+    b.box('#8a5a2a', -6.2, -9.4, 12.4, 2.8); b.box('#ffd84a', -1.3, -9, 2.6, 2, false);
+    b.line('#cfe0ff', 1, [-5.8, -3.4], [-3, -3.4, -2.6, -6]); b.line('#cfe0ff', 1, [5.8, -3.4], [3, -3.4, 2.6, -6]);
+  },
+  kabat(b) {
+    b.shape('#d9483b', [-4, -8.6], [4, -8.6], [7, -7], [10, 4], [7, 5.4], [5.6, -0.4], [7.4, 9.4], [-7.4, 9.4], [-5.6, -0.4], [-7, 5.4], [-10, 4], [-7, -7]);
+    b.line('#3a2a22', 0.9, [0, -5], [0, 9.2]); b.shape('#f3e3c4', [-4.6, -9.2], [0, -4.4], [4.6, -9.2], [5.6, -6], [0, -1.6], [-5.6, -6]);   // meleg gallér
+    for (const y of [1, 4, 7]) b.circ('#ffd84a', 2.2, y, 1.1, false);
+    b.line('#8f2219', 1.2, [-5.2, 4], [-2.4, 4]);
+  },
+  kocka(b) {                                             // építőkocka: test, tető és bütykök
+    b.box('#e8b400', -7.6, -7.6, 4.2, 4.6); b.box('#e8b400', -1.4, -7.6, 4.2, 4.6); b.box('#e8b400', 4.4, -7.6, 4.2, 4.6);
+    b.shape('#ffe06a', [-9.4, -1], [-7.4, -4], [9.4, -4], [9.4, -4], [7, -1]); b.shape('#c99700', [7, -1], [9.4, -4], [9.4, 5.6], [7, 8.6]);
+    b.box('#ffc91f', -9.4, -1, 16.4, 9.6);
+  },
+  plusz(b) {                                             // plüssmackó
+    const C = '#b97a43', L = '#f0cfa0';
+    for (const k of [-1, 1]) { b.circ(C, k * 4.8, -7.2, 2.5); b.circ(L, k * 4.8, -7.2, 1.1, false); b.circ(C, k * 6, 3, 2.3); b.circ(C, k * 4, 7.6, 2.2); }
+    b.circ(C, 0, 4.4, 5); b.circ(L, 0, 4.8, 2.9, false); b.circ(C, 0, -3.6, 5.6); b.circ(L, 0, -1.8, 2.4, false);
+    for (const k of [-1, 1]) b.circ('#2a1c14', k * 2.4, -4.6, 0.9, false);
+    b.circ('#2a1c14', 0, -2.6, 1, false);
+  },
+  kisauto(b) {
+    b.shape('#e8493f', [-9.6, 5], [-9.6, 0.4], [-6, -0.6], [-3.6, -5.8], [3.6, -5.8], [6, -0.6], [9.6, 0.6], [9.6, 5]);
+    b.shape('#bfe6fa', [-4.4, -0.8], [-2.6, -4.4], [-0.5, -4.4], [-0.5, -0.8]); b.shape('#bfe6fa', [0.7, -0.8], [0.7, -4.4], [2.6, -4.4], [4.4, -0.8]);
+    b.circ('#ffd84a', 8.2, 2.2, 1.1, false);
+    for (const k of [-1, 1]) { b.circ('#2e2e36', k * 5.2, 5, 2.9); b.circ('#e6e6ea', k * 5.2, 5, 1.2, false); }
+  },
+  baba(b) {                                              // divatbaba: hosszú haj, rózsaszín ruha
+    b.shape('#f2c33c', [-4.4, 0.6], [-5.6, -9.8, 0, -9.8], [5.6, -9.8, 4.4, 0.6]);
+    b.line('#f3c9a5', 1.8, [-1.6, 6], [-1.6, 9.2]); b.line('#f3c9a5', 1.8, [1.6, 6], [1.6, 9.2]); b.line('#f3c9a5', 1.7, [-1.8, 0], [-6.4, 3.6]); b.line('#f3c9a5', 1.7, [1.8, 0], [6.4, 3.6]);
+    b.circ('#f9d5b5', 0, -5, 3.1); b.shape('#ff5fa8', [-2.2, -1.4], [2.2, -1.4], [1.6, 1.4], [6.2, 7.2], [-6.2, 7.2], [-1.6, 1.4]);
+    b.line('#fff', 1, [-1.7, 1.6], [1.7, 1.6]); for (const k of [-1, 1]) b.circ('#2a1c14', k * 1.2, -5.2, 0.55, false);
+    b.line('#d6342b', 0.7, [-1, -3.7], [0, -3, 1, -3.7]);
+  },
+  fejhallgato(b) {
+    b.line('#3a2a22', 3.6, [-7, 1.5], [-7.4, -8.4, 0, -8.4], [7.4, -8.4, 7, 1.5]); b.line('#39b8c9', 2, [-7, 1.5], [-7.4, -8.4, 0, -8.4], [7.4, -8.4, 7, 1.5]);
+    for (const k of [-1, 1]) { b.box('#ff8a3c', k * 7 - 2.6, -0.6, 5.2, 9.4); b.box('#4a4a56', k * 3.9 - 0.9, 0.6, 1.8, 7); }
+  },
+  okosora(b) {
+    b.box('#ff7fae', -3.8, -9.8, 7.6, 19.6); b.box('#3c3c48', -6.8, -6.4, 13.6, 12.8); b.box('#8fe0ff', -5, -4.6, 10, 9.2, false); b.box('#c9ccd6', 6.8, -1.6, 1.8, 3.2);
+    b.line('#1c2a4a', 1.3, [0, -3.2], [0, 0.4], [2.8, 1.8]);
+  },
+  telefon(b) {
+    b.box('#5b4fc4', -5.6, -9.6, 11.2, 19.2); b.box('#eaf6ff', -4.2, -7.4, 8.4, 13.4, false);
+    ['#ff6b5e', '#ffc93c', '#4cc26a', '#4a9be0', '#ff7fae', '#a56ad6'].forEach((c, i) => b.box(c, -3.4 + (i % 2) * 3.8, -6.4 + Math.floor(i / 2) * 4, 3, 3, false));   // színes alkalmazások
+    b.circ('#fff', 0, 7.8, 1, false);
+  },
+  tablet(b) {                                            // fekvő, széles képernyő egy képpel
+    b.box('#4a4a56', -9.8, -7.2, 19.6, 14.4); b.box('#a9e1ff', -7.8, -5.6, 14.2, 11.2, false); b.circ('#ffd23c', 2.8, -2.4, 1.9, false);
+    b.shape('#4cb85c', [-7.8, 5.6], [-7.8, 2.4], [-4, -2.4, 0, 2.2], [3.4, -0.4, 6.4, 2.6], [6.4, 5.6]); b.circ('#fff', 8.1, 0, 0.8, false);
+  },
 };
-const LOOM_BOX = [[-0.7, -0.8], [0.7, -0.8], [0.7, 0.9], [-0.7, 0.9]];
-const LOOM_COLORS = { zokni: '#e07aa6', pulover: '#5aa6d6' };
-// szövőszék az asztal (w×h, közép: cx, cy) fölött: keret, kifeszített fonalak, a növő szövet (kind = null: üres gép),
-// p = a folyamat 0–1, tm = idő mp-ben (a vetélő mozgásához). Az asztal határán belül marad. NPC-hez is: drawLoom(x, y, w, h, kind, p, tm)
-function drawLoom(cx, cy, w, h, kind, p, tm) {
+// egy termék ikonja (cx, cy) köré, size × size méretben; ismeretlen névre nem rajzol
+function drawProductIcon(name, cx, cy, size) { if (hasOwn(PRODUCT_ICONS, name)) PRODUCT_ICONS[name](iconBrush(cx, cy, size)); }
+const PRODUCT_FACTORY = {}; for (const f of FACTORY_KINDS) for (const k of factoryProducts(f)) PRODUCT_FACTORY[k] = f;   // termék → gyárfajta
+const LOOM_HEAD = { ruha: '#a8567a', jatek: '#3f8f6a', telefon: '#4a5f9a' };   // a gép fejrészének színe gyáranként
+// gyári gép az asztal (w×h, közép: cx, cy) fölött, az asztal határán belül: fejrész (lámpák / „N DARAB KÉSZ”), munkatér, folyamatjelző,
+// széles gépen jobbra kimeneti tálca. kind = a készülő termék (null: üres gép), ikonja p (0–1) szerint alulról teljesedik; tm = idő mp-ben;
+// o = { made: a gyár fajtája, done: kész darabok, last: az utolsó kész termék }. Ruhagyárban szövőszék, máshol futószalag. NPC-hez is
+function drawLoom(cx, cy, w, h, kind, p, tm, o = {}) {
   p = Number.isFinite(p) ? Math.max(0, Math.min(1, p)) : 0; tm = Number.isFinite(tm) ? tm : 0;
-  const x0 = cx - w / 2, y0 = cy - h / 2, fx = x0 + 8, fw = w - 16, top = y0 + 4, bot = y0 + h - 12;   // fonalmező
-  ctx.fillStyle = '#4a3220'; ctx.fillRect(x0 + 2, y0 + 2, 6, h - 6); ctx.fillRect(x0 + w - 8, y0 + 2, 6, h - 6); ctx.fillRect(x0 + 2, y0 + 2, w - 4, 4);   // keret
-  ctx.strokeStyle = '#d8d0bd'; ctx.lineWidth = 1;
-  for (let i = 0; i <= 10; i++) { const x = fx + 2 + (fw - 4) * i / 10; ctx.beginPath(); ctx.moveTo(x, top + 3); ctx.lineTo(x, bot); ctx.stroke(); }   // lánc
+  const made = o.made || PRODUCT_FACTORY[kind] || 'ruha', x0 = cx - w / 2, y0 = cy - h / 2, wide = w >= 90, tray = wide ? 32 : 0;
+  const bx = x0 + 4, bw = w - 8 - tray, top = y0 + 15, bot = y0 + h - 10, mx = bx + bw / 2, my = (top + bot) / 2;   // munkatér
+  ctx.fillStyle = '#4a3220'; ctx.fillRect(x0 + 1, y0 + 1, w - 2, h - 2);                                       // géptest
+  ctx.fillStyle = LOOM_HEAD[made]; ctx.fillRect(x0 + 1, y0 + 1, w - 2, 12);
+  if (o.done) {
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(wide ? doneText(o.done) : `${o.done} KÉSZ`, cx, y0 + 7.5, w - 6); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  } else for (let i = 0; i < 3; i++) { ctx.fillStyle = kind && Math.floor(posMod(tm * 3, 3)) === i ? '#ffe06a' : 'rgba(0,0,0,0.3)'; ctx.fillRect(cx - 11 + i * 8, y0 + 5, 5, 4); }   // futó lámpák
+  ctx.fillStyle = '#f4ecd8'; ctx.fillRect(bx, top, bw, bot - top);
+  ctx.strokeStyle = '#d3c7ab'; ctx.lineWidth = 1; ctx.beginPath();
+  if (made === 'ruha') for (let i = 1; i < 10; i++) { const x = bx + bw * i / 10; ctx.moveTo(x, top); ctx.lineTo(x, bot); }   // láncfonalak
+  ctx.stroke();
+  if (made !== 'ruha') {                                 // futószalag haladó osztásokkal
+    ctx.fillStyle = '#5b606b'; ctx.fillRect(bx, bot - 7, bw, 7); ctx.fillStyle = '#9aa0ad';
+    for (let x = posMod(kind ? tm * 14 : 0, 10); x < bw - 2; x += 10) ctx.fillRect(bx + x, bot - 5, 2, 3);
+  }
   if (kind) {
-    const bw = Math.min(fw - 8, 56) / 2, bh = (bot - top - 6) / 2, mx = cx, my = (top + 3 + bot) / 2;
-    const pts = (LOOM_SHAPES[kind] || LOOM_BOX).map(([u, v]) => [mx + u * bw, my + v * bh]);
-    ctx.save(); ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.clip();
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(mx - bw, my - bh, bw * 2, bh * 2);                  // a még üres alak
-    const fh = bh * 2 * p; ctx.fillStyle = LOOM_COLORS[kind] || '#9a6fd0'; ctx.fillRect(mx - bw, my + bh - fh, bw * 2, fh);   // a kész (alulról növő) szövet
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)'; for (let y = my + bh - 3; y > my + bh - fh; y -= 3) { ctx.beginPath(); ctx.moveTo(mx - bw, y); ctx.lineTo(mx + bw, y); ctx.stroke(); }   // szövésminta
-    ctx.restore();
-    ctx.strokeStyle = '#6a5a48'; ctx.lineWidth = 1; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
-    const sx = fx + 6 + (fw - 12) * (0.5 + 0.5 * Math.sin(tm * 5)), sy = my + bh - bh * 2 * p;                // vetélő a szövet szélén
-    ctx.fillStyle = '#e8c15a'; ctx.fillRect(Math.max(fx, Math.min(fx + fw - 8, sx - 4)), Math.max(top, Math.min(bot - 3, sy - 1)), 8, 3);
-    ctx.fillStyle = '#2a2320'; ctx.fillRect(x0 + 8, y0 + h - 8, w - 16, 5);                                    // folyamatjelző
-    ctx.fillStyle = '#7fd68c'; ctx.fillRect(x0 + 8, y0 + h - 8, (w - 16) * p, 5);
+    const s = Math.min(bw - 2, bot - top - 2), y1 = my + s / 2, lift = s * p;
+    ctx.save(); ctx.globalAlpha = 0.22; drawProductIcon(kind, mx, my, s); ctx.restore();                       // halványan: ami még hátravan
+    ctx.save(); ctx.beginPath(); ctx.rect(bx, y1 - lift, bw, lift); ctx.clip(); drawProductIcon(kind, mx, my, s); ctx.restore();   // a kész rész alulról
+    if (p < 1) {                                         // vetélő / szerszámfej a készülő él mentén jár
+      const sx = bx + 1 + (bw - 11) * (0.5 + 0.5 * Math.sin(tm * 5)), sy = Math.max(top, Math.min(bot - 3, y1 - lift - 1.5));
+      ctx.fillStyle = made === 'ruha' ? '#e8a020' : '#6b7280'; ctx.fillRect(sx, sy, 9, 3);
+    }
+    ctx.fillStyle = '#2a2320'; ctx.fillRect(x0 + 4, y0 + h - 8, w - 8, 5); ctx.fillStyle = '#7fd68c'; ctx.fillRect(x0 + 4, y0 + h - 8, (w - 8) * p, 5);   // folyamatjelző
+  }
+  if (wide) {                                            // kimenet: a legutóbb elkészült darab
+    const tx = x0 + w - tray / 2 - 2, out = o.done ? o.last : p >= 1 ? kind : null;
+    ctx.fillStyle = '#cdb98f'; ctx.fillRect(tx - 14, top, 28, bot - top);
+    if (out) drawProductIcon(out, tx, my, 25);
+    else { ctx.fillStyle = '#a8946a'; ctx.beginPath(); ctx.moveTo(tx - 5, my - 6); ctx.lineTo(tx + 6, my); ctx.lineTo(tx - 5, my + 6); ctx.closePath(); ctx.fill(); }   // nyíl: ide érkezik
   }
 }
 // a szoba fejléce: a speciális típus teljes neve + ikon a szoba tetején; a lakóházhoz nincs.
@@ -2864,9 +2967,9 @@ function drawLight(sx, sy, state) {
 
 // egy ház kirajzolása izometrikusan: látható oldalfalak + tető a típus szerint
 // típusonkénti jel (az ajtó fölötti tábla): teljes név + szín + ikon-azonosító; a lakóházhoz nincs
-function houseSign(type) {
+function houseSign(type, seed) {                          // a gyár neve a fajtája (factoryKind a seedből); seed nélkül általános
   switch (type) {
-    case 'gyar': return { label: 'Gyár', color: '#8a8f98', icon: 'gyar' };
+    case 'gyar': return { label: seed === undefined ? 'Gyár' : FACTORY_LABEL[factoryKind(seed)], color: '#8a8f98', icon: 'gyar' };
     case 'iskola': return { label: 'Iskola', color: '#e0b43a', icon: 'iskola' };
     case 'iroda': return { label: 'Iroda', color: '#5b7fa6', icon: 'iroda' };
     case 'bolt': return { label: 'Bolt', color: '#3f9e5e', icon: 'bolt' };
@@ -3265,7 +3368,7 @@ function drawHouse(h) {
     fillIsoPoly(inset, '#4a2f1c');                        // ajtólap
     const [kx, ky] = worldToScreen(h.door.x + 6, h.door.y, 10); ctx.fillStyle = '#e8d9a0'; ctx.fillRect(kx - 1, ky - 1, 3, 3);   // kilincs
   }
-  const sign = houseSign(h.type);
+  const sign = houseSign(h.type, h.seed);
   if (sign) {                                           // tábla a tető fölött: ikon + teljes név
     const [lx, ly] = worldToScreen(h.x, h.y + hh, z + 10);
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -4383,7 +4486,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, loadEconomy, saveEconomy, earnTick,
+  global.G = { drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
     navVehicleInput, detectTouch, makeTapTracker,

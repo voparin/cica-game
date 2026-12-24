@@ -3182,8 +3182,74 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   test('a menü-rajz a saját gyár termékeit írja ki', () => FK.every(k => {
     const out = []; sitGy('s', 0, k); ctxStub.fillText = t => out.push(String(t));
     try { E.drawInterior(); } finally { delete ctxStub.fillText; }
-    return FK.every(o => Object.values(SPEC[o]).every(([, , label]) => out.some(t => t.startsWith(label + ' (')) === (o === k)));
+    return FK.every(o => Object.values(SPEC[o]).every(([, , label]) => out.some(t => t === label) === (o === k)));
   }));
+  // --- ikonok, gép-rajz, táblák, dolgozók ---
+  // minden rajzolt pont befoglaló doboza + a hibás (NaN) számok és a kitöltő színek
+  const extents = f => {
+    const e = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, bad: 0, n: 0, cols: new Set(), texts: [] }, ops = {};
+    const pt = (x, y) => { e.n++; if (!Number.isFinite(x) || !Number.isFinite(y)) e.bad++; e.x0 = Math.min(e.x0, x); e.y0 = Math.min(e.y0, y); e.x1 = Math.max(e.x1, x); e.y1 = Math.max(e.y1, y); };
+    ops.fillRect = ops.strokeRect = ops.rect = (x, y, w, h) => { pt(x, y); pt(x + w, y + h); };
+    ops.moveTo = ops.lineTo = pt; ops.quadraticCurveTo = (a, b, x, y) => { pt(a, b); pt(x, y); };
+    ops.arc = (x, y, r) => { pt(x - r, y - r); pt(x + r, y + r); }; ops.ellipse = (x, y, a, b) => { pt(x - a, y - b); pt(x + a, y + b); };
+    ops.fill = () => e.cols.add(ctxStub.fillStyle); ops.fillText = (t, x, y) => { pt(x, y); e.texts.push(String(t)); };
+    Object.assign(ctxStub, ops); try { f(); } finally { for (const o of Object.keys(ops)) delete ctxStub[o]; }
+    return e;
+  };
+  test('drawProductIcon: mind a 14 termék rajzol, véges, a méret 1,5-szeresén belül; ismeretlen névre semmit', () => WK.length === 14 && WK.every(n => [18, 40, 80].every(sz => {
+    const e = extents(() => E.drawProductIcon(n, 300, 200, sz)), m = sz * 0.75;
+    return e.n > 6 && !e.bad && e.x0 >= 300 - m && e.x1 <= 300 + m && e.y0 >= 200 - m && e.y1 <= 200 + m && Math.max(e.x1 - e.x0, e.y1 - e.y0) >= sz * 0.8;
+  })) && ['szvetter', '__proto__', 'constructor', null, undefined].every(n => extents(() => E.drawProductIcon(n, 0, 0, 20)).n === 0));
+  test('drawProductIcon: a 14 rajz páronként különböző', () => new Set(WK.map(n => { const l = []; ctxStub.moveTo = ctxStub.lineTo = ctxStub.fillRect = ctxStub.quadraticCurveTo = ctxStub.arc = (...a) => l.push(a.join()); try { E.drawProductIcon(n, 0, 0, 20); } finally { for (const o of ['moveTo', 'lineTo', 'fillRect', 'quadraticCurveTo', 'arc']) delete ctxStub[o]; } return l.join('|'); })).size === 14);
+  test('drawLoom: minden termék, p = 0 / 0,5 / 1, egész és fél asztalon is hibátlan és az asztalon belül marad; üres gép is', () => [...WK, null].every(n => [0, 0.5, 1].every(pr => [110, 51].every(w => [0, 3, 120].every(done => {
+    const e = extents(() => E.drawLoom(200, 150, w, 70, n, pr, 2.2, { done, last: done ? 'zokni' : null }));
+    return !e.bad && e.n > 6 && e.x0 >= 200 - w / 2 - 0.5 && e.x1 <= 200 + w / 2 + 0.5 && e.y0 >= 115 - 0.5 && e.y1 <= 185.5;
+  })))));
+  test('drawLoom: a termék ikonja a haladással alulról teljesedik (a kivágás magassága p-vel arányos)', () => WK.every(n => {
+    const cut = pr => { let h = 0; ctxStub.rect = (x, y, w, hh) => { h = hh; }; try { E.drawLoom(200, 150, 110, 70, n, pr, 1); } finally { delete ctxStub.rect; } return h; };
+    const full = cut(1); return cut(0) === 0 && full > 25 && Math.abs(cut(0.5) - full / 2) < 0.01;
+  }));
+  test('a gépen és a panelen is ott a „N DARAB KÉSZ” számláló; nulla darabnál nincs', () => FK.every(k => {
+    const { r } = sitGy('s', 0, k), n = Object.keys(SPEC[k])[1]; r.occupied = undefined;
+    const cnt = () => extents(() => E.drawInterior()).texts.filter(t => /KÉSZ$/.test(t));
+    if (cnt().length !== 0) return false;
+    for (let i = 0; i < 2; i++) { E.startWeave(n); E.weaveTick(SPEC[k][n][0] + 0.1); }
+    return P.weave.done === 2 && P.weave.last === n && cnt().includes('2 DARAB KÉSZ') && extents(() => E.drawWork(0, 0, 560, 400, 'gyar', [])).texts.includes('2 DARAB KÉSZ');
+  }));
+  const FL = { ruha: 'RUHAGYÁR', jatek: 'JÁTÉKGYÁR', telefon: 'TELEFONGYÁR' };
+  test('külső tábla és belső fejléc: RUHAGYÁR / JÁTÉKGYÁR / TELEFONGYÁR a gyár seedjéből; más típus változatlan', () => seeds.slice(0, 60).every(seed => {
+    const want = FL[E.factoryKind(seed)], h = { x: 0, y: 0, w: 140, h: 100, height: 86, type: 'gyar', roofType: 'lapos', seed, wall: '#8a8f98', roof: '#8a3b2e', door: { x: 0, y: 66 }, town: { rx: 0, ry: 0 } };
+    if (E.houseSign('gyar', seed).label !== want || E.roomFor('gyar', seed).label !== want || E.houseSign('bolt', seed).label !== 'Bolt') return false;
+    if (extents(() => E.drawHouse(h)).texts.join() !== want) return false;
+    enter('gyar', seed); const t = extents(() => E.drawInterior()).texts; return t.includes(want) && !t.includes('Gyár');
+  }));
+  test('a dolgozók a saját gyáruk termékeit készítik, és a gépük azt rajzolja', () => FK.every(k => {
+    enter('gyar', gySeed(k)); const r = P.inHouse, N = E.roomNpcs(r, 5); if (!N.length || !N.every(n => n.item in SPEC[k])) return false;
+    const cols = extents(() => E.drawWork(0, 0, r.rw, r.rh, 'gyar', N)).cols;
+    return N.every(n => [...extents(() => E.drawProductIcon(n.item, 0, 0, 20)).cols].every(c => cols.has(c)));
+  }));
+  test('gyári menü telefonon (568×320, 667×375): sorok ≥ 24 px, ikon + név + „+N Ft” egymást nem fedve, a sorban', () => {
+    const fw = t => { const px = +(/(\d+)px/.exec(String(ctxStub.font)) || [0, 14])[1]; return { width: String(t).length * px * 0.68 }; };
+    try {
+      for (const [w, h] of [[568, 320], [667, 375], [1280, 720]]) {
+        window.innerWidth = w; window.innerHeight = h; E.resize();
+        for (const k of FK) for (const done of [0, 25]) {
+          sitGy('s', 0, k); P.weave.done = done; P.weave.last = null; const M = E.menuLayout(E.W, E.H), T = [], IC = [];
+          ctxStub.measureText = fw; ctxStub.fillText = (t, x, y, mw) => { const tw = Math.min(fw(t).width, mw || Infinity); T.push({ t, l: ctxStub.textAlign === 'right' ? x - tw : x, r: ctxStub.textAlign === 'right' ? x : x + tw, y, squeeze: fw(t).width / tw }); };
+          try { E.drawMenuPanel(); } finally { delete ctxStub.measureText; delete ctxStub.fillText; }
+          const e = extents(() => E.drawMenuPanel()); if (e.bad || e.x0 < M.x - 0.5 || e.x1 > M.x + M.w + 0.5 || e.y1 > M.y + M.h + 0.5 || M.y + M.h > E.H) return false;
+          for (const q of M.rows) {
+            const row = T.filter(z => z.y > q.y && z.y < q.y + q.h).sort((a, b) => a.l - b.l), d = Object.values(SPEC[k])[q.i];
+            if (q.h < 24 || row.some(z => z.l < q.x || z.r > q.x + q.w || z.squeeze > 1.2)) return false;
+            if (d && (row.length !== 2 || row[0].t !== d[2] || row[1].t !== `+${d[1]} Ft` || row[0].r > row[1].l || row[0].l < q.x + q.h - 2)) return false;
+          }
+          const head = T.filter(z => z.y < M.y + M.headH).sort((a, b) => a.l - b.l); if (head.length !== (done ? 2 : 1) || head.some(z => z.r > M.x + M.w || z.squeeze > 1.2) || (done && head[0].r > head[1].l)) return false;
+          const V = E.roomView(P.inHouse); if (V.cx - P.inHouse.rw / 2 * V.k < M.x + M.w) return false;   // a szoba (a gépekkel) a panel mellett
+        }
+      }
+      return true;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
   test('gyárban ülve menü van (fel/le nyíl körbeér: 6 ruha + Felállok), állva nincs', () => {
     enter('gyar'); if (E.menuActive()) return false;
     sitGy(); if (!E.menuActive() || P.sitting !== 0) return false;
