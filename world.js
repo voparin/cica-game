@@ -659,7 +659,7 @@
   // Az udvar a ház hátsó fala mögött (északra) áll, a ház szélességénél YARD_PAD-dal szélesebben, YARD_D mélyen. Elöl (a ház felől) 2×3 ágyás,
   // mögötte a karám (3 állat: 2 tyúk, 1 tehén) és a takarmányláda; a kapu a kereszt-utcától távolabbi oldalon van (ott szabad a hely).
   // Érvényes, ha az udvar a szigeten van (part-ráhagyással), nem lóg útra, tóra/hegyre, házra, másik udvarra; különben null.
-  const YARD_PAD = 10, YARD_D = 190, YARD_BACK = 6, YARD_GATE = 38, YARD_ROAD_PAD = 0, YARD_COAST = 70;
+  const YARD_PAD = 10, YARD_D = 190, YARD_BACK = 6, YARD_GATE = 50, YARD_ROAD_PAD = 0, YARD_COAST = 70;
   const yardRect = (h, out) => ({ x0: h.x - h.w / 2 - (out < 0 ? YARD_PAD : 0), x1: h.x + h.w / 2 + (out > 0 ? YARD_PAD : 0), y1: h.y - h.h / 2 - YARD_BACK, y0: h.y - h.h / 2 - YARD_BACK - YARD_D });
   const yards = new WeakMap();
   function buildYard(h) {

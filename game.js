@@ -268,13 +268,14 @@ function collectObstacles(cx, cy, r) {
   let circles = World.circlesIn(cx, cy, r + 60);
   const sm = snowmenNear(cx, cy, r + 60);
   if (sm.length) circles = circles.concat(sm.map(m => ({ x: m.x, y: m.y, r: SNOWMAN_R })));
-  return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles };
+  return { houses: housesIn(cx, cy, r + 200), trees: treesIn(cx, cy, r + 60), circles, rects: yardFenceRects(cx, cy, r + 60) };
 }
 function isBlocked(o, x, y, clear) {
   if (pastCoast(x, y)) return true;                      // a part előtti sáv és a tenger
   for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
   for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
   for (const c of o.circles || []) if (Math.hypot(x - c.x, y - c.y) < c.r + clear) return true;   // tó, hegy
+  for (const f of o.rects || []) if (Math.abs(x - f.x) < f.w / 2 + Math.min(clear, FENCE_PAD_FOOT) && Math.abs(y - f.y) < f.h / 2 + Math.min(clear, FENCE_PAD_FOOT)) return true;   // kerítés (a kapun a gyalogos átfér)
   return false;
 }
 function lineClearO(o, x0, y0, x1, y1, clear) {
@@ -1139,7 +1140,7 @@ function updatePlayer(dt) {
     const d = navStepFoot(dt);                       // koppintásos cél: az útvonalon haladunk
     if (d) { player.x += d.x * SPEED * dt; player.y += d.y * SPEED * dt; player.a = Math.atan2(d.y, d.x); }
   }
-  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideTrees(player, 10); collideTerrain(player, 10); collideSnowmen(player, 10); collideCoast(player); }
+  if (!player.inHouse && !player.riding) { collideHouses(player, 12); collideFences(player, FENCE_PAD_FOOT); collideTrees(player, 10); collideTerrain(player, 10); collideSnowmen(player, 10); collideCoast(player); }
 }
 
 // ===== Közös járműfizika (autó + ló), irányított – ADR-0004 =====
@@ -1161,6 +1162,7 @@ function updateVehiclePhysics(v, input, dt) {
   v.y += Math.sin(v.angle) * v.speed * dt;
   v.a = v.angle;
   collideHouses(v, 14);
+  collideFences(v, FENCE_PAD_VEH);
   collideTrees(v, 12);
   collideTerrain(v, 14);
   collideCoast(v, dt);
@@ -1345,7 +1347,7 @@ function checkTrafficHits(dt) {
         if ((Math.cos(ang) * p.nx + Math.sin(ang) * p.ny) * (v.speed || 0) < 0) v.speed = 0;
         traffic.bump(c, { x: -p.nx * (p.d + 0.5 - pd), y: -p.ny * (p.d + 0.5 - pd) });
       }
-      collideHouses(v, 14); collideTrees(v, 12); collideTerrain(v, 14); collideCoast(v);   // a kitolás se vigye házba / fába / tóba / tengerbe
+      collideHouses(v, 14); collideFences(v, FENCE_PAD_VEH); collideTrees(v, 12); collideTerrain(v, 14); collideCoast(v);   // a kitolás se vigye házba / fába / tóba / tengerbe
       player.x = v.x; player.y = v.y;
     } else {
       // gyalogos: kitolás a test (+ a játékos sugara) széléig, a kisebb behatolás irányában; sebzés nincs
@@ -2632,6 +2634,20 @@ function yardFencePieces(Y) {
   }
   return out;
 }
+// a kerítés szilárd (vékony téglalapok), a kapu rése szabad; a gyalogos kis ráhagyással átfér a kapun, a jármű nem
+const FENCE_T = 6, FENCE_PAD_FOOT = 8, FENCE_PAD_VEH = 14;
+const fenceRectCache = new WeakMap();
+function fenceRectsOf(Y) {
+  let r = fenceRectCache.get(Y);
+  if (!r) fenceRectCache.set(Y, r = Y.fence.map(f => ({ x: (f.x1 + f.x2) / 2, y: (f.y1 + f.y2) / 2, w: Math.abs(f.x2 - f.x1) + FENCE_T, h: Math.abs(f.y2 - f.y1) + FENCE_T })));
+  return r;
+}
+function yardFenceRects(cx, cy, r) {                   // a (cx,cy) körüli r sugarú négyzetbe lógó kerítések (megosztott objektumok)
+  const out = [];
+  for (const { Y } of yardsNear(cx, cy, r)) for (const f of fenceRectsOf(Y)) if (Math.abs(f.x - cx) < r + f.w / 2 && Math.abs(f.y - cy) < r + f.h / 2) out.push(f);
+  return out;
+}
+function collideFences(p, pad) { for (const f of yardFenceRects(p.x, p.y, pad + 40)) pushOutOfRect(p, f.x, f.y, f.w, f.h, pad); }
 const rectPoly = (x, y, w, h) => [[x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]];
 // a talaj: taposott föld, karám-szalma, ágyások (kerettel; az öntözött sötétebb) – lapos, a rajzlista előtt
 function drawYardGround(yd, now) {
@@ -4936,7 +4952,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, farmLayout, drawFarm, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

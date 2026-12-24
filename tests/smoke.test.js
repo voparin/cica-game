@@ -4691,6 +4691,18 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2); const bent = G.houseGhost(ház);
     be((Y.x0 + Y.x1) / 2, Y.y1 + 400); return bent && !G.houseGhost(ház);
   })());
+  check('tanyaudvar: a kerítés kitol, a kapu rése szabad (gyalogosan átfér)', (() => {
+    const f = Y.fence.find(f => f.y1 === f.y2 && f.y1 === Y.y0), mx = (f.x1 + f.x2) / 2;   // az északi (kapu nélküli) fal
+    const p = { x: mx, y: Y.y0 + 1 }; G.collideFences(p, 8);
+    const g = { x: Y.gate.x, y: Y.gate.y }; G.collideFences(g, 8);
+    return Math.abs(p.y - Y.y0) >= 8 && Math.hypot(g.x - Y.gate.x, g.y - Y.gate.y) < 0.01;
+  })());
+  check('tanyaudvar: a kerítés akadály az útkeresőnek, de a kapun át a belső ágyáshoz út vezet', (() => {
+    const z = Y.plots[2], sx = Y.out < 0 ? Y.x0 - 80 : Y.x1 + 80, sy = Y.gate.y;
+    const blockedFence = G.blockedAt((Y.x0 + Y.x1) / 2, Y.y0, 12), blockedGate = G.blockedAt(Y.gate.x, Y.gate.y, 12);
+    const path = G.findPath(sx, sy, z.x, z.y, 12);
+    return blockedFence && !blockedGate && !!path && path.length > 0;
+  })());
   check('tanyaudvar: a teljes kép (talaj, kerítés, állatok) hibátlanul lefut, 4K-n gyors', (() => {
     be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2);
     const t0 = performance.now(); for (let i = 0; i < 20; i++) G.drawCity(); const ms = (performance.now() - t0) / 20;
