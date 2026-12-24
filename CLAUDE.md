@@ -178,6 +178,9 @@ követi.
   (12 hiábavaló próba után feladja). Házban érintős módban nincs térkép-gomb. Új, a szigetre kerülő elemet a szigetszűrt
   lekérdezésekből olvasd. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Szereplők: `drawPerson` / `drawCarSprite` / `drawHorseSprite` (árnyékkal).
+- Ruhák (ADR-0031): `CLOTHES` (a gyár 6 ruha-terméke, fix ár, `slot`, egybetűs `code`), `wardrobe`/`wear`, `buyCloth(id)` (vásárlás + felvétel / fel-levétel), `outfitCode()`; a bolt `shopLayout().rack` zónája
+  (E → ruha-panel, `player.clothesOpen`, `menuKind() === 'ruha'`, `drawClothesPanel`); a `drawPerson` záró `outfit` argumentuma (betűkód) rajzolja a ruhát. A kód a hálózaton a meglévő **`legs`** mezőben megy
+  (`netState`; a fogadó `cleanOutfit`-tel tisztítja; nincs szerverváltozás). Mentés: `cica.clothes` + `buildProgress().clothes`. **Új ruhát a `CLOTHES`-ba, ikonját a `PRODUCT_ICONS`-ba, rajzát a `drawPerson`-ba vedd fel.**
 - Autómodellek (ADR-0020): a `vehicleSlotsIn` minden autójának `model`-je (`CAR_MODELS`: kabrió, bogár,
   kupé, kisbusz, limuzin) és pasztell `color`-ja (`CAR_COLORS`) a seedből jön; a `drawCarSprite` záró
   `model` argumentuma a `CAR_DRAW` táblán át választ rajzot (ismeretlen/hiányzó = kabrió), mind lányos

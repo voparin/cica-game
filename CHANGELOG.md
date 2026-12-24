@@ -11,6 +11,13 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.30.0 – 2026-12-24
+
+- Új: ruhák. A boltban ruhásállvány áll (RUHA): a gyár termékei (zokni, sapka, kesztyű, pulóver, nadrág, kabát) megvehetők (100–500 Ft) és felvehetők.
+  `E`-re panel nyílik: ikon + NAGYBETŰS név + ár / FEL / LE, jobbra a játékos a mostani ruhájában. Nincs büntetés, kevés pénznél „KEVÉS A PÉNZ”.
+- Új: a ruha látszik a játékoson, és a többi játékos is látja (a meglévő hálózati mezőn, nincs szerverváltozás). Mentve (`cica.clothes`), a fiókkal is szinkronizál.
+- Megjegyzés: a keresethez nem nyúltunk (a gazdálkodás maradjon valósághű); a pénz következő céljai: saját jármű, otthon berendezése (ADR-0031, spec).
+
 ## 0.29.1 – 2026-12-24
 
 - Javítás: az udvaron a súgósor az `E` valódi hatását mutatja (ágyás / állat / takarmány), nem a „tárgy letétele” szöveget.

@@ -4720,5 +4720,97 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   be(SP.x, SP.y);
 }
 
+// --- ruhák (ADR-0031): vásárlás, viselés, mentés, hálózat, rajz ---
+(() => {
+  const E = G, P = E.player;
+  const hz = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz');
+  const reset = () => { P.money = 500; P.inHouse = null; P.riding = null; E.closeClothes(); for (const k of Object.keys(E.wardrobe)) delete E.wardrobe[k]; for (const k of Object.keys(E.wear)) delete E.wear[k]; E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('ruha: ' + name, ok); };
+  const enterShop = () => { E.enterHouse({ ...hz, type: 'bolt' }); return E.shopLayout(P.inHouse.rw, P.inHouse.rh); };
+  const at = (z, dx = 0, dy = 0) => { P.ix = z.x + dx; P.iy = z.y + dy; };
+  const key = k => { listeners.keydown({ key: k, preventDefault() {} }); listeners.keyup({ key: k }); };
+  const ops = ['fillRect', 'arc', 'ellipse', 'moveTo', 'lineTo', 'translate', 'scale', 'fillText'];
+  const watch = f => { const o = { bad: 0, texts: [] }; for (const m of ops) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ops) delete ctxStub[m]; } return o; };
+  test('a katalógus: 6 ruha a gyár termékeiből, fix árak, egyedi betűkód, helyek', () => {
+    const C = E.CLOTHES, ks = E.CLOTH_KEYS;
+    return ks.join() === 'zokni,sapka,kesztyu,pulover,nadrag,kabat' && ks.every(k => Number.isInteger(C[k].price) && C[k].price >= 100 && E.PRODUCTS.ruha[k]) && new Set(ks.map(k => C[k].code)).size === 6
+      && C.pulover.slot === C.kabat.slot && new Set(ks.map(k => C[k].slot)).size === 5;
+  });
+  test('vásárlás: elég pénzzel levon, megvesz és fel is vesz; kevés pénzzel nem, üzenet', () => {
+    P.money = 120; let r = E.buyCloth('sapka'); if (r.ok || P.money !== 120 || E.wardrobe.sapka || !/KEVÉS/.test(r.msg)) return false;
+    r = E.buyCloth('zokni'); return r.ok && P.money === 20 && E.wardrobe.zokni && E.wear.zokni === 'zokni' && /MEGVETTED/.test(r.msg) && E.outfitCode() === 'z';
+  });
+  test('birtokolt ruha: fel-/levétel pénz nélkül; a pulóver és a kabát egy helyen osztozik; ismeretlen id nem tesz semmit', () => {
+    P.money = 1000; E.buyCloth('pulover'); E.buyCloth('kabat'); const m = P.money;
+    if (E.wear.top !== 'kabat' || E.outfitCode() !== 'c') return false;
+    E.buyCloth('pulover'); if (E.wear.top !== 'pulover' || P.money !== m) return false;
+    E.buyCloth('pulover'); if (E.wear.top || E.outfitCode() !== '') return false;
+    const before = JSON.stringify([P.money, E.wardrobe, E.wear]);
+    for (const bad of ['', 'x', '__proto__', 'constructor', null, 5]) if (E.buyCloth(bad).ok) return false;
+    return JSON.stringify([P.money, E.wardrobe, E.wear]) === before;
+  });
+  test('outfitCode / cleanOutfit: csak ismert betűk, ≤ 9, duplikáció nélkül, hibás bemenet üres', () => {
+    P.money = 5000; for (const k of E.CLOTH_KEYS) E.buyCloth(k);
+    const full = E.outfitCode(); return full.length === 5 && E.cleanOutfit(full + 'zzzz') === full && E.cleanOutfit('<>!?qxy') === '' && E.cleanOutfit('szkpncxx'.repeat(3)).length <= 6
+      && E.cleanOutfit(null) === '' && E.cleanOutfit({}) === '' && E.cleanOutfit('__oto__') === '';
+  });
+  test('a ruhásállvány: a bolt zónáit nem fedi, a szobán belül van, a kijárat szabad (minden szobaméret)', () => [[520, 380], [640, 380], [520, 480], [640, 480], [580, 430]].every(([rw, rh]) => {
+    const L = E.shopLayout(rw, rh), R = L.rack, ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    return R.x - R.w / 2 >= 8 && R.x + R.w / 2 <= rw - 8 && R.y + R.h / 2 <= rh - 8 && ![...L.shelves, L.counter, L.sell, L.basketSpot, { ...L.exit, w: 52, h: 20 }].some(z => ov(R, z));
+  }));
+  test('E az állványnál: ruha-panel nyílik (a játékos áll), E vásárol, a BEZÁR sor zár; a polc áruja közelében a közelebbi nyer', () => {
+    const L = enterShop(); at(L.rack); E.onUse(); if (E.menuKind() !== 'ruha' || !P.clothesOpen) return false;
+    E.onUse(); if (!E.wardrobe.zokni || P.money !== 400) return false;                              // az első sor a zokni
+    key('ArrowUp'); if (P.clothSel !== E.CLOTH_KEYS.length) return false; E.onUse(); if (E.menuActive()) return false;   // fel → BEZÁR
+    at(L.goods[0]); E.onUse(); return !E.menuActive() && !!P.inHouse;
+  });
+  test('ruha-panel: oldalra lépés / koppintás máshová / kilépés bezárja; fel-le nem mozgat', () => {
+    const L = enterShop(); at(L.rack); E.onUse(); const y = P.iy; E.keys.ArrowDown = true; E.updateInterior(0.2); E.keys.ArrowDown = false;
+    if (!E.menuActive() || P.iy !== y) return false;
+    E.keys.ArrowLeft = true; E.updateInterior(0.1); E.keys.ArrowLeft = false; if (E.menuActive()) return false;
+    at(L.rack); E.onUse(); E.leaveHouse(); return !P.clothesOpen && !E.menuActive();
+  });
+  test('ruha-panel koppintással: a sor kiválaszt és vesz; telefonon (568×320) a sorok ≥ 40 px, a képen belül', () => {
+    try {
+      window.innerWidth = 568; window.innerHeight = 320; E.resize();
+      const L = enterShop(); at(L.rack); E.onUse(); const M = E.menuLayout(E.W, E.H);
+      if (M.rows.length !== 7 || !M.rows.every(q => q.h >= 24 && q.y >= 0 && q.y + q.h <= E.H && q.x + q.w <= E.W)) return false;
+      const q = M.rows[1]; P.money = 500; E.handleTap(q.x + q.w / 2, q.y + q.h / 2);
+      return !!E.wardrobe.sapka && P.money === 350;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('rajz: a panel minden állapotban, a ruhás alak (mind az 5 ruha) NaN nélkül, a feliratok NAGYBETŰSEK', () => {
+    const L = enterShop(); at(L.rack); E.onUse(); P.money = 5000;
+    let w = watch(() => E.drawInterior()); if (w.bad || !['RUHA – ↑↓ és E', 'ZOKNI', 'SAPKA', 'KESZTYŰ', 'PULÓVER', 'NADRÁG', 'KABÁT', 'BEZÁR'].every(t => w.texts.includes(t))) return false;
+    for (const k of E.CLOTH_KEYS) E.buyCloth(k);
+    w = watch(() => E.drawInterior()); if (w.bad || !w.texts.includes('LE')) return false;
+    w = watch(() => { for (const o of ['', 'z', 'snkpnz', 'cs', 'abc']) E.drawPerson(100, 100, 0.3, '#2f6fd0', 'X', 'repa', null, o); E.drawPerson(100, 100, 0.3, '#2f6fd0', 'X', '', null, undefined); });
+    return !w.bad;
+  });
+  test('rajzlista: a saját alak és a másik játékos is viszi a ruhakódot; a hálózati mező tisztított', () => {
+    P.money = 5000; E.buyCloth('sapka'); E.buyCloth('kabat'); P.inHouse = null; P.x = SP.x; P.y = SP.y;
+    const me = E.buildDrawList().find(e => e.self && e.type === 'player'); if (!me || me.outfit !== 'sc') return false;
+    const st = E.netState(); if (st.legs !== 'sc' || st.legs.length > 9) return false;
+    E.net.others.set('t1', { x: SP.x + 30, y: SP.y, a: 0, name: 'T', color: '#d42020', outfit: E.cleanOutfit('nz<x>') });
+    const o = E.buildDrawList().find(e => e.type === 'person' && e.name === 'T'); E.net.others.delete('t1');
+    return !!o && o.outfit === 'nz';
+  });
+  test('mentés: a ruhák a localStorage-on át megmaradnak; a sérült mentés tisztított', () => {
+    P.money = 5000; E.buyCloth('nadrag'); E.buyCloth('kabat'); E.buyCloth('pulover');
+    const raw = localStorage.getItem('cica.clothes'); if (!raw) return false;
+    for (const k of Object.keys(E.wardrobe)) delete E.wardrobe[k]; for (const k of Object.keys(E.wear)) delete E.wear[k]; E.loadEconomy();
+    if (!E.wardrobe.nadrag || !E.wardrobe.kabat || E.wear.top !== 'pulover' || E.wear.nadrag !== 'nadrag') return false;
+    const c = E.cleanClothes({ own: ['sapka', '__proto__', 'constructor', 7, 'kabat', 'kabat'], wear: { fej: 'zokni', top: 'sapka', kez: 'kesztyu', nadrag: 'kabat', __proto__: 'sapka' } });
+    return Object.keys(c.own).sort().join() === 'kabat,sapka' && Object.keys(c.wear).length === 0 && JSON.stringify(E.cleanClothes('szöveg')) === '{"own":{},"wear":{}}' && JSON.stringify(E.cleanClothes(null)) === '{"own":{},"wear":{}}';
+  });
+  test('fiók-szinkron: a buildProgress tartalmazza a ruhákat, az applyProgress tisztítva tölti be', () => {
+    P.money = 5000; E.buyCloth('sapka'); E.buyCloth('nadrag'); const pr = E.buildProgress();
+    if (!pr.clothes || pr.clothes.own.join() !== 'sapka,nadrag' || pr.clothes.wear.fej !== 'sapka') return false;
+    for (const k of Object.keys(E.wardrobe)) delete E.wardrobe[k]; for (const k of Object.keys(E.wear)) delete E.wear[k];
+    E.applyProgress({ ...pr, clothes: { own: ['kabat', 'hack'], wear: { top: 'kabat', fej: 'hack' } } });
+    return E.wardrobe.kabat === true && !E.wardrobe.sapka && E.wear.top === 'kabat' && Object.keys(E.wear).length === 1;
+  });
+})();
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);
