@@ -597,7 +597,7 @@ function buyCloth(id) {                                // vásárlás (elég pé
     wear[c.slot] = id; saveEconomy(); return { ok: true, msg: `FELVETTED: ${c.label}` };
   }
   if (!(player.money >= c.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  player.money -= c.price; wardrobe[id] = true; wear[c.slot] = id; saveEconomy();
+  startAct('pay'); player.money -= c.price; wardrobe[id] = true; wear[c.slot] = id; saveEconomy();
   return { ok: true, msg: `MEGVETTED: ${c.label} −${c.price} Ft` };
 }
 function cleanClothes(src) {                           // tisztított betöltés: ismert ruha, birtokolt, a megfelelő helyen
@@ -659,7 +659,7 @@ function buildCastle(i) {
     else { castleAsk = { i, t: time }; showMsg('KÉSZ A VÁR! 🏰  ÚJAT? MÉG EGYSZER E', 3.5); }
     return;
   }
-  castles[i]++; saveCastles(); showMsg(`🏖 ${CASTLE_STEPS[castles[i] - 1]}  (${castles[i]}/${CASTLE_MAX})`, 2.5);
+  castles[i]++; startAct('build'); saveCastles(); showMsg(`🏖 ${CASTLE_STEPS[castles[i] - 1]}  (${castles[i]}/${CASTLE_MAX})`, 2.5);
 }
 // ---- sziget: ugrálóvár, partraszállás ----
 function startBounce() { const b = beach(); if (!b) return; player.bounce = time; player.x = b.bounce.x; player.y = b.bounce.y + 8; player.a = Math.PI / 2; navClear(); showMsg('BOING! BOING!  (mozdulj a leszálláshoz)'); }
@@ -699,7 +699,7 @@ function buyIce(id) {                                      // a fagyi a kézbe k
   const row = BEACH_ICE.find(r => r.id === id); if (!row) return { ok: false, msg: '' };
   if (player.holding) return { ok: false, msg: 'ELŐBB TEDD LE, AMI A KEZEDBEN VAN' };
   if (!(player.money >= row.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  player.money -= row.price; player.holding = id; iceT0 = time; saveEconomy();
+  startAct('pay'); player.money -= row.price; player.holding = id; iceT0 = time; saveEconomy();
   return { ok: true, msg: `${row.label} FAGYI – FINOM!` };
 }
 function iceTick() { if (isIce(player.holding) && time - iceT0 >= ICE_EAT) { player.holding = ''; showMsg('MEGETTED, FINOM VOLT!'); } }
@@ -716,7 +716,7 @@ function rentPedal() {
   const b = beach(); if (!b) return { ok: false, msg: '' };
   if (rental) return { ok: false, msg: 'MÁR BÉRELSZ' };
   if (!(player.money >= RENT_PRICE)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  player.money -= RENT_PRICE; saveEconomy();
+  startAct('pay'); player.money -= RENT_PRICE; saveEconomy();
   rental = { until: time + RENT_TIME };
   const v = { x: b.spawn.x, y: b.spawn.y, angle: b.spawn.a, a: b.spawn.a, speed: 0, kind: 'csonak', ped: true, color: '#ff8fb8', id: 'rent' };
   player.x = v.x; player.y = v.y; player.a = v.a; player.riding = v; navClear();
@@ -976,7 +976,7 @@ function buyVehicle(i) {                               // vásárlás: pénz lev
   let n = 1; for (const v of ownedVehicles()) n = Math.max(n, Number(v.id.slice(OWN_PREFIX.length)) + 1 || 1);
   const color = row.kind === 'lo' ? HORSE_COLORS[(n - 1) % HORSE_COLORS.length] : World.CAR_COLORS[(n - 1) % World.CAR_COLORS.length];
   setVehicleMoved(OWN_PREFIX + n, { x: spot.x, y: spot.y, angle: Math.PI / 2, speed: 0, kind: row.kind, color, model: row.model });
-  saveVehicles(); player.money -= row.price; saveEconomy();
+  saveVehicles(); startAct('pay'); player.money -= row.price; saveEconomy();
   return { ok: true, msg: `MEGVETTED: ${row.label} – KINT VÁR` };
 }
 function openSalon(i) { player.salonOpen = true; player.salonSel = Number.isInteger(i) ? i : 0; navClear(); }
@@ -1003,7 +1003,7 @@ function buyDecor(id) {                                // vásárlás (elég pé
   if (!isDecor(id)) return { ok: false, msg: '' };
   if (decor.own[id]) return { ok: false, msg: 'MÁR MEGVAN' };
   const d = DECOR[id]; if (!(player.money >= d.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  player.money -= d.price; decor.own[id] = true; saveEconomy();
+  startAct('pay'); player.money -= d.price; decor.own[id] = true; saveEconomy();
   return { ok: true, msg: home.seed == null ? `MEGVETTED: ${d.label} – KELL EGY OTTHON` : `MEGVETTED: ${d.label} – TEDD A HELYÉRE` };
 }
 function useDecorSlot(i) {                             // az otthon i. helyénél: áll valami → felveszi; üres → a következő letehető bútor
@@ -1088,7 +1088,7 @@ function basketTotal() { let t = 0; for (const k of Object.keys(player.basket)) 
 function basketAdd(name) {
   if (!isFood(name)) return false;
   if ((player.basket[name] || 0) >= BASKET_MAX) return false;
-  player.basket[name] = (player.basket[name] || 0) + 1; return true;
+  player.basket[name] = (player.basket[name] || 0) + 1; startAct('shelf'); return true;
 }
 function basketRemove(name) {
   if (!isFood(name) || !player.basket[name]) return false;
@@ -1106,7 +1106,7 @@ function sellKind(kind) {
   if (!n) return { ok: false, n: 0, total: 0, msg: '🧺 NINCS ELADNI VALÓ' };
   const total = n * SELL_PRICE[kind];
   player.money = Math.min(MONEY_MAX, player.money + total);
-  delete player.bag[kind];
+  delete player.bag[kind]; startAct('pay');
   saveEconomy();
   return { ok: true, n, total, msg: `${n} × ${SELL_PRICE[kind]} = ${total} Ft` };
 }
@@ -1114,7 +1114,7 @@ function checkout() {
   if (!countSum(player.basket)) return { ok: false, msg: 'A kosár üres' };
   const total = basketTotal();
   if (!(player.money >= total)) return { ok: false, msg: `Nincs elég pénz: kell ${total} Ft` };
-  player.money -= total;
+  startAct('pay'); player.money -= total;
   for (const k of Object.keys(player.basket)) { player.bag[k] = (player.bag[k] || 0) + player.basket[k]; delete player.basket[k]; }
   saveEconomy();
   return { ok: true, msg: `Kifizetve: ${total} Ft` };
@@ -1225,7 +1225,7 @@ const MENU = [
 const MENU_MAX = 4, ORDER_TIME = 2.5;
 const MENU_ROWS = MENU.length + 2, ROW_EAT = MENU.length, ROW_STAND = MENU.length + 1;
 function resetMeal() { const m = player.meal; m.sel = 0; m.dishes.length = 0; m.eating = null; }
-function menuKind() { const r = player.inHouse; if (player.list) return 'lista'; if (!r) return player.clothesOpen ? 'ruha' : player.seedPlot != null && player.seedYard != null ? 'mag' : null; if (player.fridgeOpen) return 'hut'; if (player.clothesOpen && r.room && r.room.shop) return 'ruha'; if (player.salonOpen && r.room && r.room.salon) return 'szalon'; if (player.furnOpen && r.room && r.room.shop) return 'butor'; return r && r.room && player.sitting != null ? (r.room.school ? 'iskola' : r.room.dining ? 'etterem' : r.room.work === 'gyar' ? 'gyar' : null) : null; }
+function menuKind() { const r = player.inHouse; if (player.list) return 'lista'; if (!r) return player.clothesOpen ? 'ruha' : player.seedPlot != null && player.seedYard != null ? 'mag' : null; if (player.fridgeOpen) return 'hut'; if (r.room && r.room.farm) return player.seedPlot != null ? 'mag' : null; if (player.clothesOpen && r.room && r.room.shop) return 'ruha'; if (player.salonOpen && r.room && r.room.salon) return 'szalon'; if (player.furnOpen && r.room && r.room.shop) return 'butor'; return r && r.room && player.sitting != null ? (r.room.school ? 'iskola' : r.room.dining ? 'etterem' : r.room.work === 'gyar' ? 'gyar' : null) : null; }
 function menuActive() { return menuKind() !== null; }
 // ===== Tanya: ágyások – vetés, öntözés, aratás =====
 // farm[házseed] = { plots: [{ crop, t0, watered } | null ×6], animals: [{ fed, ready } ×3] }; minden idő worldClock-időbélyeg (mp),
@@ -1261,21 +1261,21 @@ function plotPhase(p, now) {                         // 'ures' | 'mag' | 'hajtas
 function sow(seed, i, crop) {
   if (!isPlant(crop) || !Number.isInteger(i) || i < 0 || i >= PLOT_COUNT || plotAt(seed, i)) return false;
   farmOf(seed).plots[i] = { crop, t0: farmNow(), watered: false };
-  saveEconomy(); return true;
+  startAct('dig'); saveEconomy(); return true;
 }
 function waterPlot(seed, i) {                        // egyszer, hajtásnál: a hátralévő idő a felére csökken (a t0 előbbre kerül)
   const now = farmNow(), p = plotAt(seed, i);
   if (plotPhase(p, now) !== 'hajtas' || p.watered) return false;
   p.t0 -= (PLANT[p.crop].grow - plotAge(p, now)) / 2; p.watered = true;
   farmFx = { seed, i, kind: 'viz', crop: p.crop, t: time };
-  saveEconomy(); return true;
+  startAct('water'); saveEconomy(); return true;
 }
 function harvestPlot(seed, i) {                      // +1 a szatyorba; tele szatyornál a termés az ágyáson marad
   const now = farmNow(), p = plotAt(seed, i);
   if (plotPhase(p, now) !== 'erett' || (player.bag[p.crop] || 0) >= BAG_KIND_MAX) return false;
   player.bag[p.crop] = (player.bag[p.crop] || 0) + 1; farm[seed].plots[i] = null;
   farmFx = { seed, i, kind: 'arat', crop: p.crop, t: time };
-  saveEconomy(); return true;
+  startAct('harvest'); saveEconomy(); return true;
 }
 // ===== Tanya: állatok és takarmány =====
 // az állat a farm[seed].animals[i]-ben él ({ fed, ready }: az etetés és a kész idő, 0 = éhes); indexre egyezik az ANIMALS-szal és a farmLayout
@@ -1292,7 +1292,7 @@ function feedAnimal(seed, i) {                       // csak takarmánnyal a ké
   const now = farmNow();
   if (!isAnimalIdx(i) || player.holding !== FEED || animalState(animalAt(seed, i), now) !== 'ehes') return false;
   const a = farmOf(seed).animals[i]; a.fed = now; a.ready = now + ANIMALS[i].every;
-  player.holding = ''; saveEconomy(); return true;
+  player.holding = ''; startAct('feed'); saveEconomy(); return true;
 }
 function collectAnimal(seed, i) {                    // kész termék: +1 a szatyorba, az állat újra éhes; tele szatyornál megvár
   const now = farmNow(), a = animalAt(seed, i);
@@ -1301,7 +1301,7 @@ function collectAnimal(seed, i) {                    // kész termék: +1 a szat
   if ((player.bag[what] || 0) >= BAG_KIND_MAX) return false;
   player.bag[what] = (player.bag[what] || 0) + 1; a.fed = 0; a.ready = 0;
   farmFx = { seed, i, kind: 'termek', crop: what, t: time };
-  saveEconomy(); return true;
+  startAct('collect'); saveEconomy(); return true;
 }
 // E az állatnál: éhes → etet (takarmánnyal) / szó; termel → üzenet; kész → gyűjt
 function useAnimal(seed, i) {
@@ -1314,7 +1314,7 @@ function useFeedBox() {                              // a ládánál: takarmány
   // kézben lévő étel a szatyorba, más tárgy (könyv, maci…) vissza a polcára kerül: eltűnik a kézből, otthon újra elvehető
   if (player.holding === FEED) { player.holding = ''; showMsg('LETETTED'); }
   else if (isFood(player.holding) && (player.bag[player.holding] || 0) >= BAG_KIND_MAX) showMsg('TELE A SZATYOR');
-  else { foodToBag(); player.holding = FEED; showMsg('TAKARMÁNY'); }
+  else { foodToBag(); player.holding = FEED; startAct('collect'); showMsg('TAKARMÁNY'); }
 }
 // E az ágyásnál: üres → vetőmag-menü, hajtás → öntözés, érett → aratás
 function usePlot(seed, i) {
@@ -1378,7 +1378,7 @@ function orderDish(name) {
   if (!m) return { ok: false, msg: 'Nincs ilyen étel' };
   if (player.meal.dishes.length >= MENU_MAX) return { ok: false, msg: 'Tele az asztal' };
   if (!(player.money >= m.price)) return { ok: false, msg: `Nincs elég pénz: kell ${m.price} Ft` };
-  player.money -= m.price; player.meal.dishes.push({ name, t: 0, ready: false }); saveEconomy();
+  startAct('pay'); player.money -= m.price; player.meal.dishes.push({ name, t: 0, ready: false }); saveEconomy();
   return { ok: true, msg: `Rendelés: ${m.label} (${m.price} Ft)` };
 }
 function eatDish() {
@@ -1983,13 +1983,13 @@ function roomFor(type, seed) {                            // a gyár felirata a 
   if (type === 'iroda') return { furnished: false, label: 'Iroda', work: 'iroda', type };
   if (type === 'gyar') return { furnished: false, label: houseSign(type, seed).label, work: 'gyar', type };
   if (type === 'szalon') return { furnished: false, label: 'Járműszalon', salon: true, type };
-  if (type === 'tanya') return { furnished: true, label: '', type };   // a tanya belseje lakószoba; a gazdaság az udvaron van (ADR-0030)
+  if (type === 'tanya') return { furnished: false, label: 'Tanya', farm: true, type };   // a tanya belseje a teljes képernyős gazdaság (ADR-0038: a szoba-tanya visszatért)
   return { furnished: false, label: TYPE_LABEL[type] || 'Ház', type };
 }
 // belső szoba a ház seedjéből: méret determinisztikus, a kijárat az alsó fal közepén
 function enterHouse(h) {
   navClear();                                            // a koppintásos cél nem él át belépést
-  const home = (h.type || 'lakohaz') === 'lakohaz' || h.type === 'tanya';      // a lakóház nagyobb: konyha is van benne
+  const home = (h.type || 'lakohaz') === 'lakohaz';      // a lakóház nagyobb: konyha is van benne
   const shopRoom = (h.type || 'lakohaz') === 'bolt';     // a bolt nagy áruház (ADR-0036): részlegek, kiállítótér
   const rw = home ? 620 + ((h.seed >>> 3) % 101) : shopRoom ? 720 + ((h.seed >>> 3) % 101) : 520 + ((h.seed >>> 3) % 121);   // előjeltelen eltolás; elég nagy a berendezéshez
   const rh = home ? 440 + ((h.seed >>> 11) % 81) : shopRoom ? 520 + ((h.seed >>> 11) % 81) : 380 + ((h.seed >>> 11) % 101);
@@ -2125,6 +2125,19 @@ function onUse() {
       const spot = shopSpot(S);
       if (spot === 'elad') showMsg(sellKind(sellable(player.bag)[0] || '').msg);   // sorban az első eladható fajta
       else if (spot === 'fizet') showMsg(checkout().msg);
+      return;
+    }
+    if (r.room && r.room.farm) {                         // tanya: vetőmag-menü / kijárat / a legközelebbi ágyás
+      if (menuActive()) { menuConfirm(); return; }
+      if (near(L.exit, 40)) { leaveHouse(); return; }
+      const F = farmLayout(r.rw, r.rh), seed = r.house.seed;
+      let best = null, bd = PLOT_RANGE;                    // a legközelebbi ágyás / állat / etető
+      const pick = (z, act) => { const d = edgeDist(z, player.ix, player.iy); if (d < bd) { bd = d; best = act; } };
+      F.plots.forEach((z, i) => pick(z, () => usePlot(seed, i)));
+      F.coop.forEach((z, i) => pick(z, () => useAnimal(seed, i)));
+      pick(F.stall, () => useAnimal(seed, 2));
+      pick(F.feed, useFeedBox);
+      if (best) best();
       return;
     }
     if (Math.hypot(player.ix - r.exit.x, player.iy - r.exit.y) < 40) leaveHouse();   // nem lakószoba
@@ -2402,6 +2415,19 @@ function workLayout(rw, rh, kind = 'iroda') {
 }
 // a tanya elrendezése EGY forrásból (rajz + E + koppintás): balra 6 ágyás (3 × 2), jobbra a 2 tyúkól, az istálló és a takarmány-láda.
 // A szobával együtt nőnek, hogy kicsinyítve (telefonon) is ujjnyiak maradjanak
+const PLOT_RANGE = 30;      // az ágyás SZÉLÉTŐL ennyiről használható
+function farmLayout(rw, rh) {
+  const pw = 98 + (rw - 520) * 0.2, ph = 90 + (rh - 380) * 0.3, gap = 12, plots = [];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) plots.push({ x: 16 + pw / 2 + c * (pw + gap), y: r ? rh - 80 - ph / 2 : 30 + ph / 2, w: pw, h: ph });
+  const cw = 76, sw = 2 * cw + 10, cx = rw - 12 - sw / 2;   // a jobb oldali oszlop
+  return {
+    plots,
+    coop: [-1, 1].map(k => ({ x: cx + k * (cw + 10) / 2, y: 68, w: cw, h: 76 })),
+    stall: { x: cx, y: rh * 0.46, w: sw, h: 96 },
+    feed: { x: cx, y: rh - 110, w: cw, h: 60 },
+    exit: { x: rw / 2, y: rh - 10 },
+  };
+}
 // ===== NPC-k a szobákban =====
 // Tiszta függvény: a ház seedje + az idő (mp) adja (nincs Math.random/Date), a helyek az elrendezés-függvényekből jönnek.
 // Csak helyiek és nem szilárdak; ülőhelyüket az occupiedSeats foglalja le a játékos elől.
@@ -2502,7 +2528,7 @@ function drawNpc(ox, oy, r, T, n, tm) {
   const weave = n.act === 'szov' && n.p < 1, step = n.act === 'setal' ? Math.abs(Math.sin(tm * 8)) * 2 : 0;
   const x = ox + n.x + (weave ? Math.sin(tm * 6 + n.x) * 1.5 : 0), y = oy + n.y - step, shop = r.room.type === 'bolt', waiter = r.room.type === 'etterem' && !n.seat;
   const inHand = shop && isFood(n.item) && (n.act === 'setal' || (n.act === 'valaszt' && n.p > 0.5)) ? n.item : '';   // a levett áru a kézben
-  drawPerson(x, y, n.a, n.color, '', inHand);
+  drawPerson(x, y, n.a, n.color, '', inHand, null, '', npcPose(n));
   if (r.room.school && !n.seat && tm - schoolCheer >= 0 && tm - schoolCheer < 2.5) {   // a tanár megtapsolja a jó választ
     const bx = x + 14, by = y - 52 - Math.abs(Math.sin(tm * 10)) * 2; ctx.fillStyle = '#fff'; ctx.fillRect(bx - 14, by - 11, 28, 20); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(bx - 8, by + 9); ctx.lineTo(bx - 12, by + 15); ctx.lineTo(bx - 2, by + 9); ctx.fill();
     ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#222'; ctx.fillText('👏', bx, by - 1); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; }
@@ -2930,6 +2956,56 @@ function drawDrop(x, y, r) {                             // vízcsepp
   ctx.fillStyle = '#5ab8f0'; ctx.beginPath(); ctx.moveTo(x, y - r * 1.8); ctx.lineTo(x + r * 0.9, y - r * 0.3); ctx.lineTo(x - r * 0.9, y - r * 0.3); ctx.closePath(); ctx.fill();
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 }
+// egy ágyás: föld barázdákkal, nagy kép és alatta egy NAGYBETŰS szó; a hátralévő mp csak hajtásnál látszik
+function drawPlot(x, y, w, h, p, now) {
+  const phase = plotPhase(p, now), wet = p && p.watered, cy = y - 10;
+  ctx.fillStyle = '#8a5a34'; ctx.fillRect(x - w / 2, y - h / 2, w, h);                                 // keret
+  ctx.fillStyle = wet ? '#4a2f1e' : '#6b4528'; ctx.fillRect(x - w / 2 + 4, y - h / 2 + 4, w - 8, h - 8);   // föld (öntözve sötétebb)
+  ctx.fillStyle = 'rgba(0,0,0,0.16)'; for (let i = 1; i <= 3; i++) ctx.fillRect(x - w / 2 + 8, y - h / 2 + h * i / 4 - 2, w - 16, 4);   // barázdák
+  let word = 'VET';
+  if (phase === 'ures') {                                                                               // üres: nagy plusz jel
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x - 13, cy); ctx.lineTo(x + 13, cy); ctx.moveTo(x, cy - 13); ctx.lineTo(x, cy + 13); ctx.stroke();
+  } else if (phase === 'mag') {
+    word = 'MAG'; ctx.fillStyle = '#f0d9a0';
+    for (const k of [-1, 0, 1]) { ctx.beginPath(); ctx.ellipse(x + k * 18, cy + (k ? 4 : -4), 5, 8, 0.4, 0, Math.PI * 2); ctx.fill(); }
+  } else if (phase === 'hajtas') {
+    const grow = PLANT[p.crop].grow, age = plotAge(p, now);
+    word = wet ? 'NŐ' : 'ÖNTÖZ'; drawSprout(x, cy + 16, age / grow * 2 - 1);
+    if (!wet) drawDrop(x - w / 2 + 18, y - h / 2 + 24, 7);                                              // csepp-jel: most öntözhető
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + w / 2 - 19, y - h / 2 + 19, 14, 0, Math.PI * 2); ctx.fill();   // hátralévő mp
+    ctx.fillStyle = '#2a2320'; ctx.font = 'bold 16px sans-serif'; ctx.fillText(String(Math.ceil(grow - age)), x + w / 2 - 19, y - h / 2 + 20);
+  } else {
+    word = 'ARAT'; ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 4; ctx.strokeRect(x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4);   // arany keret: kész
+    drawBigItem(x, cy + 2, p.crop, 2.6);
+  }
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.fillText(word, x, y + h / 2 - 15);
+}
+// a tanya: ágyások, ól, istálló, takarmány-láda (az állatok külön feladat)
+function drawFarm(ox, oy, rw, rh, seed) {
+  const L = farmLayout(rw, rh), now = farmNow();
+  ctx.fillStyle = '#6f8f4a'; ctx.fillRect(ox + 4, oy + 4, rw - 8, rh - 26);                             // füves udvar
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  L.plots.forEach((z, i) => drawPlot(ox + z.x, oy + z.y, z.w, z.h, plotAt(seed, i), now));
+  const pen = (z, floor, word) => {                                                                     // karám: szalma + léckeret + szó
+    const x = ox + z.x - z.w / 2, y = oy + z.y - z.h / 2;
+    ctx.fillStyle = floor; ctx.fillRect(x, y, z.w, z.h);
+    ctx.strokeStyle = '#7a4f2a'; ctx.lineWidth = 5; ctx.strokeRect(x + 2.5, y + 2.5, z.w - 5, z.h - 5);
+    ctx.fillStyle = '#3a2614'; ctx.font = 'bold 15px sans-serif'; ctx.fillText(word, ox + z.x, y + z.h - 15);
+  };
+  const ag = farm[seed] ? farm[seed].animals : null;
+  L.coop.forEach((z, i) => { pen(z, '#e3c878', 'TYÚK'); drawPenAnimal(ox + z.x, oy + z.y, z, 0, animalState(ag && ag[i], now), i); });
+  pen(L.stall, '#d8b868', 'TEHÉN'); drawPenAnimal(ox + L.stall.x, oy + L.stall.y, L.stall, 1, animalState(ag && ag[2], now), 2);
+  pen(L.feed, '#b98a4a', 'ETETŐ');
+  ctx.fillStyle = '#f0d060'; for (const k of [-1, 0, 1]) { ctx.beginPath(); ctx.arc(ox + L.feed.x + k * 14, oy + L.feed.y - 10, 8, 0, Math.PI * 2); ctx.fill(); }   // takarmány
+  const u = farmFx && farmFx.seed === seed ? (time - farmFx.t) / FARM_FX_T : 1;
+  if (u >= 0 && u < 1) {                                                                                // öntözés: hulló cseppek; aratás: a termés felszáll
+    const z = farmFx.kind === 'termek' ? animalZone(L, farmFx.i) : L.plots[farmFx.i], x = ox + z.x, y = oy + z.y;
+    if (farmFx.kind === 'viz') for (let i = 0; i < 6; i++) drawDrop(x + (i - 2.5) * z.w / 7, y - z.h / 2 + 12 + ((u * 2 + i * 0.37) % 1) * (z.h - 24), 5);
+    else drawBigItem(x, y - 10 - u * 40, farmFx.crop, 2.6 + u);
+  }
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+const animalZone = (L, i) => i < 2 ? L.coop[i] : L.stall;
 // az állat teste az origóban (a hívó helyezi és méretezi): tehén / tyúk, a szeme az állapotát mutatja (éhes: szomorú, termel: alszik)
 function drawAnimalBody(cow, st) {
   ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(0, 13, 14, 3.5, 0, 0, Math.PI * 2); ctx.fill();
@@ -2947,6 +3023,19 @@ function drawAnimalBody(cow, st) {
   if (st === 'termel') { ctx.beginPath(); ctx.moveTo(ex - 2, ey); ctx.lineTo(ex + 2, ey); ctx.stroke(); }          // pislogó / alvó
   else { ctx.beginPath(); ctx.arc(ex, ey, 1.6, 0, Math.PI * 2); ctx.fill(); }
   if (st === 'ehes') { ctx.beginPath(); ctx.arc(ex + 1, ey + 8, 2.5, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); ctx.fillStyle = '#6ab8f0'; ctx.beginPath(); ctx.arc(ex - 3, ey + 4, 1.5, 0, Math.PI * 2); ctx.fill(); }   // szomorú száj + könnycsepp
+}
+// egy állat a karámjában, az állapotát mutatja: éhes = szomorú arc + üres tál, termel = alvó/pislogó, kész = nagy termék + arany keret; mellette a szó
+function drawPenAnimal(x, y, z, cow, st, i) {
+  const k = cow ? 1.7 : 1, ay = y - 2, bob = st === 'termel' ? Math.sin(time * 2 + i) * 1.2 : st === 'kesz' ? -Math.abs(Math.sin(time * 5)) * 3 : 0;
+  if (st === 'kesz') { ctx.strokeStyle = '#ffd95a'; ctx.lineWidth = 4; ctx.strokeRect(x - z.w / 2 + 2, y - z.h / 2 + 2, z.w - 4, z.h - 4); }
+  ctx.save(); ctx.translate(x - (cow ? 14 : 0), ay + bob); ctx.scale(k, k); drawAnimalBody(cow, st);
+  ctx.restore();
+  if (st === 'ehes') { ctx.fillStyle = '#8a8a8a'; ctx.beginPath(); ctx.ellipse(x + (cow ? 38 : 0), y + z.h / 2 - 28, 11, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#5a5a5a'; ctx.beginPath(); ctx.ellipse(x + (cow ? 38 : 0), y + z.h / 2 - 29, 8, 2.5, 0, 0, Math.PI * 2); ctx.fill(); }   // üres tál
+  if (st === 'termel') { ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText('z', x + z.w / 2 - 16, y - z.h / 2 + 30 + Math.sin(time * 2) * 2); }
+  if (st === 'kesz') drawBigItem(x + (cow ? 44 : 20), y - 10, ANIMALS[i].makes, 2.2);
+  const word = st === 'ehes' ? 'ÉHES' : st === 'termel' ? 'TERMEL' : 'KÉSZ';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 28, y - z.h / 2 + 5, 56, 18);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(word, x, y - z.h / 2 + 15);
 }
 // egy bolti áru kis ikonja
 function drawGood(sx, sy, name) {
@@ -3208,7 +3297,7 @@ function roomScale(r) { return Math.min(1, (W - 16) / r.rw, (H - (r.room && r.ro
 function drawSeatedPlayer(ox, oy, s, eat) {
   const weaving = player.weave.kind && player.inHouse && player.inHouse.room && player.inHouse.room.work === 'gyar';   // szövés közben a test enyhén ringik
   const x = ox + s.x + (weaving ? Math.sin(time * 6) * 1.5 : 0), y = oy + s.y + (weaving ? Math.abs(Math.sin(time * 3)) * -1.5 : 0), south = s.side === 's';
-  drawPerson(x, y, s.face, player.color, south ? '' : player.name, player.holding, eat, outfitCode());
+  drawPerson(x, y, s.face, player.color, south ? '' : player.name, player.holding, eat, outfitCode(), playerPose());
   if (south) nameTag(x, y + 52, player.name);                // a D-i oldalon a név a játékos alá kerül, hogy ne takarja az asztalt
 }
 function drawInterior() {
@@ -3227,6 +3316,7 @@ function drawInterior() {
   else if (r.room && r.room.shop) drawShop(ox, oy, r.rw, r.rh);            // bolt: polcok + áru
   else if (r.room && r.room.salon) drawSalon(ox, oy, r.rw, r.rh);           // járműszalon: talapzatok a járművekkel
   else if (r.room && r.room.work) drawWork(ox, oy, r.rw, r.rh, r.room.work, npcs);   // iroda/gyár: asztalok
+  else if (r.room && r.room.farm) drawFarm(ox, oy, r.rw, r.rh, r.house.seed);   // tanya: ágyások, ól, istálló
   else if (r.room && r.room.label) {                                        // egyéb speciális ház: a típus neve középen
     ctx.fillStyle = '#e8e2d4'; ctx.font = 'bold 22px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(r.room.label, ox + r.rw / 2, oy + r.rh / 2);
@@ -3250,7 +3340,7 @@ function drawInterior() {
     else if (r.room.dining) { ctx.save(); ctx.translate(ox, oy); drawDishes(t, s.side); ctx.restore(); }   // a rendelt ételek (üresen: terítés)
     else if (r.room.work === 'iroda') { const p = put(46, 13); drawOpenBook(p.x - 10, p.y + 9); drawItem(p.x + 36, p.y, 'ceruza'); }   // iroda: nyitott könyv + ceruza
     people.push({ y: s.y, draw: () => drawSeatedPlayer(ox, oy, s, eat) });
-  } else people.push({ y: player.iy, draw: () => drawPerson(ox + player.ix, oy + player.iy, 0, player.color, player.name, player.holding, null, outfitCode()) });
+  } else people.push({ y: player.iy, draw: () => drawPerson(ox + player.ix, oy + player.iy, 0, player.color, player.name, player.holding, null, outfitCode(), playerPose()) });
   people.sort((a, b) => a.y - b.y);
   for (const p of people) p.draw();
   ctx.restore();
@@ -3260,7 +3350,7 @@ function drawInterior() {
   }
   if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : 'kijárat';
+  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }
@@ -3300,8 +3390,9 @@ function depthKey(wx, wy) { return (wx + wy) * ISO_Y; }
 // A tanya-ház mögötti, kerítéses udvar: a világ adja a geometriát (World.farmyardOf), a játék rajzolja. EGY elrendezés-forrás: a rajz, az `E`,
 // a koppintás és az állatok helye is a `yardSpots`-ból olvas. Állapot: a meglévő farm[houseSeed] (ágyások + állatok), változatlan szabályokkal.
 const YARD_FENCE_PIECE = 22, YARD_POST_H = 16, YARD_LABEL_R = 150, YARD_GHOST_PAD = 50, YARD_GHOST_ALPHA = 0.4;   // a ház átlátszik, ha az udvarában (±pad) állsz
+let yardsOn = false;                                   // a kinti udvar kikapcsolva (ADR-0038); a tesztek kapcsolják vissza
 function yardsNear(cx, cy, R) {                        // a környező tanya-házak udvarai [{ h, Y, seed }]
-  const out = [];
+  const out = []; if (!yardsOn) return out;
   for (const h of housesIn(cx, cy, R + 260)) {
     if (h.type !== 'tanya') continue;
     const Y = World.farmyardOf(h);
@@ -3378,7 +3469,7 @@ function drawYardGround(yd, now) {
 }
 // a tanya-ház áttetsző, ha a játékos az udvarában (vagy közvetlen közelében) áll – különben a magas ház eltakarná
 function houseGhost(h) {
-  if (h.type !== 'tanya') return false;
+  if (!yardsOn || h.type !== 'tanya') return false;
   const Y = World.farmyardOf(h);
   return !!Y && player.x > Y.x0 - YARD_GHOST_PAD && player.x < Y.x1 + YARD_GHOST_PAD && player.y > Y.y0 - YARD_GHOST_PAD && player.y < Y.y1 + YARD_GHOST_PAD;
 }
@@ -4524,7 +4615,7 @@ function drawCity() {
     else if (e.rider && e.boat) drawPerson(sx, sy - 6 + boatBob(e.wx * 0.013 + e.wy * 0.007), e.a, e.color, e.name, e.hold, null, e.outfit);   // a csónakban ülő: a padon, ringva
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold, null, e.outfit);   // a járművön ülő: feljebb, hogy kilátszódjon
     else {
-      drawPerson(sx, sy - (e.lift || 0), e.a, e.color, e.name, e.hold, null, e.outfit);
+      drawPerson(sx, sy - (e.lift || 0), e.a, e.color, e.name, e.hold, null, e.outfit, e.self ? playerPose() : null);
       if (e.bed) { ctx.fillStyle = '#cfe'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('alszik', sx, sy + 16); }
     }
   }
@@ -4832,7 +4923,62 @@ function nameTag(sx, sy, name) {
 }
 // ember: árnyék, fej, törzs (ruha = color); az irány enyhén jelezve
 // eat (0..1, elhagyható): az evés haladása – a kézbeli étel a szájhoz emelkedik, fogy és morzsázik (eatPose)
-function drawPerson(sx, sy, a, color, name, holding, eat, outfit) {
+// ===== Kezek (ADR-0038): a játékos karja látszik, és munka közben mozog =====
+// player.act = { k, t }: egy rövid mozdulat (startAct); a folyamatos munkák (szövés, íróasztal, ugrálás) az állapotból jönnek.
+// A póz { k, u }: u 0..1 a mozdulat előrehaladása (folyamatosnál az idő), a drawPerson a `pose` argumentuma.
+const ACT_T = { dig: 1.2, water: 1.2, harvest: 1.0, feed: 1.0, collect: 0.9, build: 1.1, shelf: 0.7, pay: 0.8 };
+function startAct(k) { if (ACT_T[k]) player.act = { k, t: time }; }
+function playerPose() {
+  const a = player.act;
+  if (a && time - a.t >= 0 && time - a.t < ACT_T[a.k]) return { k: a.k, u: (time - a.t) / ACT_T[a.k] };
+  if (player.bounce != null) return { k: 'up', u: time };
+  const r = player.inHouse;
+  if (r && player.sitting != null && r.room) {
+    if (r.room.work === 'gyar' && player.weave.kind) return { k: 'weave', u: time };
+    if (r.room.work === 'iroda') return { k: 'type', u: time };
+  }
+  return null;
+}
+function npcPose(n) {
+  if (n.act === 'valaszt') return { k: 'shelf', u: (time * 0.6 + n.x * 0.01) % 1 };
+  if (n.act === 'szov') return { k: 'weave', u: time + n.x * 0.1 };
+  if (n.item === 'kassza') return { k: 'type', u: time };
+  return null;
+}
+// a két kéz helye a láb (0,0) pontjához képest; r = jobb, l = bal (képernyő-oldalak)
+function armsFor(pose) {
+  const rest = { l: [-9, -6], r: [9, -6] };
+  if (!pose) return rest;
+  const u = pose.u, S = Math.sin;
+  switch (pose.k) {
+    case 'dig': { const d = Math.abs(S(u * Math.PI * 3)); return { l: [-5, -6 + 12 * d], r: [5, -6 + 12 * d] }; }              // vetés: a kezek a földbe nyúlnak
+    case 'water': return { l: [-9, -6], r: [16, -16 + 3 * S(u * 10)], tool: 'can' };                                       // öntözés: kanna a kézben
+    case 'harvest': { const d = S(u * Math.PI); return { l: [-6, -6 + 11 * d - 14 * u * u], r: [6, -6 + 11 * d - 14 * u * u] }; }   // aratás: lehajol, felhúz
+    case 'feed': return { l: [-9, -6], r: [12 + 6 * S(u * 16), -13 + 2 * S(u * 8)], tool: 'seed' };                          // etetés: szórás
+    case 'collect': { const d = S(u * Math.PI); return { l: [-7, -6 + 9 * d], r: [7, -6 + 9 * d] }; }                         // gyűjtés: két kézzel
+    case 'build': { const d = Math.abs(S(u * Math.PI * 5)); return { l: [-7, -4 + 8 * d], r: [7, -4 + 8 * d] }; }            // homokvár: paskolás
+    case 'shelf': { const d = S(u * Math.PI); return { l: [-9, -6], r: [10 + 2 * d, -6 - 20 * d] }; }                        // polcról vesz: felnyúl
+    case 'pay': { const d = S(u * Math.PI); return { l: [-9, -6], r: [10 + 8 * d, -8 - 5 * d], tool: 'coin' }; }              // fizet: nyújtja a pénzt
+    case 'weave': return { l: [-8, -9 + 5 * S(u * 9)], r: [8, -9 - 5 * S(u * 9)] };                                       // szövés: váltakozó kezek
+    case 'type': return { l: [-6, -7 + 2 * S(u * 14)], r: [6, -7 - 2 * S(u * 14 + 1)] };                                  // gépelés: gyors kezek
+    case 'up': return { l: [-10, -26 + 4 * S(u * 12)], r: [10, -26 - 4 * S(u * 12)] };                                      // ugrálás: karok fent
+  }
+  return rest;
+}
+function drawArms(top, pose) {                          // a drawPerson (0,0)-ra fordított vásznán: ujjas kar + kéz
+  const A = armsFor(pose);
+  ctx.lineCap = 'round';
+  for (const side of ['l', 'r']) {
+    const h = A[side], sx = side === 'l' ? -6 : 6;
+    ctx.strokeStyle = top; ctx.lineWidth = 3.6; ctx.beginPath(); ctx.moveTo(sx, -15); ctx.lineTo(h[0], h[1]); ctx.stroke();
+    ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(h[0], h[1], 2.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.lineCap = 'butt';
+  if (A.tool === 'can') { ctx.fillStyle = '#4f8fcf'; ctx.fillRect(A.r[0] - 3, A.r[1] - 3, 9, 7); ctx.fillRect(A.r[0] + 5, A.r[1] - 5, 5, 2); ctx.fillStyle = '#5ab8f0'; ctx.beginPath(); ctx.arc(A.r[0] + 11, A.r[1] + 1, 1.5, 0, Math.PI * 2); ctx.fill(); }
+  else if (A.tool === 'seed') { ctx.fillStyle = '#f0d060'; for (let i = 0; i < 4; i++) ctx.fillRect(A.r[0] + 3 + i * 2.5, A.r[1] + 2 + (i % 2) * 3, 1.5, 1.5); }
+  else if (A.tool === 'coin') { ctx.fillStyle = '#ffd33a'; ctx.beginPath(); ctx.arc(A.r[0] + 3, A.r[1] - 1, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function drawPerson(sx, sy, a, color, name, holding, eat, outfit, pose) {
   drawShadow(sx, sy, 10, 5);
   const has = c => !!outfit && outfit.indexOf(c) >= 0, K = id => CLOTHES[id].color;
   ctx.save(); ctx.translate(sx, sy);
@@ -4842,6 +4988,7 @@ function drawPerson(sx, sy, a, color, name, holding, eat, outfit) {
   ctx.fillStyle = top; ctx.beginPath(); ctx.ellipse(0, -10, coat ? 8.5 : 7, 11, 0, 0, Math.PI * 2); ctx.fill();   // törzs/kabát
   if (has('p')) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(-6, -9, 12, 2); }                              // pulóver: csík
   if (coat) { ctx.fillStyle = '#f4e4a0'; for (const y of [-14, -9, -4]) ctx.fillRect(-1, y, 2, 2); }                  // kabát: gombok
+  drawArms(top, pose);                                                                                          // karok és kezek (ADR-0038)
   ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(0, -22, 6, 0, Math.PI * 2); ctx.fill();                       // fej
   ctx.fillStyle = '#3a2d22'; ctx.fillRect(Math.cos(a) * 3 - 2, -24 + Math.sin(a) * 2, 4, 2);                        // nézési jelzés
   if (has('s')) { ctx.fillStyle = K('sapka'); ctx.beginPath(); ctx.arc(0, -24, 6.6, Math.PI, 0); ctx.fill(); ctx.fillRect(-6.6, -25, 13.2, 2.5); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -31, 2.2, 0, Math.PI * 2); ctx.fill(); }   // sapka + bojt
@@ -5695,7 +5842,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

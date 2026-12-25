@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.37.0 – 2026-12-25
+
+- Változás: a tanya újra a tanya-házban van – teljes képernyős szoba 6 ágyással, két tyúkkal, tehénnel és etetővel (a kinti udvar megszűnt). A mentett tanya változatlan.
+- Új: a játékos (és a boltban, gyárban, irodában az NPC-k) karja és keze látszik; vetés, öntözés, aratás, etetés, gyűjtés, homokvárépítés, polcról vétel, fizetés, szövés, gépelés és ugrálás közben mozog (kanna, mag, pénzérme a kézben).
+- Megjegyzés: nincs szerverváltozás (ADR-0038).
+
 ## 0.36.0 – 2026-12-25
 
 - Új: sokkal nagyobb strand és bóják közti öböl, hosszabb móló, 9 napágy.

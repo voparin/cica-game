@@ -130,6 +130,7 @@ követi.
     `kitchenTable` + `chair`, `exit`. A lakóház szobája 620–720 × 440–520 px (`enterHouse`), kis képernyőn
     `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (széltől ≤ 44, `SIT_RANGE`: étellel a
     kézben a közeli oldalra leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
+- **Tanya-szoba és kezek (ADR-0038, felváltja a kinti udvart):** a tanya-házba belépve a teljes képernyős gazdaság-szoba (`farmLayout`, `drawFarm`) látszik; a kinti udvar kikapcsolva (`yardsOn = false`, a lenti udvar-leírás csak a megmaradt kódra vonatkozik). Kezek: `drawPerson` záró `pose` argumentuma, `startAct(k)`/`ACT_T`/`armsFor`/`playerPose`/`npcPose`. **Új mozdulat:** `ACT_T` + `armsFor` ág + `startAct` a cselekvésnél.
 - Falu, tanya, eladás (ADR-0027): a `world.js`-ben a település típusa `'varos' | 'falu'` (`townKindAt(x, y)`, `C.VILLAGE_PROB` 40%,
   `VILLAGE_R_MIN/MAX` 220–300; a (0,0) kezdő település mindig város). A falu alaprajza `villagePlan(rx, ry)` (főutca + kereszt-utca +
   rövid déli utca, két házsor, ~4 ház; a sugár a csatlakozó utakhoz igazodik), a házak `buildVillageHouses`, a típus `villageType(seed)`
