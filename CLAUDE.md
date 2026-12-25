@@ -16,6 +16,7 @@ követi.
 | `game.js` | a játék: 2.5D izometrikus világ (városok, kanyargós utak, táj, házak), ember/autó/ló szereplők, `E`-s interakció (ADR-0001, 0004–0008, 0017) |
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot (a `FILES` whitelist **minden** kliens-scriptet felsorol: `index.html`, `world.js`, `traffic.js`, `game.js` – új kliens-script esetén ide, a `Dockerfile` COPY-jába és a `deploy.yml` cp/`?v=` lépéseibe is be kell venni), `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
+| `transit.js` | a menetrendszerinti busz és vonat (ADR-0040) kliens-oldala: megálló, fel-/leszállás, utazás, rajz (`drawBusSprite`/`drawTrainSprite`/`drawStop`/`drawRails`, `pushTransitItems`, `drawRideHud`); a game.js előtt töltődik (kivágva: refaktor 4/…) |
 | `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`; ADR-0020): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság, gyalogos), determinisztikus. A `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
 | `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
 | `tests/world.test.js` | a `world.js` világ-szintű invariánsainak tesztje (Node, függőség nélkül) |
@@ -259,7 +260,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check traffic.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check server.js
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/smoke.test.js

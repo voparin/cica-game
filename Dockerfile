@@ -1,7 +1,7 @@
 # Cica game – többjátékos szerver a Google Cloud Runon. Függőség nélkül: csak a Node és a játék fájljai.
 FROM node:22-slim
 WORKDIR /app
-COPY server.js index.html world.js traffic.js game.js ./
+COPY server.js index.html world.js traffic.js transit.js game.js ./
 ENV NODE_ENV=production
 # a Cloud Run a PORT változóban adja meg, hol figyeljen a szerver (alapból 8080)
 CMD ["node", "server.js"]
