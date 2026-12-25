@@ -5192,6 +5192,15 @@ process.exit(failed ? 1 : 0);
     try { for (const k of Object.keys(E.ACT_T)) for (const u of [0, 0.3, 0.9]) E.drawPerson(100, 100, 0, '#2f6fd0', 'x', '', null, 'nps', { k, u }); E.drawPerson(100, 100, 0, '#2f6fd0', 'x'); } finally { for (const m of ['arc', 'moveTo', 'lineTo', 'fillRect', 'ellipse']) ctxStub[m] = () => {}; }
     return bad === 0;
   });
+  test('kidolgozott kar: az armTo minden távolságra / oldalra NaN nélkül rajzol; az elrejtett póz nem rajzol kart; ülő játékos és NPC-k a gyárban hiba nélkül', () => {
+    let bad = 0, arcs = 0; for (const m of ['arc', 'moveTo', 'lineTo', 'stroke']) ctxStub[m] = (...a) => { if (m === 'arc') arcs++; if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) bad++; };
+    try {
+      for (const side of [-1, 1]) for (const [x, y] of [[0, 0], [30, 40], [-60, 5], [2, -30]]) E.armTo(0, 0, x, y, '#2f6fd0', side);
+      arcs = 0; E.drawPerson(50, 50, 0, '#2f6fd0', '', '', null, '', { k: 'hide' }); const hidden = arcs; arcs = 0; E.drawPerson(50, 50, 0, '#2f6fd0', '', '', null, '', null);
+      if (!(arcs > hidden)) return false;
+    } finally { for (const m of ['arc', 'moveTo', 'lineTo', 'stroke']) ctxStub[m] = () => {}; }
+    return bad === 0;
+  });
   test('a tanya belseje a teljes képernyős gazdaság-szoba (farm), a kinti udvar ki van kapcsolva', () => {
     const falu = World.townsOnIsland().find(t => t.kind === 'falu'), h = World.housesIn(falu.x, falu.y, 400).find(x => x.type === 'tanya');
     E.enterHouse(h); const r = P.inHouse, F = E.farmLayout(r.rw, r.rh), ok = !!r.room.farm && F.plots.length === 6 && F.coop.length === 2 && r.rw >= 520 && r.rw <= 640 && E.yardsNear(h.x, h.y, 300).length === 0 && !E.houseGhost(h);

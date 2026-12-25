@@ -2533,12 +2533,13 @@ function drawNpc(ox, oy, r, T, n, tm) {
   const weave = n.act === 'szov' && n.p < 1, step = n.act === 'setal' ? Math.abs(Math.sin(tm * 8)) * 2 : 0;
   const x = ox + n.x + (weave ? Math.sin(tm * 6 + n.x) * 1.5 : 0), y = oy + n.y - step, shop = r.room.type === 'bolt', waiter = r.room.type === 'etterem' && !n.seat;
   const inHand = shop && isFood(n.item) && (n.act === 'setal' || (n.act === 'valaszt' && n.p > 0.5)) ? n.item : '';   // a levett áru a kézben
-  drawPerson(x, y, n.a, n.color, '', inHand, null, '', npcPose(n));
+  const armed = !!n.seat || n.act === 'ir' || waiter || n.act === 'valaszt' || n.item === 'kassza', used = {};   // a célzott kezeket lent rajzoljuk (kidolgozott kar), az alap kar elrejtve
+  drawPerson(x, y, n.a, n.color, '', inHand, null, '', armed ? { k: 'hide' } : npcPose(n));
   if (r.room.school && !n.seat && tm - schoolCheer >= 0 && tm - schoolCheer < 2.5) {   // a tanár megtapsolja a jó választ
     const bx = x + 14, by = y - 52 - Math.abs(Math.sin(tm * 10)) * 2; ctx.fillStyle = '#fff'; ctx.fillRect(bx - 14, by - 11, 28, 20); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(bx - 8, by + 9); ctx.lineTo(bx - 12, by + 15); ctx.lineTo(bx - 2, by + 9); ctx.fill();
     ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#222'; ctx.fillText('👏', bx, by - 1); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left'; }
   const north = !!n.seat && n.seat.side === 'n';           // az É-i ülő keze lentebbről indul és az asztal közeli széléig ér
-  const arm = (x0, x1, y1) => { ctx.strokeStyle = '#e8c9a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x + x0, y - (north ? 3 : 12)); ctx.lineTo(x1, y1); ctx.stroke(); };
+  const arm = (x0, x1, y1) => { const side = x0 < 0 ? -1 : 1; used[side] = 1; armTo(x + side * 6, y - (north ? 7 : 14), x1, y1, n.color || '#2f6fd0', side); };
   if (n.seat) {
     const t = T[n.seat.table], p = npcSpot(t, n, n.seat.table), px = ox + p.x, py = oy + p.y;
     if (n.act === 'ir') {                                // toll a füzet során
@@ -2560,6 +2561,7 @@ function drawNpc(ox, oy, r, T, n, tm) {
     if (n.item) drawDish(x + 15, y - 19, n.item);
   } else if (n.act === 'valaszt') arm(5, x + 8, y - 28 + (n.p < 0.5 ? Math.sin(tm * 4) * 3 : 8));      // a polc felé nyúl
   else if (n.item === 'kassza') arm(-5, x - 4 + Math.sin(tm * 3) * 5, y + 12 + (n.p < 0.5 ? Math.abs(Math.sin(tm * 8)) * 3 : 0));   // eladó: a kasszagépet üti
+  if (armed) for (const side of [-1, 1]) if (!used[side]) armTo(x + side * 6, y - 14, x + side * 9, y - 5, n.color || '#2f6fd0', side);   // a szabad kéz lóg
 }
 // egy tárgy kis ikonja (a szobában és a kézben is ezt használjuk)
 function drawItem(sx, sy, name) {
@@ -3321,10 +3323,19 @@ function roomView(r) {
 }
 function roomScale(r) { return Math.min(1, (W - 16) / r.rw, (H - (r.room && r.room.furnished ? 44 : 62)) / r.rh); }
 // az ülő játékos a választott helyén, az asztal felé fordulva
+function outfitTop() { const o = outfitCode(); return o.indexOf('c') >= 0 ? CLOTHES.kabat.color : o.indexOf('p') >= 0 ? CLOTHES.pulover.color : (player.color || '#2f6fd0'); }   // a ruha felső színe (ujj)
 function drawSeatedPlayer(ox, oy, s, eat) {
-  const weaving = player.weave.kind && player.inHouse && player.inHouse.room && player.inHouse.room.work === 'gyar';   // szövés közben a test enyhén ringik
-  const x = ox + s.x + (weaving ? Math.sin(time * 6) * 1.5 : 0), y = oy + s.y + (weaving ? Math.abs(Math.sin(time * 3)) * -1.5 : 0), south = s.side === 's';
-  drawPerson(x, y, s.face, player.color, south ? '' : player.name, player.holding, eat, outfitCode(), playerPose());
+  const r = player.inHouse, gyar = r && r.room && r.room.work === 'gyar', iroda = r && r.room && r.room.work === 'iroda';
+  const weaving = player.weave.kind && gyar;                                       // szövés közben a test enyhén ringik
+  const x = ox + s.x + (weaving ? Math.sin(time * 6) * 1.5 : 0), y = oy + s.y + (weaving ? Math.abs(Math.sin(time * 3)) * -1.5 : 0), south = s.side === 's', north = s.side === 'n';
+  const T = r ? roomTables(r) : null, t = T && T[s.table];
+  const own = !!t && eat == null;                                                 // evés közben az evés-kar dolgozik; különben a két kéz az asztalon
+  drawPerson(x, y, s.face, player.color, south ? '' : player.name, player.holding, eat, outfitCode(), own ? { k: 'hide' } : playerPose());
+  if (own) {                                                                      // a kezek az asztal szélén: szövés = váltakozva jár, gépelés = gyorsan kopog, egyébként pihen
+    const d = weaving ? Math.sin(time * 6) * 5 : 0, jig = iroda ? Math.sin(time * 14) * 1.5 : 0;
+    const ty = oy + t.y + (south ? 1 : -1) * (t.h / 2 - (north ? 2 : 6)), top = outfitTop();
+    armTo(x - 6, y - (north ? 7 : 14), x - 9 + d, ty + jig, top, -1); armTo(x + 6, y - (north ? 7 : 14), x + 9 + d, ty - jig, top, 1);
+  }
   if (south) nameTag(x, y + 52, player.name);                // a D-i oldalon a név a játékos alá kerül, hogy ne takarja az asztalt
 }
 function drawInterior() {
@@ -4992,15 +5003,26 @@ function armsFor(pose) {
   }
   return rest;
 }
-function drawArms(top, pose) {                          // a drawPerson (0,0)-ra fordított vásznán: ujjas kar + kéz
+// kidolgozott kar: váll → könyök → csukló, ujjas felkar (a ruha színe), bőrszínű alkar, mandzsetta és kéz hüvelykujjal.
+// A koordináták a hívó vásznán értendők; side −1 = bal, +1 = jobb (a könyök kifelé hajlik)
+function armTo(sx, sy, hx, hy, sleeve, side) {
+  const dx = hx - sx, dy = hy - sy, d = Math.hypot(dx, dy) || 0.001, L = Math.max(7.5, d * 0.56);
+  const bend = Math.sqrt(Math.max(0, L * L - d * d / 4)), nx = -dy / d, ny = dx / d, sg = (nx * side >= 0 ? 1 : -1);
+  const ex = (sx + hx) / 2 + nx * bend * sg * 0.6, ey = (sy + hy) / 2 + ny * bend * sg * 0.6;   // a könyök: a felezőpont kifelé tolva
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#d9b88e'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(hx, hy); ctx.stroke();      // alkar
+  ctx.strokeStyle = sleeve; ctx.lineWidth = 4.4; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();           // ujjas felkar
+  const wx = ex + (hx - ex) * 0.35, wy = ey + (hy - ey) * 0.35;
+  ctx.strokeStyle = sleeve; ctx.lineWidth = 4.4; ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(wx, wy); ctx.stroke();            // a hosszú ujj az alkar elejéig
+  ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(hx, hy, 2.9, 0, Math.PI * 2); ctx.fill();                                   // tenyér
+  ctx.beginPath(); ctx.arc(hx + side * 1.9, hy - 1.7, 1.3, 0, Math.PI * 2); ctx.fill();                                           // hüvelykujj
+  ctx.strokeStyle = 'rgba(120,80,50,0.55)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(hx, hy, 2.9, 0.3, Math.PI * 1.1); ctx.stroke();   // ujjak vonala
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function drawArms(top, pose) {                          // a drawPerson (0,0)-ra fordított vásznán
+  if (pose && pose.k === 'hide') return;                // az ülő / célzott kezeket a hívó rajzolja
   const A = armsFor(pose);
-  ctx.lineCap = 'round';
-  for (const side of ['l', 'r']) {
-    const h = A[side], sx = side === 'l' ? -6 : 6;
-    ctx.strokeStyle = top; ctx.lineWidth = 3.6; ctx.beginPath(); ctx.moveTo(sx, -15); ctx.lineTo(h[0], h[1]); ctx.stroke();
-    ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(h[0], h[1], 2.5, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.lineCap = 'butt';
+  armTo(-6, -15, A.l[0], A.l[1], top, -1); armTo(6, -15, A.r[0], A.r[1], top, 1);
   if (A.tool === 'can') { ctx.fillStyle = '#4f8fcf'; ctx.fillRect(A.r[0] - 3, A.r[1] - 3, 9, 7); ctx.fillRect(A.r[0] + 5, A.r[1] - 5, 5, 2); ctx.fillStyle = '#5ab8f0'; ctx.beginPath(); ctx.arc(A.r[0] + 11, A.r[1] + 1, 1.5, 0, Math.PI * 2); ctx.fill(); }
   else if (A.tool === 'seed') { ctx.fillStyle = '#f0d060'; for (let i = 0; i < 4; i++) ctx.fillRect(A.r[0] + 3 + i * 2.5, A.r[1] + 2 + (i % 2) * 3, 1.5, 1.5); }
   else if (A.tool === 'coin') { ctx.fillStyle = '#ffd33a'; ctx.beginPath(); ctx.arc(A.r[0] + 3, A.r[1] - 1, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1; ctx.stroke(); }
@@ -5869,7 +5891,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,
