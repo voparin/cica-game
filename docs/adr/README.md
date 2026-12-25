@@ -53,3 +53,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0045](0045-allatkert.md) | Állatkert: kapibara és 10 egzotikus állat, etetés és simogatás | Elfogadva | 2026-12-25 |
 | [0046](0046-tanya-zsakok.md) | Tanya: takarmány-zsák és termék-zsák (hazavihető), hímzett tojás, vaj, smoothie | Elfogadva | 2026-12-25 |
 | [0047](0047-csaladok-a-hazakban.md) | Családok a lakóházakban: díszítés, társasjáték, étkezés, alvás – a játékos csatlakozhat | Elfogadva | 2026-12-25 |
+| [0048](0048-tobb-etterem.md) | Sűrűbb éttermek a városokban (FACTORY_SHARE 0,3, étterem az extra-kiosztásban) | Elfogadva | 2026-12-25 |

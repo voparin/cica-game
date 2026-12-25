@@ -541,7 +541,7 @@
   const MIN_SPECIAL = 3;
   // --- ipari negyed: a város gyárai csoportosan, a csomóponttól nyugatra ('w') vagy keletre ('e') állnak; az oldal a régió hash-éből jön ---
   const industrialSide = (rx, ry) => (rand01(rx, ry, 8) < 0.5 ? 'w' : 'e');
-  const FACTORY_SHARE = 0.4, FACTORY_ON_SIDE = 0.6;      // a házak ennyi része gyár (5 → 2, 7 → 3); a gyárak legalább ekkora része az ipari oldalon
+  const FACTORY_SHARE = 0.3, FACTORY_ON_SIDE = 0.6;      // a házak ennyi része gyár (5 → 2, 7 → 2; ADR-0048: így több hely jut étteremnek); a gyárak legalább ekkora része az ipari oldalon
   // A kiosztás négy lépése, mind a `swap(i, type)`-on át (az ellenőrzi a takarást, sikertelen cserénél a ház marad):
   // 1) gyárak az ipari oldalon (ha nem fér, részben a túloldalon), 2) a túloldali fölös gyár más típust kap, 3) legalább 2 különböző egyéb speciális, 4) marad lakóház.
   function industrialize(out, swap, N, side) {
@@ -623,11 +623,11 @@
     // járműszalon (ADR-0032): városonként egy. Jelöltek, sorrendben: fölös lakóház, ismétlődő (nem gyár) speciális, végül az egyedi iroda / étterem
     // (a bolt, iskola, gyár és az utolsó lakóház marad). A központhoz legközelebbi jelölt kapja; a speciális típusok száma nem csökken.
     // állatkert (ADR-0045): ugyanígy, a maradék jelöltekből (ahol nincs szabad jelölt, ott nincs: a gyárak, a lakóház és az egyedi speciálisok előnyben)
-    for (const extra of ['szalon', 'allatkert']) {
+    for (const extra of ['szalon', 'etterem', 'allatkert']) {
       if (out.some((h) => h.type === extra)) continue;
       const cnt = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0);
       const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y);
-      const rank = (h) => (h.type === 'gyar' ? -1 : cnt(h.type) > 1 ? (h.type === 'lakohaz' ? 0 : 1) : h.type === 'iroda' || h.type === 'etterem' ? 2 : -1);
+      const rank = (h) => (h.type === 'gyar' ? (cnt('gyar') > Math.round(out.length * FACTORY_SHARE) ? 3 : -1) : cnt(h.type) > 1 ? (h.type === 'lakohaz' ? 0 : 1) : h.type === 'iroda' ? 2 : h.type === 'etterem' && extra === 'szalon' ? 4 : -1);   // az étterem (ADR-0048) már nem jelölt: nem veszi el a szalon / állatkert
       const order = out.map((h, i) => i).filter((i) => rank(out[i]) >= 0).sort((a, b) => rank(out[a]) - rank(out[b]) || dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed);
       order.some((i) => swap(i, extra));
     }

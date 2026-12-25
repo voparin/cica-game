@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.44.1 – 2026-12-25
+
+- Javítás: több étterem – a szigeti városok ~60%-ában van (eddig sehol), a gyárak száma a nagyobb városokban 3-ról 2-re csökkent (ADR-0048).
+
 ## 0.44.0 – 2026-12-25
 
 - Új: a lakóházakban családok élnek – díszítik a fát, társasjátékoznak a szőnyegen, esznek a konyhaasztalnál, éjjel alszanak. Csatlakozhatsz: szőnyegnél `E` = kockadobás és lépés a játéktáblán, a fánál `E` = a következő dísz felakasztása, az asztalnál `E` = leülsz és kapsz egy kiflit, éjjel az ágyban alszol velük (ADR-0047).
