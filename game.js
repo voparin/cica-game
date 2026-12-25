@@ -586,19 +586,20 @@ const CLOTHES = Object.freeze({
 });
 const CLOTH_KEYS = Object.keys(CLOTHES), isCloth = k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(CLOTHES, k);
 const CLOTH_BY_CODE = Object.freeze(Object.fromEntries(CLOTH_KEYS.map(k => [CLOTHES[k].code, k])));
-const wardrobe = {}, wear = {};                        // birtokolt ruhák, viselt ruhák (hely → id); helyi, mentett (cica.clothes), a fiókkal szinkronizált
-function outfitCode(w = wear) { return CLOTH_KEYS.filter(k => w[CLOTHES[k].slot] === k).map(k => CLOTHES[k].code).join(''); }   // pl. „snp”: a hálózati mező (legs) és a rajz bemenete
-function cleanOutfit(s) { return typeof s === 'string' ? [...new Set(s.slice(0, 9).split('').filter(c => hasOwn(CLOTH_BY_CODE, c)))].join('') : ''; }   // a másiktól kapott kód tisztítva
+let swim = false;                                      // fürdőruhában van (az átöltöző fülkében átöltözött; a ruhái a `stash`-ben várnak, ADR-0041)
+const wardrobe = {}, wear = {}, stash = {};                        // birtokolt ruhák, viselt ruhák (hely → id); helyi, mentett (cica.clothes), a fiókkal szinkronizált
+function outfitCode(w = wear) { if (swim && w === wear) return 'f'; return CLOTH_KEYS.filter(k => w[CLOTHES[k].slot] === k).map(k => CLOTHES[k].code).join(''); }   // pl. „snp”: a hálózati mező (legs) és a rajz bemenete
+function cleanOutfit(s) { return typeof s === 'string' ? [...new Set(s.slice(0, 9).split('').filter(c => c === 'f' || hasOwn(CLOTH_BY_CODE, c)))].join('') : ''; }   // a másiktól kapott kód tisztítva
 function buyClothMsg(id) { return buyCloth(id).msg; }
 function buyCloth(id) {                                // vásárlás (elég pénz kell) és azonnali felvétel; birtokolt ruha: fel-/levétel
   if (!isCloth(id)) return { ok: false, msg: '' };
-  const c = CLOTHES[id];
+  const c = CLOTHES[id], wr = swim ? stash : wear;     // fürdőruhában a ruha a fülkében marad: a vásárlás/felvétel a fülkei készletre megy
   if (wardrobe[id]) {
-    if (wear[c.slot] === id) { delete wear[c.slot]; saveEconomy(); return { ok: true, msg: `LEVETTED: ${c.label}` }; }
-    wear[c.slot] = id; saveEconomy(); return { ok: true, msg: `FELVETTED: ${c.label}` };
+    if (wr[c.slot] === id) { delete wr[c.slot]; saveEconomy(); return { ok: true, msg: `LEVETTED: ${c.label}` }; }
+    wr[c.slot] = id; saveEconomy(); return { ok: true, msg: `FELVETTED: ${c.label}` };
   }
   if (!(player.money >= c.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  startAct('pay'); player.money -= c.price; wardrobe[id] = true; wear[c.slot] = id; saveEconomy();
+  startAct('pay'); player.money -= c.price; wardrobe[id] = true; wr[c.slot] = id; saveEconomy();
   return { ok: true, msg: `MEGVETTED: ${c.label} −${c.price} Ft` };
 }
 function cleanClothes(src) {                           // tisztított betöltés: ismert ruha, birtokolt, a megfelelő helyen
@@ -607,10 +608,10 @@ function cleanClothes(src) {                           // tisztított betöltés
     if (Array.isArray(src.own)) for (const id of src.own) if (isCloth(id)) own[id] = true;
     if (src.wear && typeof src.wear === 'object' && !Array.isArray(src.wear)) for (const slot of Object.keys(src.wear)) { const id = src.wear[slot]; if (isCloth(id) && own[id] && CLOTHES[id].slot === slot) w[slot] = id; }
   }
-  return { own, wear: w };
+  return src && src.swim === true ? { own, wear: w, swim: true } : { own, wear: w };
 }
-function applyClothes(src) { const c = cleanClothes(src); for (const k of Object.keys(wardrobe)) delete wardrobe[k]; for (const k of Object.keys(wear)) delete wear[k]; Object.assign(wardrobe, c.own); Object.assign(wear, c.wear); }
-const packClothes = () => ({ own: CLOTH_KEYS.filter(k => wardrobe[k]), wear: { ...wear } });
+function applyClothes(src) { const c = cleanClothes(src); for (const k of Object.keys(wardrobe)) delete wardrobe[k]; for (const k of Object.keys(wear)) delete wear[k]; Object.assign(wardrobe, c.own); Object.assign(wear, c.wear); for (const k of Object.keys(stash)) delete stash[k]; swim = false; if (c.swim) { Object.assign(stash, c.wear); for (const k of Object.keys(wear)) delete wear[k]; swim = true; } }   // fürdőruhában mentve: a mentett ruhák a fülkében vannak
+const packClothes = () => ({ own: CLOTH_KEYS.filter(k => wardrobe[k]), wear: { ...(swim ? stash : wear) }, ...(swim ? { swim: true } : {}) });
 function openClothes() { player.clothesOpen = true; player.clothSel = 0; navClear(); }
 function closeClothes() { player.clothesOpen = false; }
 // ===== Strand (ADR-0035): napágyak, fagylaltos kocsi, vízibicikli-bérlés, átöltöző fülke =====
@@ -945,7 +946,13 @@ function drawListPanel() {
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 // az átöltöző fülke: a ruha-panel kint is megnyílik; itt csak a már megvett ruhát lehet fel- / levenni
-function openCabin() { openClothes(); }
+// Átöltözés (ADR-0041): fürdőruhára váltáskor a ruháid a fülkében maradnak (`stash`), visszaváltáskor visszakapod őket; a mentés a ruhákat „viseltként” + swim jelzővel őrzi.
+function changeClothes() {
+  if (!swim) { for (const k of Object.keys(stash)) delete stash[k]; Object.assign(stash, wear); for (const k of Object.keys(wear)) delete wear[k]; swim = true; saveEconomy(); return { ok: true, msg: 'FÜRDŐRUHÁBAN VAGY – A RUHÁD ITT VÁR' }; }
+  for (const k of Object.keys(wear)) delete wear[k]; Object.assign(wear, stash); for (const k of Object.keys(stash)) delete stash[k]; swim = false; saveEconomy();
+  return { ok: true, msg: 'VISSZAKAPTAD A RUHÁDAT' };
+}
+function openCabin() { if (rental) { showMsg('ELŐBB SZÁLLJ KI A BICIKLIBŐL'); return; } startAct('pay'); showMsg(changeClothes().msg); }
 // ===== Járműszalon (ADR-0032): saját autó / ló vásárlása =====
 // A vásárolt jármű a szalon előtt áll (movedVehicles, id „own:<n>”: a meglévő jármű-mentés viszi, `cica.vehicles2`). Fix árak, nincs büntetés.
 const SALON = Object.freeze([
@@ -5041,8 +5048,10 @@ function drawPerson(sx, sy, a, color, name, holding, eat, outfit, pose) {
   ctx.save(); ctx.translate(sx, sy);
   if (has('n')) { ctx.fillStyle = K('nadrag'); ctx.fillRect(-5, -3, 4, 8); ctx.fillRect(1, -3, 4, 8); }                // nadrág: két láb
   if (has('z')) { ctx.fillStyle = K('zokni'); ctx.fillRect(-5, 3, 4, 3); ctx.fillRect(1, 3, 4, 3); }                  // zokni: a lábfejen
-  const coat = has('c'), top = coat ? K('kabat') : has('p') ? K('pulover') : (color || '#2f6fd0');
+  const bath = has('f'), SK = '#e8c9a0', coat = has('c'), top = bath ? SK : coat ? K('kabat') : has('p') ? K('pulover') : (color || '#2f6fd0');
+  if (bath) { ctx.fillStyle = SK; ctx.fillRect(-5, -3, 4, 9); ctx.fillRect(1, -3, 4, 9); }                              // fürdőruha: csupasz lábak
   ctx.fillStyle = top; ctx.beginPath(); ctx.ellipse(0, -10, coat ? 8.5 : 7, 11, 0, 0, Math.PI * 2); ctx.fill();   // törzs/kabát
+  if (bath) { ctx.fillStyle = '#ff6f9f'; ctx.fillRect(-6, -15, 12, 5); ctx.fillStyle = '#2fb8d8'; ctx.fillRect(-6.5, -4, 13, 6); ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillRect(-6, -13, 12, 1); }   // fürdőruha: felső + alsó
   if (has('p')) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(-6, -9, 12, 2); }                              // pulóver: csík
   if (coat) { ctx.fillStyle = '#f4e4a0'; for (const y of [-14, -9, -4]) ctx.fillRect(-1, y, 2, 2); }                  // kabát: gombok
   drawArms(top, pose);                                                                                          // karok és kezek (ADR-0038)
@@ -6033,7 +6042,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, useTransit, transitTick, drawRideHud, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

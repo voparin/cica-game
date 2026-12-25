@@ -5114,11 +5114,10 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     P.money = 500; E.rentPedal(); P.riding.speed = 120; const w = watch(() => { E.drawCity(); E.drawHud(); });
     return !w.bad && w.texts.some(t => /^🚲 \d:\d\d$/.test(t)) && E.buildDrawList().some(e => e.type === 'boat' && e.ped);
   });
-  test('átöltöző fülke: E a ruha-panelt nyitja kint; megvett ruhát fel / le lehet venni, a nem megvettet nem (BOLTBAN VEHETED MEG, nem von le pénzt)', () => {
-    at(B.cabin, -B.cabin.w / 2 - 14, 0); if (E.beachTarget(P.x, P.y).kind !== 'fulke') return false;
-    E.onUse(); if (E.menuKind() !== 'ruha' || P.inHouse) return false;
-    P.money = 1000; P.clothSel = 0; E.onUse(); if (P.money !== 1000 || E.wardrobe.zokni || !/BOLTBAN VEHETED/.test(E.hudMsg.text)) return false;
-    E.wardrobe.zokni = true; E.onUse(); if (E.wear.zokni !== 'zokni' || P.money !== 1000) return false; E.onUse(); return !E.wear.zokni;
+  test('átöltöző fülke (ADR-0041): E fürdőruhára vált (a ruha ott marad), második E visszaadja; nincs panel, nem von le pénzt', () => {
+    E.applyClothes({ own: ['zokni'], wear: { zokni: 'zokni' } }); P.money = 1000; at(B.cabin, -B.cabin.w / 2 - 14, 0); if (E.beachTarget(P.x, P.y).kind !== 'fulke') return false;
+    E.onUse(); if (E.menuKind() === 'ruha' || !E.swim || E.outfitCode() !== 'f' || E.stash.zokni !== 'zokni' || P.money !== 1000) return false;
+    E.onUse(); const ok = !E.swim && E.wear.zokni === 'zokni' && E.outfitCode() === 'z' && /VISSZAKAPTAD/.test(E.hudMsg.text); E.applyClothes({ own: [], wear: {} }); return ok;
   });
   test('a panelnél (lista / ruha) kint áll a játékos; oldalra lépés bezárja; a BEZÁR sor is', () => {
     at(B.truck, -B.truck.w / 2 - 20, 0); E.onUse(); const x = P.x, y = P.y; E.keys.ArrowUp = true; E.updatePlayer(0.2); E.keys.ArrowUp = false; if (!E.menuActive() || P.x !== x || P.y !== y) return false;
@@ -5201,6 +5200,24 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   test('teljesítmény: drawCity a megállónál (jármű + sín + tábla) ≤ 40 ms átlag; telefonon a belső sávok a képen belül', () => {
     const t0 = tWhen(V, 0); clock(t0); near(V, 0); E.drawCity(); const a = process.hrtime.bigint(); for (let i = 0; i < 20; i++) E.drawCity(); const ms = Number(process.hrtime.bigint() - a) / 1e6 / 20; console.log(`  (busz/vonat: drawCity ${ms.toFixed(2)} ms)`);
     return ms < 40;
+  });
+})();
+
+(() => {
+  const E = G, P = E.player;
+  const test = (name, f) => { let ok = false; try { ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } check('átöltöző: ' + name, ok); };
+  test('fürdőruhára váltás: a ruhák a fülkében maradnak, a kód „f”, vissza: ugyanaz a viselet; a mentés a ruhákat őrzi (swim jelzővel), a betöltés visszaállítja', () => {
+    const w0 = { ...E.wear }; E.applyClothes({ own: ['sapka', 'pulover'], wear: { fej: 'sapka', top: 'pulover' } }); if (E.swim) return false;
+    const before = E.outfitCode(); const r = E.changeClothes(); if (!E.swim || E.outfitCode() !== 'f' || Object.keys(E.wear).length || E.stash.top !== 'pulover' || !/FÜRDŐRUHÁ/.test(r.msg)) return false;
+    const pk = E.cleanClothes(JSON.parse(JSON.stringify({ ...E.buildProgress().clothes }))); if (!pk.swim || pk.wear.top !== 'pulover') return false;
+    E.applyClothes(E.buildProgress().clothes); if (!E.swim || E.outfitCode() !== 'f' || E.stash.fej !== 'sapka') return false;
+    E.changeClothes(); const ok = !E.swim && E.outfitCode() === before && E.wear.top === 'pulover' && !Object.keys(E.stash).length;
+    E.applyClothes({ own: [], wear: {} }); return ok;
+  });
+  test('fürdőruhában a vásárlás/felvétel a fülkei készletre megy; visszaváltáskor ott van; a hálózati kód tisztítása átengedi az „f”-et, a rajz hibátlan', () => {
+    E.applyClothes({ own: ['sapka'], wear: {} }); E.changeClothes(); E.buyCloth('sapka'); if (E.outfitCode() !== 'f' || E.stash.fej !== 'sapka') return false;
+    E.changeClothes(); const ok = E.wear.fej === 'sapka' && E.cleanOutfit('fs') === 'fs' && E.cleanOutfit('fx') === 'f';
+    E.applyClothes({ own: [], wear: {} }); return ok;
   });
 })();
 
