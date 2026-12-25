@@ -231,6 +231,17 @@ követi.
   (`Date.now()/1000`), a tesztben a `setWorldClock` írja felül. A lámpa **nem akadály**
   (nem kerül a `collectObstacles`-ba); egyelőre csak látvány.
 
+## Munkafolyamat: code review minden commit előtt
+
+Minden kódváltoztatás **commit előtt** független review-n megy át (a felhasználó kérése, 2026-12-25):
+
+1. A teszteket (lent) lefuttatom, zöldek.
+2. Egy **külön subagent** (friss kontextus, csak olvas, nem szerkeszt) átnézi a diffet (`git diff`) és a kapcsolódó kódot: valódi hibák, szélső esetek, mentés/hálózat épsége, a CLAUDE.md szabályai, tesztek hézagai. Csak ellenőrzött találatot jelent, súlyosság szerint.
+3. Egy **másik subagent** (vagy én) kijavítja a találatokat, és kell hozzá teszt. Ha a javítás érdemben változtat, újabb review-kör jön – addig, amíg nincs súlyos/közepes találat.
+4. Csak ezután a commit; publikálás továbbra is csak a felhasználó kifejezett jóváhagyásával.
+
+Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review elhagyható.
+
 ## Tesztek
 
 Függőség nélkül, Node 22+:
