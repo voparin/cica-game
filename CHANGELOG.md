@@ -4,7 +4,7 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
 ## 0.42.1 – 2026-12-25
 
-- Refaktor: a busz/vonat kódja külön fájlba (`transit.js`, a `game.js` előtt töltődik).
+- Refaktor: a busz/vonat (`transit.js`) és a kezek + autómodellek rajza (`sprites.js`) külön fájlba, a `game.js` előtt töltődnek.
 - Refaktor (viselkedés nem változik): a teszt-felület (`G`) külön fájlba (`tests/testexport.js`) került, így az éles `game.js` ~45 sorral kisebb; a füstteszt az `index.html` script-sorrendjéből tölt; G-kulcs pillanatkép és script-sorrend teszt; szakaszfejlécek javítva, 2 halott függvény törölve.
 
 ## 0.42.0 – 2026-12-25
