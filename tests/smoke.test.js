@@ -42,10 +42,18 @@ function check(name, cond) { console.log(`${cond ? '✓' : '✗'} ${name}`); if 
 // --- a játék betöltése ---
 eval(fs.readFileSync(path.join(__dirname, '..', 'world.js'), 'utf8'));   // a világ-modul (global.World) a game.js előtt töltődik
 eval(fs.readFileSync(path.join(__dirname, '..', 'traffic.js'), 'utf8')); // a forgalom (global.Traffic) a world.js után, a game.js előtt (mint az index.html-ben)
-const src = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+// a kliens-scriptek az index.html sorrendjében (a world.js és a traffic.js fent külön töltődik, a többi – ma a game.js – egy összefűzött forrás: több modulnál is egyetlen eval, hogy a const/let közös maradjon)
+const SCRIPTS = [...fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').matchAll(/<script src="([^"?]+)/g)].map((m) => m[1]);
+const src = SCRIPTS.filter((f) => f !== 'world.js' && f !== 'traffic.js').map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 eval(src);
 const G = global.G;
 
+{   // a G (tesztfelület) kulcsainak pillanatképe: egy kulcs sem tűnhet el csendben (refaktornál); újakat a `G_KEYS=1 node tests/smoke.test.js` frissíti
+  const kf = path.join(__dirname, 'fixtures', 'g-keys.json'), now = Object.keys(G).sort();
+  if (process.env.G_KEYS) fs.writeFileSync(kf, JSON.stringify(now, null, 0).replace(/","/g, '",\n"') + '\n');
+  const was = JSON.parse(fs.readFileSync(kf, 'utf8')), lost = was.filter((k) => !(k in G));
+  check('a G kulcsai megvannak a pillanatképből (tests/fixtures/g-keys.json)', lost.length === 0 && was.length > 300); if (lost.length) console.log('  hiányzik: ' + lost.join(', '));
+}
 check('a game.js lefut és közzéteszi a felületét (G)', !!G && !!G.player && !!G.net);
 
 // --- Átállás a World-re (régió-alapú világ) ---
