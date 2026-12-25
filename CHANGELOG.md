@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.47.1 – 2026-12-25
+
+- Belső nézet: a vonatállomás neve magas táblán, a peron teteje fölött látszik, így a tető és az oszlopok nem takarják; az ikon és a név egy táblán van.
+
 ## 0.47.0 – 2026-12-25
 
 - Vasúti átkelők: villogó piros lámpa, lecsukódó félsorompó, András-kereszt; az autók megállnak, a játékos autóját is megállítja a zárt sorompó (ADR-0050).

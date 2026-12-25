@@ -525,6 +525,14 @@ function rvGate(e, d) {                                  // vasúti átkelő (AD
   });
   if (st.red) rvGlow(e.wx, e.wy, top - 14, 26, '255,59,47', 0.3);
 }
+function rvStationSign(e, d) {                           // vonatállomás: magas oszlopon, a peron menetirány szerinti végén, a tető fölé nyúlik, így sem a tető, sem az oszlopok nem takarják; ikon és név egy sorban
+  const st = e.line.stops[e.idx], name = st.town.toUpperCase();   // (az irányt a felső sáv írja ki)
+  rvSprite(e.wx, e.wy, 0, () => {
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, d / 70 - 0.3)); ctx.fillStyle = rvCol('#555a62', 1, d); ctx.fillRect(-1.8, -92, 3.6, 86);
+    if (d > 1100) { ctx.fillStyle = rvCol('#1f4f9e', 1, d); ctx.fillRect(-32, -105, 64, 15); return; }
+    rvLabel(`🚆 ${name}`, -90, 9.5, '#1f4f9e', '#ffffff', '#ffffff'); if (st.hub) rvLabel('🚌🔁🚆 ÁTSZÁLL', -107.5, 6.5, '#2b6cb0', '#ffffff', '#ffffff');
+  });
+}
 function rvStopSign(e, d) {
   const L = e.line, st = L.stops[e.idx], bus = L.kind === 'bus', nx = L.stops[(e.idx + 1) % L.stops.length].town.toUpperCase();
   rvSprite(e.wx, e.wy, 0, () => {
@@ -546,7 +554,7 @@ function rvStrand(e, d) {
 // típus → rajz (e = a rajzlista eleme, d = távolság). Ismeretlen típus kimarad. Bővíthető.
 const RIDE_DRAW = {
   house: rvHouse, fa: rvTree, hegy: rvPeak, car: rvCar, boat: rvBoat, horse: (e, d) => rvBeast('lo', e, d), allat: (e, d) => rvBeast(e.kind, e, d), person: rvPerson, player: rvPerson, transit: rvTransit,
-  megallo: rvStopSign, sorompo: rvGate, lampa: rvLight, tabla: rvSign, hoember: rvSnowman, strand: rvStrand, targy: (e, d) => { if (d < 700) rvSprite(e.wx, e.wy, 0, () => drawItem(0, 0, e.name)); },
+  megallo: rvStopSign, allomasnev: rvStationSign, sorompo: rvGate, lampa: rvLight, tabla: rvSign, hoember: rvSnowman, strand: rvStrand, targy: (e, d) => { if (d < 700) rvSprite(e.wx, e.wy, 0, () => drawItem(0, 0, e.name)); },
   doboz: (e, d) => rvBoxes(e.wx, e.wy, e.a || 0, e.boxes, d),   // általános: egy vagy több doboz (rvBoxes alakban)
 };
 // típus → felbontás külön rendezendő darabokra (különben a hosszú dolgok rosszul takarnának); a push-olt elem a RIDE_DRAW-ba kerül
@@ -555,8 +563,9 @@ const RIDE_SPLIT = {
     const n = e.line.kind === 'vonat' && e.part == null ? e.line.cars || 1 : 1; if (n === 1) { push(e); return; }
     for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * 104; push({ ...e, part: i, wx: e.wx + Math.cos(e.a) * o, wy: e.wy + Math.sin(e.a) * o }); }
   },
-  megallo(e, push) {                                     // vonatnál: peron, tető oszlopokkal (szakaszonként), állomásépület; plusz a megállótábla
-    push(e); if (e.line.kind !== 'vonat') return; const a = e.pa, c = Math.cos(a), s = Math.sin(a), col = e.line.color, at = (lx, ly, boxes) => push({ type: 'doboz', wx: e.wx + lx * c - ly * s, wy: e.wy + lx * s + ly * c, a, boxes });
+  megallo(e, push) {                                     // vonatnál: peron, tető oszlopokkal (szakaszonként), állomásépület; a névtábla a tető fölött; busznál csak a megállótábla
+    if (e.line.kind !== 'vonat') { push(e); return; } const a = e.pa, c = Math.cos(a), s = Math.sin(a), col = e.line.color, at = (lx, ly, boxes) => push({ type: 'doboz', wx: e.wx + lx * c - ly * s, wy: e.wy + lx * s + ly * c, a, boxes });
+    const end = 100 * (Math.cos(a - e.line.stops[e.idx].a) < 0 ? -1 : 1); push({ ...e, type: 'allomasnev', wx: e.wx + end * c + 10 * s, wy: e.wy + end * s - 10 * c });   // a sín felőli szélen
     for (const lx of [-82.5, -27.5, 27.5, 82.5]) at(lx, 0, [[-27.5, 27.5, -10, 14, 0, 7, '#cfcabd'], [-27.5, 27.5, -14, -10, 0, 7, col], [-2, 2, 6, 10, 7, 62, '#5a5f68'], [-27.5, 27.5, -4, 18, 62, 66, col]]);
     at(-134, 34, [[-18, 18, -18, 18, 0, 52, '#b5503a', { win: { s: [2, 0.12, 0.35, 0.75], f: [2, 0.12, 0.35, 0.75], b: [2, 0.12, 0.35, 0.75] } }], [-21, 21, -21, 21, 52, 58, '#6b2f22']]);
   },

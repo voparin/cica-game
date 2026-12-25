@@ -5571,6 +5571,19 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
       const m = E.miniMapBox(); E.handleTap(m.x + m.w / 2, m.y + m.h / 2); const ok = E.mapOpen; if (ok) E.closeMap(); return ok && !!P.ride;
     } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
   });
+  test('vonatállomáson a névtáblát sem a tető, sem az oszlopok, sem az épület nem takarja (minden megállóban)', () => {
+    const seen = new Set(); for (let t = 0; t < V.period; t += 0.5) {
+      const v = World.transitAt(V, 0, t); if (v.at < 0 || seen.has(v.at)) continue; seen.add(v.at); board(V, 0, t); E.draw();
+      const items = E.rideItems(), i = items.findIndex(q => q.e.type === 'allomasnev' && q.e.idx === v.at); if (i < 0) { console.error('nincs névtábla', V.stops[v.at].town); return false; }
+      const e = items[i].e, p = E.rvPt(e.wx, e.wy, 0), x0 = p.x - 42 * p.k, x1 = p.x + 42 * p.k, y0 = p.y - 105.5 * p.k, y1 = p.y - 90 * p.k;
+      if (p.x < 0 || p.x > E.W || y0 < 0) { console.error('a képen kívül', V.stops[v.at].town, p.x, y0); return false; }
+      for (const q of items.slice(i + 1)) if (q.e.type === 'doboz') for (const b of q.e.boxes) for (let a = 0; a <= 10; a++) for (const ly of [b[2], b[3]]) for (const z of [b[4], b[5]]) {
+        const lx = b[0] + (b[1] - b[0]) * a / 10, c = Math.cos(q.e.a), s = Math.sin(q.e.a), r = E.rvPt(q.e.wx + lx * c - ly * s, q.e.wy + lx * s + ly * c, z);
+        if (r && r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1) { console.error('takarja', V.stops[v.at].town, b); return false; }
+      }
+    }
+    return seen.size === V.stops.length;
+  });
   test('teljesítmény: egy képkocka ≤ 12 ms átlag (menet közben, városban és éjjel is)', () => {
     let worst = 0; for (const [line, t0] of [[L, 64], [V, 50], [lines[1], 60], [V, 1560]]) { board(line, 0, t0); E.draw(); const a = process.hrtime.bigint(); for (let i = 0; i < 40; i++) { board(line, 0, t0 + i / 30); E.drawRideView(); } worst = Math.max(worst, Number(process.hrtime.bigint() - a) / 1e6 / 40); }
     console.log(`  (belső nézet: ${worst.toFixed(2)} ms / képkocka)`); return worst <= 12;
