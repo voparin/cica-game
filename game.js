@@ -3377,7 +3377,7 @@ function drawInterior() {
   }
   if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (szó) / tábla (matek) / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : 'kijárat';
+  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }

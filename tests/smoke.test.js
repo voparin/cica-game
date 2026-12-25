@@ -3099,9 +3099,9 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   test('E-súgó: ülve étteremben/gyárban „kiválasztott sor”, állva „kijárat”', () => {
     const texts = f => { const out = []; ctxStub.fillText = t => out.push(String(t)); try { f(); } finally { delete ctxStub.fillText; } return out; };
     sitEt(); let t = texts(() => E.drawInterior());
-    if (!t.some(x => x.includes('E: kiválasztott sor')) || t.some(x => x.includes('E: kijárat'))) return false;
+    if (!t.some(x => x.includes('E: kiválasztott sor')) || t.some(x => x.includes('/ kijárat'))) return false;
     P.sitting = null; P.seat = null; t = texts(() => E.drawInterior());
-    return t.some(x => x.includes('E: kijárat')) && !t.some(x => x.includes('kiválasztott sor'));
+    return t.some(x => x.includes('kijárat')) && !t.some(x => x.includes('kiválasztott sor'));
   });
   test('ülés után a menü a „Felállok” soron áll: az első E nem költ pénzt, a második feláll', () => {
     sitEt(); if (P.meal.sel !== E.MENU.length + 1) return false;
