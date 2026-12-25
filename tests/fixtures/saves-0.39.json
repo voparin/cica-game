@@ -1,0 +1,22 @@
+{
+ "_megjegyzes": "A 0.39.x idején készült helyi mentések (localStorage). A smoke teszt betölti: a későbbi verzióknak ezeket is épen kell olvasniuk. Új mentési mező: ide is vegyél fel mintát; a formátumot KOMPATIBILISEN változtasd.",
+ "saves": {
+  "cica.wallet": "4550",
+  "cica.bag": "{\"kifli\":1,\"alma\":3}",
+  "cica.fridge": "{\"4711\":{\"tej\":2}}",
+  "cica.hand": "\"\"",
+  "cica.clothes": "{\"own\":[\"sapka\",\"pulover\"],\"wear\":{\"fej\":\"sapka\",\"top\":\"pulover\"}}",
+  "cica.home": "null",
+  "cica.school": "7",
+  "cica.decor": "{\"own\":[],\"placed\":[null,null,null,null,null,null]}",
+  "cica.castle": "[0,3,0,8]",
+  "cica.snowmen": "[]",
+  "cica.xmas": "{}",
+  "cica.farm": "{}",
+  "cica.vehicles2": "{}",
+  "cica.items2": "[]"
+ },
+ "varhato": { "money": 4550, "bag": { "kifli": 1, "alma": 3 }, "wear": { "fej": "sapka", "top": "pulover" }, "castle": [0, 3, 0, 8] },
+ "regi_farm_3_allat": "{\"4711\":[[null,null,null,null,null,null],[[1,0],[0,0],[0,0]]]}",
+ "serult": { "cica.wallet": "nem szám", "cica.bag": "{[", "cica.clothes": "[]", "cica.castle": "\"x\"", "cica.farm": "42", "cica.fridge": "null", "cica.decor": "7" }
+}

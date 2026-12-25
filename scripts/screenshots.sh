@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Képernyőképek jellegzetes helyzetekről (kiadás előtti szemrevételezéshez). Kimenet: shots/*.png (nincs verziózva).
+# Használat: scripts/screenshots.sh   (macOS Chrome kell; CHROME=… felülírható)
+set -eu
+cd "$(dirname "$0")/.."
+CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+OUT="$PWD/shots"; TMP="$(mktemp -d)"; mkdir -p "$OUT"
+cp index.html world.js traffic.js game.js "$TMP/"
+# név|szélesség|magasság|ido|JS (a game.js végén fut 300 ms után)
+SCENES=(
+ "kezdopont|1000|640|100|"
+ "ejszaka|1000|640|2|"
+ "tel|1000|640|1560|"
+ "megallo|1000|640|100|const L=transitLines()[0],s=L.stops[0];let t0=0;for(let t=0;t<500;t+=0.5)if([0,1].some(k=>World.transitAt(L,k,t).at===0)){t0=t;break}worldClock=()=>t0;player.x=s.x+60;player.y=s.y+60;"
+ "strand|1000|640|100|const b=World.beach();player.x=b.spawn.x;player.y=b.spawn.y;"
+ "telefon|568|320|100|"
+)
+cp "$TMP/game.js" "$TMP/game.orig.js"
+for sc in "${SCENES[@]}"; do
+  IFS='|' read -r name w h ido js <<<"$sc"
+  cp "$TMP/game.orig.js" "$TMP/game.js"; printf '\nsetTimeout(()=>{%s},300);\n' "$js" >> "$TMP/game.js"
+  "$CHROME" --headless=new --disable-gpu --window-size="$w,$h" --virtual-time-budget=4000 --screenshot="$OUT/$name.png" "file://$TMP/index.html?ido=$ido" >/dev/null 2>&1 || true
+  echo "shots/$name.png"
+done
+rm -rf "$TMP"

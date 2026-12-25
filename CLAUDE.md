@@ -243,6 +243,15 @@ Minden kódváltoztatás **commit előtt** független review-n megy át (a felha
 
 Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review elhagyható.
 
+## Kiadás és ellenőrzés (folyamat)
+
+- **Kiadás:** `scripts/release.sh` (push a `main`-re, a CI megvárása, az élő verzió ellenőrzése, egyszeri újraindítás ismert átmeneti hibánál). **Csak a felhasználó kifejezett jóváhagyása után.**
+- **Képernyőképek:** `scripts/screenshots.sh` → `shots/*.png` (kezdőpont, éjszaka, tél, megálló, strand, telefon); vizuális változásnál kiadás előtt nézd át.
+- **Mentés-kompatibilitás:** `tests/fixtures/saves-*.json` a régi helyi mentések mintája; a smoke teszt betölti. **Új mentési mezőnél ide is vegyél fel mintát, és a formátumot kompatibilisen változtasd.**
+- **Dokumentáció-összhang:** `tests/docs.test.js` (ADR ↔ README-sor, CHANGELOG-sorrend, kliens-script-lista a `server.js`/`Dockerfile`/`deploy.yml`-ben, a fájltáblázat). Új ADR-nél, új kliens-scriptnél ez jelez, ha valami kimaradt.
+- **Perf-tesztek a CI-n:** `CI=true` esetén a smoke teszt időmérése ~4×-es ráhagyást kap (`PERF_SLACK`, 1 = szigorú).
+- **Nyitott kérdések:** `docs/nyitott.md`.
+
 ## Tesztek
 
 Függőség nélkül, Node 22+:
@@ -252,6 +261,7 @@ node --check game.js && node --check world.js && node --check traffic.js && node
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/smoke.test.js
+node tests/docs.test.js
 node tests/server.test.js
 ```
 

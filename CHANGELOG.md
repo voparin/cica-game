@@ -2,14 +2,9 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
-## 0.29.0 – 2026-12-24
+## 0.39.3 – 2026-12-25
 
-- Új: szabadtéri tanyaudvar. Minden tanya-ház mögött kerítéses udvar van: 6 látható ágyás (mag → hajtás → érett termés), karám két tyúkkal és
-  egy tehénnel, takarmányláda. Gyalog vetsz (vetőmag-menü), öntözöl, aratsz, etetsz és gyűjtesz – `E`-vel vagy koppintással, a szabályok a régiek.
-- Új: az állatok kint kószálnak a karámban; az ÉHES / TERMEL / KÉSZ szó csak közelről látszik, messziről színes pont.
-- Új: a kerítés szilárd, a kapun át be lehet menni; az útkereső is a kapun át vezet. A tanya-ház áttetsző, ha az udvarában állsz.
-- Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
-- Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
+- Folyamat: `scripts/release.sh` (kiadás), `scripts/screenshots.sh` (képernyőképek), mentés-kompatibilitási tesztek régi mentésekkel (`tests/fixtures`), `tests/docs.test.js` (dokumentáció-összhang; ez egy rossz helyre került 0.29.0-s változásnapló-bejegyzést is megtalált), CI-ráhagyás az időmérő tesztekhez, `docs/nyitott.md`. Játékváltozás nincs.
 
 ## 0.39.2 – 2026-12-25
 
@@ -100,6 +95,15 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Javítás: az udvaron a súgósor az `E` valódi hatását mutatja (ágyás / állat / takarmány), nem a „tárgy letétele” szöveget.
 - Javítás: gyűjtéskor a termék (tojás, tej) az udvaron is felszáll az állat fölött.
 - Dokumentáció: az ADR-0027 státusza jelzi, hogy a szoba-alapú tanyát az ADR-0030 váltotta fel.
+
+## 0.29.0 – 2026-12-24
+
+- Új: szabadtéri tanyaudvar. Minden tanya-ház mögött kerítéses udvar van: 6 látható ágyás (mag → hajtás → érett termés), karám két tyúkkal és
+  egy tehénnel, takarmányláda. Gyalog vetsz (vetőmag-menü), öntözöl, aratsz, etetsz és gyűjtesz – `E`-vel vagy koppintással, a szabályok a régiek.
+- Új: az állatok kint kószálnak a karámban; az ÉHES / TERMEL / KÉSZ szó csak közelről látszik, messziről színes pont.
+- Új: a kerítés szilárd, a kapun át be lehet menni; az útkereső is a kapun át vezet. A tanya-ház áttetsző, ha az udvarában állsz.
+- Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
+- Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
 ## 0.28.1 – 2026-12-24
 
