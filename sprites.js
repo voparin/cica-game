@@ -44,7 +44,9 @@ function armsFor(pose) {
 }
 // kidolgozott kar: váll → könyök → csukló, ujjas felkar (a ruha színe), bőrszínű alkar, mandzsetta és kéz hüvelykujjal.
 // A koordináták a hívó vásznán értendők; side −1 = bal, +1 = jobb (a könyök kifelé hajlik)
-function armTo(sx, sy, hx, hy, sleeve, side) {
+const ARM_MAX = 17;                                      // a kar valódi hossza (váll → tenyér, px): távolabbra nem nyúlik
+function armTo(sx, sy, hx, hy, sleeve, side) {              // visszaadja a tenyér tényleges helyét (a kézben lévő dolog oda kerül)
+  const far = Math.hypot(hx - sx, hy - sy); if (far > ARM_MAX) { hx = sx + (hx - sx) * ARM_MAX / far; hy = sy + (hy - sy) * ARM_MAX / far; }
   const dx = hx - sx, dy = hy - sy, d = Math.hypot(dx, dy) || 0.001, L = Math.max(7.5, d * 0.56);
   const bend = Math.sqrt(Math.max(0, L * L - d * d / 4)), nx = -dy / d, ny = dx / d, sg = (nx * side >= 0 ? 1 : -1);
   const ex = (sx + hx) / 2 + nx * bend * sg * 0.6, ey = (sy + hy) / 2 + ny * bend * sg * 0.6;   // a könyök: a felezőpont kifelé tolva
@@ -57,6 +59,7 @@ function armTo(sx, sy, hx, hy, sleeve, side) {
   ctx.beginPath(); ctx.arc(hx + side * 1.9, hy - 1.7, 1.3, 0, Math.PI * 2); ctx.fill();                                           // hüvelykujj
   ctx.strokeStyle = 'rgba(120,80,50,0.55)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(hx, hy, 2.9, 0.3, Math.PI * 1.1); ctx.stroke();   // ujjak vonala
   ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+  return { x: hx, y: hy };
 }
 function drawArms(top, pose) {                          // a drawPerson (0,0)-ra fordított vásznán
   if (pose && pose.k === 'hide') return;                // az ülő / célzott kezeket a hívó rajzolja
@@ -66,7 +69,7 @@ function drawArms(top, pose) {                          // a drawPerson (0,0)-ra
   else if (A.tool === 'seed') { ctx.fillStyle = '#f0d060'; for (let i = 0; i < 4; i++) ctx.fillRect(A.r[0] + 3 + i * 2.5, A.r[1] + 2 + (i % 2) * 3, 1.5, 1.5); }
   else if (A.tool === 'coin') { ctx.fillStyle = '#ffd33a'; ctx.beginPath(); ctx.arc(A.r[0] + 3, A.r[1] - 1, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#b8860b'; ctx.lineWidth = 1; ctx.stroke(); }
 }
-function drawPerson(sx, sy, a, color, name, holding, eat, outfit, pose) {
+function drawPerson(sx, sy, a, color, name, holding, _eat, outfit, pose) {
   drawShadow(sx, sy, 10, 5);
   const has = c => !!outfit && outfit.indexOf(c) >= 0, K = id => CLOTHES[id].color;
   ctx.save(); ctx.translate(sx, sy);
@@ -82,19 +85,27 @@ function drawPerson(sx, sy, a, color, name, holding, eat, outfit, pose) {
   ctx.fillStyle = '#e8c9a0'; ctx.beginPath(); ctx.arc(0, -22, 6, 0, Math.PI * 2); ctx.fill();                       // fej
   ctx.fillStyle = '#3a2d22'; ctx.fillRect(Math.cos(a) * 3 - 2, -24 + Math.sin(a) * 2, 4, 2);                        // nézési jelzés
   if (has('s')) { ctx.fillStyle = K('sapka'); ctx.beginPath(); ctx.arc(0, -24, 6.6, Math.PI, 0); ctx.fill(); ctx.fillRect(-6.6, -25, 13.2, 2.5); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -31, 2.2, 0, Math.PI * 2); ctx.fill(); }   // sapka + bojt
-  if (has('k')) { ctx.fillStyle = K('kesztyu'); for (const x of [-9, 9]) { ctx.beginPath(); ctx.arc(x, -8, 2.6, 0, Math.PI * 2); ctx.fill(); } }   // kesztyű: két kéz
+  if (has('k') && !(pose && pose.k === 'hide')) { ctx.fillStyle = K('kesztyu'); for (const x of [-9, 9]) { ctx.beginPath(); ctx.arc(x, -8, 2.6, 0, Math.PI * 2); ctx.fill(); } }   // kesztyű: két kéz
   ctx.restore();
-  if (holding && eat != null) drawEating(sx, sy, holding, eatPose(eat));
-  else if (holding) drawItem(sx + 12, sy - 8, holding);  // a kézben tartott tárgy
+  if (holding) drawItem(sx + 12, sy - 8, holding);  // a kézben tartott tárgy
   nameTag(sx, sy, name);
 }
-function drawEating(sx, sy, name, q) {
-  const x = sx + 12 - 9 * q.lift, y = sy - 8 - 10 * q.lift;   // a kéztől a szájig
-  ctx.strokeStyle = '#e8c9a0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(sx + 6, sy - 12); ctx.lineTo(x + 2, y + 3); ctx.stroke();   // kar
-  if (q.scale > 0) { ctx.save(); ctx.translate(x, y); ctx.scale(q.scale, q.scale); drawItem(0, 0, name); ctx.restore(); }
+// evő kezek (a játékos és az NPC-k is): az egyik kéz a tányér mellett pihen, a másik a tányér és a száj közt jár.
+// (x, y) = a láb pontja, (px, py) = a tányér közepe, p = az evés haladása (null = most nem eszik); food = a kézben tartott étel (üresen: kanál)
+function drawEatArms(x, y, px, py, p, col, food) {
+  const q = p == null ? { lift: 0, scale: 1, crumbs: 0 } : eatPose(p), act = px < x - 4 ? -1 : 1, sy = y - 14;
+  const nx = px + act * 7, ny = py - 2, mx = x + act * 3, my = y - 18;                                  // a tányér széle és a száj
+  armTo(x - act * 6, sy, px - act * 12, py + 1, col, -act);
+  const h = armTo(x + act * 6, sy, nx + (mx - nx) * q.lift, ny + (my - ny) * q.lift, col, act);
+  if (food) { if (q.scale > 0) { ctx.save(); ctx.translate(h.x - act * 2, h.y - 4); ctx.scale(q.scale * 0.8, q.scale * 0.8); drawItem(0, 0, food); ctx.restore(); } }
+  else {                                                 // kanál: a tányér, illetve a száj felé mutat
+    const tx = h.x - act * 6, ty = h.y - 1 + 3 * (1 - q.lift);
+    ctx.strokeStyle = '#d5d8de'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(h.x, h.y); ctx.lineTo(tx, ty); ctx.stroke();
+    ctx.fillStyle = '#d5d8de'; ctx.beginPath(); ctx.ellipse(tx, ty, 2.6, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+  }
   if (q.crumbs > 0) {                                    // a szájtól lehulló morzsák
     ctx.fillStyle = '#e3b768';
-    for (let i = 0; i < 5; i++) ctx.fillRect(sx - 6 + i * 3 + (i - 2) * 2 * q.crumbs, sy - 19 + (8 + (i * 7) % 5) * q.crumbs, 2, 2);
+    for (let i = 0; i < 5; i++) ctx.fillRect(x - 6 + i * 3 + (i - 2) * 2 * q.crumbs, y - 19 + (8 + (i * 7) % 5) * q.crumbs, 2, 2);
   }
 }
 // egy jármű-lokális pontot (lx = menetirány, ly = oldal, lz = magasság) a képernyő-horgonyhoz

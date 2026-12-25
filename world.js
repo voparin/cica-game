@@ -763,9 +763,9 @@
   // A végleges folt a ±1 szomszéd jelöltjeivel dönt (rang: to > hegy > erdo > mezo; azonos rangnál a kisebb (rx,ry) marad):
   // ha egy szomszéd jelöltje felülírná, a folt elmarad, a régió mező lesz (folt nélkül). Nincs körkörös függés.
   const RANK = { to: 4, hegy: 3, erdo: 2, mezo: 1 };
-  const minRoadClear = (x, y, reach) => {   // a legkisebb (középvonal-távolság − fél szélesség) a reach-en belüli utakra
+  const minRoadClear = (x, y, reach, near = roadsNear) => {   // a legkisebb (középvonal-távolság − fél szélesség) a reach-en belüli utakra
     let m = Infinity;
-    for (const road of roadsNear(x, y, reach)) {
+    for (const road of near(x, y, reach)) {
       const bx = boxOf(road), hw = road.w / 2;
       if (Math.hypot(Math.max(bx.a - x, 0, x - bx.c), Math.max(bx.b - y, 0, y - bx.d)) - hw >= m) continue;
       const pts = road.pts;
@@ -918,22 +918,26 @@
   // --- strand (ADR-0035): egyetlen homokos strand a nyugati parton, a kezdőváros magasságához legközelebb ---
   // Helyi koordináták: d = a parttól befelé (a víz felé negatív), s = a part mentén; világ: x = X0 + d, y = sc + s. Tiszta, megosztott, befagyasztott.
   // A helyet a part mentén keressük: szabad az utaktól, háztól, tótól / hegytől. Egy elrendezés-forrás: rajz, akadályok, E-zónák, vízibicikli-öböl.
-  const BEACH = { SAND_IN: 480, HALF: 450, BAY_OUT: 1000, BAY_IN: 24, BAY_S0: -420, BAY_S1: 420, PIER_S: 60, PAD: 70, ISLE_D: -700, ISLE_R: 170 };   // ADR-0037: nagyobb strand és öböl, sziget
+  const BEACH = { SAND_IN: 700, HALF: 800, BAY_OUT: 1900, BAY_IN: 24, BAY_S0: -780, BAY_S1: 780, PIER_S: 60, PAD: 70, ISLE_D: -700, ISLE_S: -330, ISLE_R: 170, SEAL_D: -1300, SEAL_S: 330, SEAL_R: 260 };   // ADR-0053: nagy strand és öböl, két sziget
   let beachCache;
   function beachAt(sc) {
     const X0 = C.ISLAND_MIN * C.REGION, R = (d0, d1, s0, s1) => Object.freeze({ x0: X0 + d0, x1: X0 + d1, y0: sc + s0, y1: sc + s1 });
     const box = (d, s, w, h, extra) => Object.freeze({ x: X0 + d, y: sc + s, w, h, ...extra });   // w: x-irányú, h: y-irányú méret
     const loungers = [];
-    [190, 280, 370].forEach((d, row) => [-300, -210, -120].forEach((s, col) => loungers.push(box(d, s, 64, 30, { i: row * 3 + col, color: ['#ff7fae', '#4fb8d8', '#f4c542', '#8fd18f', '#c79bf2', '#ff9a62', '#7fe0d0', '#e06a6a', '#a0b8ff'][row * 3 + col], umb: row * 3 + col }))));
+    [280, 370, 460].forEach((d, row) => [-300, -210, -120].forEach((s, col) => loungers.push(box(d, s, 64, 30, { i: row * 3 + col, color: ['#ff7fae', '#4fb8d8', '#f4c542', '#8fd18f', '#c79bf2', '#ff9a62', '#7fe0d0', '#e06a6a', '#a0b8ff'][row * 3 + col], umb: row * 3 + col }))));
+    [340, 430, 520].forEach((d, row) => [430, 520, 610].forEach((s, col) => { const i = 9 + row * 3 + col; loungers.push(box(d, s, 64, 30, { i, color: ['#ffb3cf', '#8ad4ea', '#f7dd8a', '#b5e3b5', '#dcc0f7', '#ffbf9a', '#b0efe4', '#f0a0a0', '#c8d6ff'][row * 3 + col], umb: i })); }));   // a déli napozó
     const castles = [-330, -220, -110, 300].map((s, i) => box(108, s, 80, 80, { i }));   // homokvár-telkek a víz mellett (ADR-0037)
-    const isle = Object.freeze({ x: X0 + BEACH.ISLE_D, y: sc, r: BEACH.ISLE_R });      // a sziget az öbölben
+    const isle = Object.freeze({ x: X0 + BEACH.ISLE_D, y: sc + BEACH.ISLE_S, r: BEACH.ISLE_R });      // az ugrálóváras sziget az öbölben
+    const seal = Object.freeze({ x: X0 + BEACH.SEAL_D, y: sc + BEACH.SEAL_S, r: BEACH.SEAL_R });    // a fókák szigete (ADR-0053)
+    const seals = [[-135, -60, 0], [40, -140, 1], [-20, 20, 0], [140, 20, 1], [-90, 135, 1]].map(([dx, dy, f], i) => Object.freeze({ x: seal.x + dx, y: seal.y + dy, w: 46, h: 30, flip: !!f, i }));
+    const palms = [[640, -700], [600, -560], [650, -400], [560, -30], [640, 120], [650, 380], [600, 720], [330, 740], [120, 690], [90, -720], [340, -730]].map(([d, s], i) => Object.freeze({ x: X0 + d, y: sc + s, i }));   // pálmák a homokon (nem szilárd dísz)
     const buoys = [];
     for (let s = BEACH.BAY_S0; s <= BEACH.BAY_S1; s += 76) buoys.push(Object.freeze({ x: X0 - BEACH.BAY_OUT, y: sc + s }));
     for (let d = -BEACH.BAY_OUT + 100; d <= -BEACH.BAY_IN; d += 100) for (const s of [BEACH.BAY_S0, BEACH.BAY_S1]) buoys.push(Object.freeze({ x: X0 + d, y: sc + s }));
     return Object.freeze({
       side: 'w', x0: X0, sc, sand: R(-8, BEACH.SAND_IN, -BEACH.HALF, BEACH.HALF), bay: R(-BEACH.BAY_OUT, -BEACH.BAY_IN, BEACH.BAY_S0, BEACH.BAY_S1),
       pier: Object.freeze({ x0: X0 - 260, x1: X0 + 78, y: sc + BEACH.PIER_S, w: 40 }),
-      isle, bounce: Object.freeze({ x: isle.x, y: isle.y - 20, w: 110, h: 70 }), castles: Object.freeze(castles),
+      isle, isles: Object.freeze([isle, seal]), seal, seals: Object.freeze(seals), palms: Object.freeze(palms), bounce: Object.freeze({ x: isle.x, y: isle.y - 20, w: 110, h: 70 }), castles: Object.freeze(castles),
       booth: box(100, BEACH.PIER_S, 44, 56, {}), truck: box(170, 190, 64, 100, {}), cabin: box(240, 270, 40, 40, {}),
       loungers: Object.freeze(loungers), buoys: Object.freeze(buoys),
       spawn: Object.freeze({ x: X0 - 240, y: sc + BEACH.PIER_S, a: Math.PI }),        // a bérelt vízibicikli indulóhelye (a mólón túl, a víz felé néz)
@@ -945,7 +949,7 @@
     if (cy - hy < C.ISLAND_MIN * C.REGION + 300 || cy + hy > (C.ISLAND_MAX + 1) * C.REGION - 300) return false;
     for (const h of housesIn(cx, cy, Math.hypot(hx, hy) + 300)) if (Math.abs(h.x - cx) < hx + h.w / 2 && Math.abs(h.y - cy) < hy + h.h / 2) return false;
     for (const c of circlesIn(cx, cy, Math.hypot(hx, hy) + 400)) if (Math.hypot(Math.max(Math.abs(c.x - cx) - hx, 0), Math.max(Math.abs(c.y - cy) - hy, 0)) < c.r) return false;
-    for (let x = r.x0 + 20; x <= r.x1 + P; x += 90) for (let y = r.y0 - P; y <= r.y1 + P; y += 90) if (minRoadClear(x, y, 60) < 60) return false;
+    for (let x = r.x0 + 20; x <= r.x1 + P; x += 90) for (let y = r.y0 - P; y <= r.y1 + P; y += 90) if (minRoadClear(x, y, 60, isleRoadsNear) < 60) return false;   // csak a szigeten tényleg meglévő utak
     return true;
   }
   function beach() {                                   // a strand vagy null (ha nincs szabad hely a parton)
@@ -959,7 +963,7 @@
   }
   const inBeachSand = (x, y, pad = 0) => { const b = beach(); return !!b && x > b.sand.x0 - pad && x < b.sand.x1 + pad && y > b.sand.y0 - pad && y < b.sand.y1 + pad; };
   // a vízibicikli öble: a (x,y) a vízen van-e, a bója-keretben, a szélétől `margin` px-re
-  const inBay = (x, y, margin = 0) => { const b = beach(); return !!b && x >= b.bay.x0 + margin && x <= b.bay.x1 - margin && y >= b.bay.y0 + margin && y <= b.bay.y1 - margin && Math.hypot(x - b.isle.x, y - b.isle.y) >= b.isle.r + 14 + margin; };   // a szigeten nincs víz
+  const inBay = (x, y, margin = 0) => { const b = beach(); return !!b && x >= b.bay.x0 + margin && x <= b.bay.x1 - margin && y >= b.bay.y0 + margin && y <= b.bay.y1 - margin && b.isles.every((I) => Math.hypot(x - I.x, y - I.y) >= I.r + 14 + margin); };   // a szigeteken nincs víz
   function treeFree(x, y, houses, circles) {   // szabad-e a fa helye (út, ház, ajtó, tó/hegy)
     const r = C.TREE_R;
     if (circles.some((c) => Math.hypot(x - c.x, y - c.y) < c.r + r)) return false;

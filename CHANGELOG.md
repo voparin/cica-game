@@ -2,6 +2,18 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.48.0 – 2026-12-25
+
+- Valódi hosszú karok: evésnél, írásnál, szövésnél és a fa díszítésénél a kéz csak addig ér, ameddig egy kar tényleg elér; az ülők közelebb húzódnak az asztalhoz.
+- Az étteremben és otthon is mozog a játékos keze evés közben (kanál, illetve a kézben tartott étel); mindenkinek saját tányérja van.
+- Lóval az úton kívül patkónyomok maradnak a gyepen, és ugyanúgy halványulnak el, mint az autó keréknyoma.
+- Strand: sokkal nagyobb homok és bójás öböl, több napágy, pálmák; új sziget öt fókával: az E halat dob nekik, elkapják és tapsolnak, a sziget körül is úsznak fókák (ADR-0053).
+- Bolt: minden részleg áruja polcon van, háromszor akkora ikonnal és árral; nincs üres polc. Minden a kosárba kerül, a kosárból bármelyik elem kivehető (ADR-0052).
+- Bolt: a pénztár a kijárat mellett van, ott kell fizetni; az eladott árut külön pultnál egy felvásárló veszi át.
+- Hűtő: ikonos rács (felül a hűtő, alul ami nálad van), egy érintés átteszi a másik oldalra; a nyitott hűtő ajtaja és világító belseje jól látszik.
+- A kosár, a szatyor, a takarmányzsák és a termékzsák tartalma mindig látszik ikonokkal.
+- A vasúti átkelő fehér lámpája villog, amíg nem jön vonat (a belső nézetben és éjszaka is).
+
 ## 0.47.1 – 2026-12-25
 
 - Belső nézet: a vonatállomás neve magas táblán, a peron teteje fölött látszik, így a tető és az oszlopok nem takarják; az ikon és a név egy táblán van.

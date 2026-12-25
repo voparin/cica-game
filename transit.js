@@ -180,6 +180,8 @@ function drawRails() {                                    // a vonat saját vág
   }
 }
 // ---- vasúti átkelő: félsorompó, váltakozva villogó piros lámpák, András-kereszt; buszsávnál csak lámpa ----
+// szabad átkelő: a vasúti lámpa fehéren, lassan villog (mint a valóságban), ha nem jön vonat
+function gateWhite(g, st) { return g.kind === 'vonat' && !st.red && Math.floor((worldClock() % 1000) * 1.6) % 2 === 0; }
 function drawCrossingGate(sx, sy, e) {
   const { g, m, st } = e, rail = g.kind === 'vonat', top = rail ? 62 : 46;
   drawShadow(sx, sy, 8, 4);
@@ -201,6 +203,12 @@ function drawCrossingGate(sx, sy, e) {
     if (on) { ctx.globalAlpha = 0.35; ctx.fillStyle = '#ff3b2f'; ctx.beginPath(); ctx.arc(sx + dx, y, 13, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
     ctx.fillStyle = on ? '#ff3b2f' : '#4a1a18'; ctx.beginPath(); ctx.arc(sx + dx, y, 6, 0, Math.PI * 2); ctx.fill();
   });
+  if (rail) {                                             // alul a fehér lámpa: villog, amíg nem jön vonat
+    const on = gateWhite(g, st);
+    ctx.fillStyle = '#23262d'; ctx.beginPath(); ctx.arc(sx, y + 14, 8.5, 0, Math.PI * 2); ctx.fill();
+    if (on) { ctx.globalAlpha = 0.4; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, y + 14, 13, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = on ? '#ffffff' : '#5a5e66'; ctx.beginPath(); ctx.arc(sx, y + 14, 5.5, 0, Math.PI * 2); ctx.fill();
+  }
   if (rail) {                                             // András-kereszt
     for (const [w, col] of [[8, '#d6342b'], [4.5, '#ffffff']]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(sx - 17, sy - top - 14); ctx.lineTo(sx + 17, sy - top); ctx.moveTo(sx + 17, sy - top - 14); ctx.lineTo(sx - 17, sy - top); ctx.stroke(); }
   } else { ctx.font = '15px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🚌', sx, sy - top - 3); ctx.textAlign = 'left'; }

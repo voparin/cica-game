@@ -229,8 +229,8 @@ function rvDrawGround() {
   }
   rvTufts(ground, sn);
   if (T.lakes.length) { for (const [o, c] of [[SHORE_W, SHORE_COLOR], [0, WATER_COLOR]]) { ctx.fillStyle = col(c); ctx.beginPath(); for (const l of T.lakes) rvPath(rvDisc(l.x, l.y, l.r + o)); ctx.fill(); } rvGlints(T.lakes); }
-  const b = World.beach(); if (b && rvDist(b.x0, b.sc) < RV.far) {                                                 // strand: homok és móló
-    rvFill(rvRect(b.sand.x0, b.sand.y0, b.sand.x1, b.sand.y1), col(mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn))); rvFill(rvDisc(b.isle.x, b.isle.y, b.isle.r), col(SAND_BEACH)); rvFill(rvRect(b.pier.x0, b.pier.y - b.pier.w / 2, b.pier.x1, b.pier.y + b.pier.w / 2, 4), col('#9a6a3c'));
+  const b = beachNear(RV.x, RV.y, RV.far); if (b) {                                                 // strand: homok és móló
+    rvFill(rvRect(b.sand.x0, b.sand.y0, b.sand.x1, b.sand.y1), col(mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn))); for (const q of b.isles) rvFill(rvDisc(q.x, q.y, q.r), col(SAND_BEACH)); rvFill(rvRect(b.pier.x0, b.pier.y - b.pier.w / 2, b.pier.x1, b.pier.y + b.pier.w / 2, 4), col('#9a6a3c'));
   }
   rvRoads(Q.roads, col);
   ctx.fillStyle = col('#ffffff', 0.96); ctx.beginPath();                                                           // zebrák
@@ -521,8 +521,10 @@ function rvGate(e, d) {                                  // vasúti átkelő (AD
     ctx.fillStyle = rvCol('#8d9399', 1, d); ctx.fillRect(-2, -top, 4, top); const y = -top + 14;
     ctx.fillStyle = rvCol('#23262d', 1, d); ctx.fillRect(-17, y - 9, 34, 18);
     [-8.5, 8.5].forEach((dx, i) => { ctx.fillStyle = rvCol(st.red && st.blink === i ? '#ff3b2f' : '#4a1a18', 1, d, st.red && st.blink === i); ctx.beginPath(); ctx.arc(dx, y, 6, 0, Math.PI * 2); ctx.fill(); });
+    if (rail) { const on = gateWhite(g, st); ctx.fillStyle = rvCol('#23262d', 1, d); ctx.beginPath(); ctx.arc(0, y + 14, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = rvCol(on ? '#ffffff' : '#5a5e66', 1, d, on); ctx.beginPath(); ctx.arc(0, y + 14, 5.5, 0, Math.PI * 2); ctx.fill(); }   // fehér villogó: szabad
     if (rail) for (const [w, c] of [[8, '#d6342b'], [4.5, '#ffffff']]) { ctx.strokeStyle = rvCol(c, 1, d); ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-17, -top - 14); ctx.lineTo(17, -top); ctx.moveTo(17, -top - 14); ctx.lineTo(-17, -top); ctx.stroke(); }
   });
+  if (gateWhite(g, st)) rvGlow(e.wx, e.wy, top - 28, 22, '255,255,255', 0.3);
   if (st.red) rvGlow(e.wx, e.wy, top - 14, 26, '255,59,47', 0.3);
 }
 function rvStationSign(e, d) {                           // vonatállomás: magas oszlopon, a peron menetirány szerinti végén, a tető fölé nyúlik, így sem a tető, sem az oszlopok nem takarják; ikon és név egy sorban
@@ -534,11 +536,11 @@ function rvStationSign(e, d) {                           // vonatállomás: maga
   });
 }
 function rvStopSign(e, d) {
-  const L = e.line, st = L.stops[e.idx], bus = L.kind === 'bus', nx = L.stops[(e.idx + 1) % L.stops.length].town.toUpperCase();
+  const L = e.line, st = L.stops[e.idx], nx = L.stops[(e.idx + 1) % L.stops.length].town.toUpperCase();
   rvSprite(e.wx, e.wy, 0, () => {
     ctx.globalAlpha = Math.max(0.1, Math.min(1, d / 70 - 0.3));   // egészen közelről áttűnik, ne takarja el a képet
     ctx.fillStyle = rvCol('#555a62', 1, d); ctx.fillRect(-1.6, -62, 3.2, 62); ctx.fillStyle = rvCol(L.color, 1, d); ctx.beginPath(); ctx.arc(0, -66, 13, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = rvCol('#ffffff', 1, d); ctx.lineWidth = 2; ctx.stroke();
-    if (d > 1100) return; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.fillText(bus ? '🚌' : '🚆', 0, -65);
+    if (d > 1100) return; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.fillText('🚌', 0, -65);
     rvLabel(st.town.toUpperCase(), -82, 9, '#1f4f9e', '#ffffff', '#ffffff'); if (d < 600 && d > 130) rvLabel(`${L.name} → ${nx}`, -36, 5.5, '#ffffff', '#1c2430', L.color); if (st.hub) rvLabel('🚌🔁🚆 ÁTSZÁLL', -99, 6.5, '#2b6cb0', '#ffffff', '#ffffff');
   });
 }
@@ -548,6 +550,7 @@ function rvStrand(e, d) {
   else if (e.kind === 'agy') { const l = e.l; rvBox(l.x, l.y, 0, -32, 32, -15, 15, 0, 8, '#f6f1e3', d, { top: l.color }); rvSprite(l.x + 34, l.y - 14, 0, () => { ctx.fillStyle = rvCol('#7a5230', 1, d); ctx.fillRect(-1.2, -56, 2.4, 56); for (let k = 0; k < 6; k++) { ctx.fillStyle = rvCol(k % 2 ? '#ffffff' : l.color, 1, d); ctx.beginPath(); ctx.moveTo(0, -72); ctx.lineTo(-32 + k * 64 / 6, -50); ctx.lineTo(-32 + (k + 1) * 64 / 6, -50); ctx.closePath(); ctx.fill(); } }); }
   else if (e.kind === 'var') { if (e.n > 0) { rvBox(o.x, o.y, 0, -36, 36, -36, 36, 0, 18, '#e8cf8c', d); if (e.n > 2) rvBoxes(o.x, o.y, 0, [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([p, q]) => [p * 33 - 10, p * 33 + 10, q * 33 - 10, q * 33 + 10, 0, 44, '#efd699']), d); } }
   else if (e.kind === 'ugral') rvBoxes(o.x, o.y, 0, [[-o.w / 2, o.w / 2, -o.h / 2, o.h / 2, 0, 14, '#ff9fc0'], ...[[-1, -1, '#f7d046'], [1, -1, '#4fb8d8'], [-1, 1, '#8fd18f'], [1, 1, '#c79bf2']].map(([p, q, c]) => [p * (o.w / 2 - 8) - 8, p * (o.w / 2 - 8) + 8, q * (o.h / 2 - 8) - 8, q * (o.h / 2 - 8) + 8, 14, 56, c])], d);
+  else if (e.kind === 'foka') { if (d < 1600) rvSprite(e.wx, e.wy, 0, () => drawSeal(0, 0, { ...e, i: e.i, swim: e.swim })); }
   else if (e.kind === 'palm') rvSprite(e.wx, e.wy, 0, () => { ctx.strokeStyle = rvCol('#8a5a2c', 1, d); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, -34, 1, -66); ctx.stroke(); ctx.fillStyle = rvCol('#3fa05a', 1, d); for (const q of [-2.9, -2.2, -1.5, -0.8, -0.1]) { ctx.beginPath(); ctx.ellipse(1 + Math.cos(q) * 17, -67 + Math.sin(q) * 9 + 4, 19, 5, q * 0.6, 0, Math.PI * 2); ctx.fill(); } });
 }
 

@@ -1167,15 +1167,21 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     return !Sziget.treesIn(cx, cy, R).some((t) => t.x > S.x0 - 10 && t.x < S.x1 + 10 && t.y > S.y0 - 10 && t.y < S.y1 + 10);
   })());
   const solids = [B.truck, B.booth, B.cabin, ...B.castles], ov = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
-  check('strand: 9 napágy, 4 homokvár-telek, kocsi, bódé, fülke a homokon belül és a parton járható sávon (x ≥ part+60) túl; semmi sem fedi egymást; a móló a bódénál ér a partra', B.loungers.length === 9 && B.castles.length === 4 && [...B.loungers, ...solids].every((o) => inS(o) && o.x - o.w / 2 >= B.x0 + 62)
+  check('strand: 18 napágy, 4 homokvár-telek, kocsi, bódé, fülke a homokon belül és a parton járható sávon (x ≥ part+60) túl; semmi sem fedi egymást; a móló a bódénál ér a partra', B.loungers.length === 18 && B.palms.every((p) => [...B.loungers, ...solids].every((o) => !ov({ ...p, w: 20, h: 20 }, o)) && inS({ ...p, w: 20, h: 20 })) && B.castles.length === 4 && [...B.loungers, ...solids].every((o) => inS(o) && o.x - o.w / 2 >= B.x0 + 62)
     && [...B.loungers, ...solids].every((a, i, arr) => arr.every((b, j) => j <= i || !ov(a, b))) && B.pier.x1 >= B.booth.x - B.booth.w / 2 - 2 && Math.abs(B.pier.y - B.booth.y) < B.booth.h / 2);
   check('strand: a partraszállás helye szabad (nem szilárd, járható), a bérlés indulóhelye az öbölben (a csónak margójával), a móló vonalában', !solids.some((o) => ov({ x: B.landing.x, y: B.landing.y, w: 24, h: 24 }, o)) && B.landing.x >= B.x0 + 60 && Sziget.inBay(B.spawn.x, B.spawn.y, 22) && Math.abs(B.spawn.y - B.pier.y) < 1);
   check('strand: inBay: az öböl téglalapja a margóval szűkül; a parton és a nyílt tengeren kívül hamis', Sziget.inBay(B.spawn.x, B.spawn.y) && !Sziget.inBay(B.x0 + 10, B.sc) && !Sziget.inBay(B.bay.x0 - 5, B.sc) && !Sziget.inBay(B.spawn.x, B.bay.y0 + 5, 22) && Sziget.inBay(B.spawn.x, B.bay.y0 + 5, 0));
-  check('strand: a bóják az öböl keretén; a napágyak színei különbözők', B.buoys.length >= 10 && B.buoys.every((q) => q.x >= B.bay.x0 - 1 && q.x <= B.bay.x1 + 1 && q.y >= B.bay.y0 - 1 && q.y <= B.bay.y1 + 1) && new Set(B.loungers.map((l) => l.color)).size === 9);
+  check('strand: a bóják az öböl keretén; a napágyak színei különbözők', B.buoys.length >= 10 && B.buoys.every((q) => q.x >= B.bay.x0 - 1 && q.x <= B.bay.x1 + 1 && q.y >= B.bay.y0 - 1 && q.y <= B.bay.y1 + 1) && new Set(B.loungers.map((l) => l.color)).size === 18);
   check('sziget (ADR-0037): a szigetkorong az öbölben, a part és a keret nélkül; ugrálóvár a szigeten; a szigeten nincs víz, körülötte van; az öböl nagy', (() => {
     const I = B.isle, o = B.bounce; if (!(I.x - I.r - 40 > B.bay.x0 && I.x + I.r + 40 < B.bay.x1 && I.y - I.r - 40 > B.bay.y0 && I.y + I.r + 40 < B.bay.y1)) return false;
     if (!(Math.hypot(o.x - I.x, o.y - I.y) + Math.hypot(o.w, o.h) / 2 < I.r - 20)) return false;
     return !Sziget.inBay(I.x, I.y) && Sziget.inBay(I.x + I.r + 60, I.y, 22) && Sziget.inBay(I.x - I.r - 60, I.y, 22) && B.bay.x1 - B.bay.x0 >= 900 && B.bay.y1 - B.bay.y0 >= 800 && S.y1 - S.y0 >= 800;
+  })());
+  check('fókák szigete (ADR-0053): a nagyobb öbölben, a másik szigettől és a kerettől távol, körbehajózható; 5 fóka a szigeten, nem fedik egymást', (() => {
+    const I = B.isle, F = B.seal; if (B.isles.length !== 2 || B.isles[1] !== F || !(B.bay.x1 - B.bay.x0 >= 1800 && B.bay.y1 - B.bay.y0 >= 1500 && S.y1 - S.y0 >= 1600 && S.x1 - S.x0 >= 700)) return false;
+    if (Math.hypot(I.x - F.x, I.y - F.y) < I.r + F.r + 150 || !(F.x - F.r - 150 > B.bay.x0 && F.y + F.r + 150 < B.bay.y1) || Sziget.inBay(F.x, F.y)) return false;
+    for (let k = 0; k < 24; k++) for (const q of B.isles) if (!Sziget.inBay(q.x + Math.cos(k * Math.PI / 12) * (q.r + 60), q.y + Math.sin(k * Math.PI / 12) * (q.r + 60), 22)) return false;
+    return B.seals.length === 5 && B.seals.every((q, i) => Math.hypot(q.x - F.x, q.y - F.y) + 30 < F.r - 45 && B.seals.every((z, j) => j <= i || !ov(q, z)));
   })());
 }
 
