@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.47.0 – 2026-12-25
+
+- Vasúti átkelők: villogó piros lámpa, lecsukódó félsorompó, András-kereszt; az autók megállnak, a játékos autóját is megállítja a zárt sorompó (ADR-0050).
+- A vonat új nyomvonalon, hajtűkanyarok nélkül jár; a kocsik a kanyarban a sínt követik, a megállóknál fékez és gyorsít.
+- A busznak saját, az országút melletti útja van; a mellékutaknál lámpa engedi át. A busz és a vonat nem megy át az autókon.
+- A térképen látszik a busz és a vonat vonala.
+- Belső nézet a vonaton és a buszon (ADR-0051): felszállás után a jármű elejéből, szemmagasságból látod a várost, a tájat és az autókat, valódi méretükben. Utazás közben ◀ ▶ vagy húzás: körülnézés; `V` vagy a jobb felső gomb: felülnézet és vissza.
+- Pótlás a 0.46.0-hoz: a körút miatt a sziget peremén lévő települések házai átrendeződtek, ezért az ottani házhoz kötött régi mentés (otthon, hűtő, tanya) másik házra kerülhetett.
+
 ## 0.46.0 – 2026-12-25
 
 - Körút a sziget peremén: nincs zsákutca, minden út körbejárható.

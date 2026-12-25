@@ -30,6 +30,8 @@ jobs:
         run: node tests/docs.test.js
       - name: Forgalom-teszt (szimuláció)
         run: node tests/traffic.test.js
+      - name: Busz-, vonat- és átkelőteszt
+        run: node tests/transit.test.js
       - name: Füstteszt
         run: node tests/smoke.test.js
       - name: Szerverteszt (többjátékos mód)

@@ -242,7 +242,7 @@ function canBuildSnowman() {
   if (onRoad(player.x, player.y) || World.inWater(player.x, player.y, 20)) return false;
   if (unfinishedSnowman()) return true;               // a félkész hóember folytatható (a szabad hely már akkor megvolt)
   const p = snowmanSpot();
-  if (onRoad(p.x, p.y) || World.inWater(p.x, p.y, 20) || blockedAt(p.x, p.y, SNOWMAN_GAP)) return false;
+  if (onRoad(p.x, p.y) || World.inWater(p.x, p.y, 20) || blockedAt(p.x, p.y, SNOWMAN_GAP) || World.onTracks(p.x, p.y, SNOWMAN_R)) return false;
   for (const v of vehiclesIn(p.x, p.y, 200)) if (vehicleReach(v, p.x, p.y) < SNOWMAN_R + 4) return false;   // nem épül jármű testére / mellé
   return true;   // a hóember is akadály (SNOWMAN_GAP-en belül nincs másik)
 }
@@ -1624,7 +1624,7 @@ window.addEventListener('keydown', e => {
   if ((e.key === 'v' || e.key === 'V') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleRideView();   // utazás közben: belső nézet / felülnézet (ADR-0051)
   keys[e.key] = true;
 });
-function releaseKeys() { for (const k of Object.keys(keys)) delete keys[k]; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
+function releaseKeys() { for (const k of Object.keys(keys)) delete keys[k]; rideView.drag = null; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
 window.addEventListener('blur', releaseKeys);
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys._e = false; keys[e.key] = false; });
@@ -1666,7 +1666,10 @@ function screenToWorld(sx, sy) {
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
   if (!mapOpen && rideTap(sx, sy)) return;               // a nézetváltó gomb
-  if (player.ride && !mapOpen) return;                  // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
+  if (player.ride && !mapOpen) {                         // a HUD-gombok utazás közben is élnek
+    if (timeButtonHit(sx, sy)) toggleTimeFreeze(); else if (inBox(miniMapBox(), sx, sy)) openMap();
+    return;
+  }                                                     // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (inBox(houseMapBox(), sx, sy)) { openMap(); return; }   // a 🗺️ gomb (csak megnézni)
@@ -2029,6 +2032,8 @@ function updateDriving(dt) {
         const q = nav.pts[Math.min(4, nav.pts.length - 1)], e = Math.atan2(q.y - v.y, q.x - v.x) - v.angle;
         if (v.speed > (Math.cos(e) < 0.88 ? 140 : 340)) fwd = -1;
       }
+      const ga = gateAhead(v, (VEH_BODY[v.kind] || VEH_BODY.auto).hl);   // tilos átkelő előtt megáll és vár (ez nem elakadás)
+      if (ga < v.speed * v.speed / (2 * k.accel) + 50) { nav.refT = 0; nav.bestT = 0; fwd = v.speed > 8 ? -1 : 0; if (v.speed <= 8) { v.speed = 0; turn = 0; } }
       const n = nav.town;                                // elakadás után: kitolat, majd (minden másodszor) megvárja, míg az álló kocsisor feloszlik
       if (n && n.back > 0) { n.back -= dt; fwd = -1; turn = 0; }
       else if (n && n.wait > 0) { n.wait -= dt; nav.refT = 0; nav.bestT = 0; fwd = v.speed < -5 ? 1 : 0; turn = 0; }
@@ -4695,6 +4700,8 @@ function nightLights(list, dark) {
     const on = e.self || e.traffic || e.moving;          // használt jármű (saját / forgalmi / más játékosé); a parkoló sötét
     let color = null;
     if (e.type === 'lampa') color = LIGHT_COLORS[e.state];
+    else if (e.type === 'sorompo') { if (e.st.red) color = LIGHT_COLORS.piros; }
+    else if (e.type === 'transit') color = e.loco ? GLOW.car : GLOW.house;
     else if (e.type === 'house') { if (houseLit(e.h)) color = GLOW.house; }
     else if (e.type === 'car') { if (on) color = GLOW.car; }
     else if (e.type === 'boat') { if (on) color = GLOW.boat; }
@@ -4702,7 +4709,7 @@ function nightLights(list, dark) {
     if (!color) continue;
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (sx < -NIGHT_PAD || sx > W + NIGHT_PAD || sy < -NIGHT_PAD || sy > H + NIGHT_PAD) continue;
-    out.push({ type: e.type, wx: e.wx, wy: e.wy, a: e.a, h: e.h, color, cone: e.type === 'car', d: Math.hypot(e.wx - player.x, e.wy - player.y), k: dark * (e.alpha != null ? e.alpha : 1) });
+    out.push({ type: e.type === 'sorompo' ? 'lampa' : e.type, wx: e.wx, wy: e.wy, a: e.a, h: e.h, color, cone: e.type === 'car' || (e.type === 'transit' && e.loco), d: Math.hypot(e.wx - player.x, e.wy - player.y), k: dark * (e.alpha != null ? e.alpha : 1) });
   }
   out.sort((p, q) => p.d - q.d);
   if (out.length > NIGHT_MAX) {                          // a levágás határán elhalványul, hogy ne ugorjon be/ki
@@ -4821,6 +4828,7 @@ function drawCity() {
     else if (e.type === 'strand') drawStrand(sx, sy, e);
     else if (e.type === 'transit') drawTransit(sx, sy, e);
     else if (e.type === 'megallo') drawStop(sx, sy, e);
+    else if (e.type === 'sorompo') drawCrossingGate(sx, sy, e);
     else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
     else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
@@ -5200,6 +5208,9 @@ function buildMapBase() {
     for (const [kind, w, col] of [['ut', 20, ROAD_EDGE], ['ut', 14, '#f3e3b0'], ['utca', 7, '#f3e3b0']]) {   // világos, vastag utak: kicsiben is látszanak
       g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const q of roads) if (q.kind === kind) line(q.pts); g.stroke();
     }
+    for (const l of transitLines()) for (const [w, col, dash] of l.kind === 'bus' ? [[6, '#ffffff', []], [4, l.color, []]] : [[7, '#4a4d55', []], [3, '#ffffff', [10, 10]]]) {   // a busz és a vonat vonala
+      g.strokeStyle = col; g.lineWidth = w; if (g.setLineDash) g.setLineDash(dash); g.beginPath(); line(l.path); g.stroke(); if (g.setLineDash) g.setLineDash([]);
+    }
     g.restore();
     for (const c of L.peaks.slice().sort((a, b) => a.x + a.y - b.x - b.y)) {   // hegy: kúp hósapkával
       const [a, b] = pt(c.x, c.y), q = c.r * MAP_K * ISO_RX * 1.1, h = (c.h || c.r) * MAP_K * 1.6;
@@ -5369,8 +5380,9 @@ function drawEconomyHud() {
   if (hudMsg.text && time < hudMsg.until) {               // rövid jelzés középen felül
     ctx.font = 'bold 16px sans-serif'; ctx.textAlign = 'center';
     const w = ctx.measureText(hudMsg.text).width + 24;
-    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(W / 2 - w / 2, 14, w, 30);
-    ctx.fillStyle = '#fff'; ctx.fillText(hudMsg.text, W / 2, 35); ctx.textAlign = 'left';
+    const y = player.ride ? Math.round(rideHudBox().top) + 8 : 14;   // utazás közben a járat címe alatt
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(W / 2 - w / 2, y, w, 30);
+    ctx.fillStyle = '#fff'; ctx.fillText(hudMsg.text, W / 2, y + 21); ctx.textAlign = 'left';
   }
 }
 // házban egyetlen rövid sor (pénz + a szatyor darabszáma) bal alul, a szoba alatti sávban (roomScale: legalább 31 px marad),
@@ -5654,6 +5666,7 @@ function frame(now) {
     updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
     updateTraffic(dt);                                 // a forgalom lépése (házban nem)
     checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
+    checkTransitHits(dt);                              // sorompó, busz és vonat (ADR-0050)
     checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
   }
   updateNet(dt);

@@ -35,10 +35,10 @@ if (typeof global !== 'undefined') {
     SCHOOL_WORDS, makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawRoomHeader, iso, worldToScreen,
     ISO_X, ISO_Y, screenToWorldDir, vehicleQuad, depthKey, buildDrawList, viewRadius, MAX_VIEW_R, drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
     get snowmen() { return snowmen; }, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen, drawSnowman, drawTree, treeTint, treeSway,
-    snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat,
+    snowCover, windInfo, checkTransitHits, gateAhead, drawCrossingGate, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
-    RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideCamera,
+    RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideBind, rideViewSync, rvLandQuery, rideCamera,
     ridePathAt, rvSetCam, rvPt, rvPath, rvFill, rvSeg, rvBox, rvCol, rvSky, rideItems, drawRideView,
     trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE, drawCity, get W() { return W; }, get H() { return H; }
   };

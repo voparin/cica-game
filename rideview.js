@@ -25,15 +25,20 @@ function rideDragMove(id, x) {                           // a tájat „megfogva
 }
 function rideDragEnd(id) { const g = rideView.drag; if (!g || g.id !== id) return false; rideView.drag = null; return g.moved; }
 function rideBind(cv, pos) {                             // a vászon húzása egérrel és ujjal; az egér kattintása a nézet-gombon
-  cv.addEventListener('pointerdown', (e) => { const p = pos(e); rideDragStart(p.id, p.x); });
-  cv.addEventListener('pointermove', (e) => { if (rideView.drag) { const p = pos(e); rideDragMove(p.id, p.x); } });
-  cv.addEventListener('pointerup', (e) => { const p = pos(e), moved = rideDragEnd(p.id); if (e.pointerType === 'mouse' && !mapOpen && !moved) rideTap(p.x, p.y); });
+  const left = (e) => e.pointerType !== 'mouse' || !e.button;   // egérnél csak a bal gomb
+  cv.addEventListener('pointerdown', (e) => {
+    if (!left(e)) return; const p = pos(e); rideDragStart(p.id, p.x);
+    if (rideView.drag && cv.setPointerCapture) try { cv.setPointerCapture(e.pointerId); } catch (_) { /* a mutató már nem él */ }   // a vásznon kívüli elengedés is ide érkezzen
+  });
+  cv.addEventListener('pointermove', (e) => { if (rideView.drag) { if (e.pointerType === 'mouse' && e.buttons === 0) { rideDragEnd(e.pointerId); return; } const p = pos(e); rideDragMove(p.id, p.x); } });
+  cv.addEventListener('pointerup', (e) => { if (!left(e)) return; const p = pos(e), moved = rideDragEnd(p.id); if (e.pointerType === 'mouse' && !mapOpen && !moved) rideTap(p.x, p.y); });
   cv.addEventListener('pointercancel', (e) => rideDragEnd(e.pointerId));
 }
 // a draw() hívja minden képkockán: igaz, ha a belső nézetet kell rajzolni; a fel- / leszállás pillanatát is itt vesszük észre
 function rideViewSync() {
-  if (rideView.ride !== player.ride) { rideView.ride = player.ride; rideView.head = null; rideView.yaw = 0; rideView.drag = null; rideView.t0 = worldClock(); }
-  if (canvas.style) { const c = canvas.style.cursor; if (player.ride) { if (!c) canvas.style.cursor = 'grab'; } else if (c === 'grab') canvas.style.cursor = ''; }
+  if (rideView.ride !== player.ride) { rideView.ride = player.ride; if (player.ride) rideView.on = true; rideView.head = null; rideView.yaw = 0; rideView.drag = null; rideView.t0 = worldClock(); }
+  if (canvas.style) { const c = canvas.style.cursor; if (player.ride) { if (!c) canvas.style.cursor = 'grab'; } else if (c === 'grab') canvas.style.cursor = '';
+    const ta = rideViewOn() ? 'none' : ''; if ((canvas.style.touchAction || '') !== ta) canvas.style.touchAction = ta; }   // különben a böngésző görgetése (pointercancel) elveszi a húzást
   return rideViewOn();
 }
 // a kocsi iránya simítva, legfeljebb RIDE_TURN szögsebességgel: a pálya éles sarkain sem rántja el a képet
@@ -170,10 +175,10 @@ function rvDrawSky() {
 }
 
 // ---- a talaj ----
-const rvLand = { x: NaN, y: NaN, terrain: null, roads: null, peaks: null };   // a tágabb táj: csak ha a kamera 250 px-t mozdult, akkor kérdezzük újra
+const rvLand = { x: NaN, y: NaN, far: 0, terrain: null, roads: null, peaks: null };   // a tágabb táj: csak ha a kamera 250 px-t mozdult, akkor kérdezzük újra
 function rvLandQuery() {
-  if (!(Math.hypot(RV.x - rvLand.x, RV.y - rvLand.y) < 250)) {
-    rvLand.x = RV.x; rvLand.y = RV.y; rvLand.terrain = World.terrainIn(RV.x, RV.y, RV.far + 600); rvLand.roads = World.roadsNear(RV.x, RV.y, RV.far + 300);
+  if (rvLand.far !== RV.far || !(Math.hypot(RV.x - rvLand.x, RV.y - rvLand.y) < 250)) {   // (átméretezéskor a látótáv is változik)
+    rvLand.far = RV.far; rvLand.x = RV.x; rvLand.y = RV.y; rvLand.terrain = World.terrainIn(RV.x, RV.y, RV.far + 600); rvLand.roads = World.roadsNear(RV.x, RV.y, RV.far + 300);
     rvLand.peaks = World.terrainIn(RV.x, RV.y, RIDE_PEAK_FAR).peaks; rvLand.zebras = World.zebrasIn(RV.x, RV.y, 1500);
   }
   return rvLand;
@@ -231,14 +236,19 @@ function rvDrawGround() {
   ctx.fillStyle = col('#ffffff', 0.96); ctx.beginPath();                                                           // zebrák
   for (const z of Q.zebras) { const tx = Math.cos(z.a), ty = Math.sin(z.a), n = Math.max(3, Math.round(z.w / 18)), st = z.w / n; if (rvDist(z.x, z.y) < 1500) for (let i = 0; i < n; i++) { const c = -z.w / 2 + st * (i + 0.5); rvPath(rvBar(z.x - ty * c, z.y + tx * c, tx, ty, z.l / 2, st * 0.28)); } }
   ctx.fill();
-  for (const L of transitLines()) if (L.kind === 'bus') {                                                          // buszsáv: piros, fehér szaggatott szegéllyel
-    const runs = rvRuns(L, 2000), hw = (World.TRANSIT.BUS_LANE_W || 22) / 2; if (!runs.length) continue;
-    rvStrips(runs, -hw, hw, col('#c44a3a')); ctx.fillStyle = col('#ffffff', 0.95); ctx.beginPath(); for (const r of runs) rvAlong(r, 40, 900, (x, y, ux, uy) => rvPath(rvBar(x + uy * hw, y - ux * hw, ux, uy, 11, 1.4))); ctx.fill();
+  for (const L of transitLines()) if (L.kind === 'bus') {                                                          // buszsáv: külön piros út az országút mellett, szegéllyel és nyilakkal
+    const runs = rvRuns(L, 2000), hw = World.TRANSIT.LANE_HW; if (!runs.length) continue;
+    rvStrips(runs, -hw - 4, hw + 4, col('#8d8a84')); rvStrips(runs, -hw, hw, col('#b9493c')); for (const o of [-hw + 4, hw - 4]) rvStrips(runs, o - 1.2, o + 1.2, col('#ffffff', 0.95));
+    ctx.fillStyle = col('#ffffff', 0.9); ctx.beginPath(); for (const r of runs) rvAlong(r, 240, 900, (x, y, ux, uy) => rvPath([x + ux * 22, y + uy * 22, 0, x - ux * 12 - uy * 9, y - uy * 12 + ux * 9, 0, x - ux * 12 + uy * 9, y - uy * 12 - ux * 9, 0])); ctx.fill();
   }
   for (const L of transitLines()) if (L.kind === 'vonat') {                                                        // sín: kavicságy, talpfák, két sínszál
     const runs = rvRuns(L, 2600); if (!runs.length) continue;
     rvStrips(runs, -34, 34, col('#8f897e')); rvStrips(runs, -27, 27, col('#aca698'));
     ctx.fillStyle = col('#5e4a38'); ctx.beginPath(); for (const r of runs) rvAlong(r, 20, 800, (x, y, ux, uy) => rvPath(rvBar(x, y, ux, uy, 4, 21))); ctx.fill();
+    for (const g of World.gatesIn(RV.x, RV.y, 1500)) if (g.kind === 'vonat') {                                      // az átkelő burkolata és a megállóvonalak
+      const sn3 = Math.max(0.35, Math.abs(Math.sin(g.a - g.ta))), h = (38 + g.w / 2 * Math.abs(Math.cos(g.a - g.ta))) / sn3; rvFill(rvGateQuad(g, -h, h, -g.w / 2, g.w / 2), col(g.road ? '#6f7278' : '#b9493c'));
+      if (g.road) for (const m of g.arms) { const l = -m.dir * (g.stop + 5); rvFill(rvGateQuad(g, l - 3, l + 3, m.dir > 0 ? 4 : -g.w / 2 + 4, m.dir > 0 ? g.w / 2 - 4 : -4), col('#f4f4f0')); }
+    }
     for (const o of [-10.5, 10.5]) { rvStrips(runs, o - 2.2, o + 2.2, col('#6d7078')); rvStrips(runs, o - 1.1, o + 1.1, col('#dfe3e8')); }
   }
   const hz = `rgba(${RV.haze.join()},`, y0 = RV.hy, st = [[0, hz + '0.93)']], yMax = H, at = (d) => RV.f * RV.eye / d;   // a talaj párája: y ↔ távolság pontosan megfelel egymásnak
@@ -451,7 +461,7 @@ function rvTransit(e, d) {                               // egy busz vagy EGY va
     rvShadow(x, y, a, 70, 22, d); rvBox(x, y, a, -70, 70, -22, 22, 7, 52, col, d, { top: '#f4f1e6', line: d < 600 ? '#40382a' : null, lit, glass: lit ? '#ffe6a6' : '#bfe0f4', win: { s: [6, 0.04, 0.45, 0.86], f: [1, 0.05, 0.34, 0.92], b: [1, 0.12, 0.5, 0.88] } });
     rvBox(x, y, a, -70.6, 70.6, -22.6, 22.6, 14, 18, '#ffffff', d, RV_BAND); rvWheels(x, y, a, [44, -44], 23, 10, d); rvLamps(x, y, a, 71, 15, 15, d, true); return;
   }
-  const end = e.loco || e.part === 0 || e.part === (L.cars || 1) - 1, body = end ? col : '#f4f4f0';
+  const end = e.loco != null ? e.loco : e.part === (L.cars || 1) - 1, body = end ? col : '#f4f4f0';
   rvShadow(x, y, a, 48, 23, d); rvBoxes(x, y, a, [[-44, -20, -19, 19, 1, 9, '#23262d'], [20, 44, -19, 19, 1, 9, '#23262d']], d); rvWheels(x, y, a, [-38, -26, 26, 38], 20, 6, d);
   rvBox(x, y, a, -48, 48, -23, 23, 9, 56, body, d, { top: '#c9ccd2', line: d < 600 ? '#33353c' : null, lit, glass: lit ? '#ffe6a6' : '#9fc8e2', win: { s: [5, 0.05, 0.46, 0.84], f: [1, 0.12, 0.48, 0.9], b: [1, 0.12, 0.48, 0.9] } });
   rvBox(x, y, a, -48.5, 48.5, -23.5, 23.5, 17, 25, end ? '#ffffff' : col, d, RV_BAND); if (end) rvLamps(x, y, a, 49, 14, 21, d, true);
@@ -497,9 +507,28 @@ function rvLight(e, d) {
   rvSprite(e.wx, e.wy, 0, () => { ctx.fillStyle = rvCol('#8d9399', 1, d); ctx.fillRect(-1.6, -52, 3.2, 52); ctx.fillStyle = rvCol('#2a2d33', 1, d); ctx.fillRect(-8, -78, 16, 40); for (const [n, y] of [['piros', -70], ['sarga', -58], ['zold', -46]]) { const on = e.state === n; ctx.fillStyle = on ? rvCol(LIGHT_COLORS[n], 1, d * 0.4, true) : rvCol(LIGHT_COLORS[n + 'Dim'], 1, d); ctx.beginPath(); ctx.arc(0, y, 4.8, 0, Math.PI * 2); ctx.fill(); if (on) { ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(0, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; } } });
 }
 function rvSign(e, d) { if (d < 1500) rvSprite(e.wx, e.wy, 0, () => { ctx.globalAlpha = Math.max(0.1, Math.min(1, (1500 - d) / 400, d / 70 - 0.3)); drawSign(0, 0, e.kind, e.text); }, 0.15); }   // ugyanaz a tábla, mint fölülről
+function rvGateQuad(g, l0, l1, w0, w1) { const c = Math.cos(g.a), s = Math.sin(g.a), q = []; for (const [l, w] of [[l0, w0], [l1, w0], [l1, w1], [l0, w1]]) q.push(g.x + c * l - s * w, g.y + s * l + c * w, 0); return q; }
+function rvGate(e, d) {                                  // vasúti átkelő (ADR-0050): félsorompó, két felváltva villogó piros lámpa, András-kereszt; buszsávnál csak lámpa
+  if (d > 1800) return;
+  const { g, m, st } = e, rail = g.kind === 'vonat', top = rail ? 62 : 46;
+  rvBox(e.wx, e.wy, m.a, -7, 7, -6, 6, 0, 22, '#e8b52a', d);
+  if (rail) {                                            // a kar csíkjai: álló és felső lap, hogy a kar irányából nézve is látszódjon
+    const th = (1 - st.arm) * 1.36, c = Math.cos(m.a), s = Math.sin(m.a), n = Math.max(5, Math.round(m.len / 15)), P = (l, o, z) => [e.wx + c * l * Math.cos(th) - s * o, e.wy + s * l * Math.cos(th) + c * o, 17 + l * Math.sin(th) + z];
+    for (let i = 0; i < n; i++) { const a = m.len * i / n, b = m.len * (i + 1) / n, col = rvCol(i % 2 ? '#ffffff' : '#e2332a', 1, d); rvFill([...P(a, 0, 0), ...P(b, 0, 0), ...P(b, 0, 6), ...P(a, 0, 6)], col); rvFill([...P(a, -3, 6), ...P(b, -3, 6), ...P(b, 3, 6), ...P(a, 3, 6)], col); }
+  }
+  rvSprite(e.wx, e.wy, 0, () => {
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, d / 70 - 0.3));
+    ctx.fillStyle = rvCol('#8d9399', 1, d); ctx.fillRect(-2, -top, 4, top); const y = -top + 14;
+    ctx.fillStyle = rvCol('#23262d', 1, d); ctx.fillRect(-17, y - 9, 34, 18);
+    [-8.5, 8.5].forEach((dx, i) => { ctx.fillStyle = rvCol(st.red && st.blink === i ? '#ff3b2f' : '#4a1a18', 1, d, st.red && st.blink === i); ctx.beginPath(); ctx.arc(dx, y, 6, 0, Math.PI * 2); ctx.fill(); });
+    if (rail) for (const [w, c] of [[8, '#d6342b'], [4.5, '#ffffff']]) { ctx.strokeStyle = rvCol(c, 1, d); ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-17, -top - 14); ctx.lineTo(17, -top); ctx.moveTo(17, -top - 14); ctx.lineTo(-17, -top); ctx.stroke(); }
+  });
+  if (st.red) rvGlow(e.wx, e.wy, top - 14, 26, '255,59,47', 0.3);
+}
 function rvStopSign(e, d) {
   const L = e.line, st = L.stops[e.idx], bus = L.kind === 'bus', nx = L.stops[(e.idx + 1) % L.stops.length].town.toUpperCase();
   rvSprite(e.wx, e.wy, 0, () => {
+    ctx.globalAlpha = Math.max(0.1, Math.min(1, d / 70 - 0.3));   // egészen közelről áttűnik, ne takarja el a képet
     ctx.fillStyle = rvCol('#555a62', 1, d); ctx.fillRect(-1.6, -62, 3.2, 62); ctx.fillStyle = rvCol(L.color, 1, d); ctx.beginPath(); ctx.arc(0, -66, 13, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = rvCol('#ffffff', 1, d); ctx.lineWidth = 2; ctx.stroke();
     if (d > 1100) return; ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffffff'; ctx.fillText(bus ? '🚌' : '🚆', 0, -65);
     rvLabel(st.town.toUpperCase(), -82, 9, '#1f4f9e', '#ffffff', '#ffffff'); if (d < 600 && d > 130) rvLabel(`${L.name} → ${nx}`, -36, 5.5, '#ffffff', '#1c2430', L.color); if (st.hub) rvLabel('🚌🔁🚆 ÁTSZÁLL', -99, 6.5, '#2b6cb0', '#ffffff', '#ffffff');
@@ -514,10 +543,10 @@ function rvStrand(e, d) {
   else if (e.kind === 'palm') rvSprite(e.wx, e.wy, 0, () => { ctx.strokeStyle = rvCol('#8a5a2c', 1, d); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, -34, 1, -66); ctx.stroke(); ctx.fillStyle = rvCol('#3fa05a', 1, d); for (const q of [-2.9, -2.2, -1.5, -0.8, -0.1]) { ctx.beginPath(); ctx.ellipse(1 + Math.cos(q) * 17, -67 + Math.sin(q) * 9 + 4, 19, 5, q * 0.6, 0, Math.PI * 2); ctx.fill(); } });
 }
 
-// típus → rajz (e = a rajzlista eleme, d = távolság). Ismeretlen típus kimarad. Bővíthető: pl. RIDE_DRAW.sorompo = (e, d) => { rvBox(…); rvLamp… };
+// típus → rajz (e = a rajzlista eleme, d = távolság). Ismeretlen típus kimarad. Bővíthető.
 const RIDE_DRAW = {
   house: rvHouse, fa: rvTree, hegy: rvPeak, car: rvCar, boat: rvBoat, horse: (e, d) => rvBeast('lo', e, d), allat: (e, d) => rvBeast(e.kind, e, d), person: rvPerson, player: rvPerson, transit: rvTransit,
-  megallo: rvStopSign, lampa: rvLight, tabla: rvSign, hoember: rvSnowman, strand: rvStrand, targy: (e, d) => { if (d < 700) rvSprite(e.wx, e.wy, 0, () => drawItem(0, 0, e.name)); },
+  megallo: rvStopSign, sorompo: rvGate, lampa: rvLight, tabla: rvSign, hoember: rvSnowman, strand: rvStrand, targy: (e, d) => { if (d < 700) rvSprite(e.wx, e.wy, 0, () => drawItem(0, 0, e.name)); },
   doboz: (e, d) => rvBoxes(e.wx, e.wy, e.a || 0, e.boxes, d),   // általános: egy vagy több doboz (rvBoxes alakban)
 };
 // típus → felbontás külön rendezendő darabokra (különben a hosszú dolgok rosszul takarnának); a push-olt elem a RIDE_DRAW-ba kerül
@@ -581,7 +610,7 @@ function drawRideCab(L, moving) {
   if (Math.abs(rideView.yaw) < 0.7) { const x = W / 2 - f * Math.tan(rideView.yaw) - W * 0.12; ctx.strokeStyle = 'rgba(20,22,28,0.75)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, yb + 4); ctx.lineTo(x + W * 0.17, yb - H * 0.035); ctx.stroke(); }   // ablaktörlő
   const arch = (dy, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(0, yb + 10 + dy); ctx.quadraticCurveTo(W / 2, yb - 12 + dy, W, yb + 10 + dy); ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill(); };
   arch(0, C(L.color)); arch(5, C(wall)); arch(bot * 0.62, C(wall, 0.18));                                                                       // műszerfal: színes perem, két tónusú test
-  const R = bot * 0.33, gx = W * 0.5 + Math.min(230, W * 0.27), gy = H - bot * 0.42, km = moving ? L.speed / 5 : 0, ang = Math.PI * (0.8 + 1.4 * Math.min(1, km / 90));   // sebességmérő
+  const R = bot * 0.33, gx = W * 0.5 + Math.min(230, W * 0.27), gy = H - bot * 0.42, km = moving / 5, ang = Math.PI * (0.8 + 1.4 * Math.min(1, km / 90));   // sebességmérő
   ctx.fillStyle = '#10141c'; ctx.beginPath(); ctx.arc(gx, gy, R, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 2; ctx.stroke();
   ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 0; i < 8; i++) { const q = Math.PI * (0.8 + 1.4 * i / 7); ctx.moveTo(gx + Math.cos(q) * R * 0.75, gy + Math.sin(q) * R * 0.75); ctx.lineTo(gx + Math.cos(q) * R * 0.92, gy + Math.sin(q) * R * 0.92); } ctx.stroke();
   ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(ang) * R * 0.72, gy + Math.sin(ang) * R * 0.72); ctx.stroke();

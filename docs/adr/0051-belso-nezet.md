@@ -11,7 +11,7 @@ A felhasználó kérése: a vonatra felszállva a kép váltson olyan nézetre, 
 - **A kamera** a jármű közepe mögött `RIDE_BACK` = 130 px-rel van, így megállóban a tábla és a peron a képen marad; a saját jármű nem rajzolódik. Az irány a pálya húrja, legfeljebb `RIDE_TURN` szögsebességgel simítva, mert a pálya törtvonal.
 - **Rajzsorrend:** ég (napszak, évszak, csillagok, nap / hold, felhők) → talaj (tenger, sziget, mezők, tavak, utak, buszsáv, sín) → pára → álló dolgok hátulról előre (festő-algoritmus) → hó / levelek → fülke és feliratok (`drawRideHud`). A sokszögek a közeli síkra vágódnak. Szín: árnyalás → éjszaka → pára, gyorsítótárból (`rvCol`).
 - **Adatforrás:** az álló dolgok a `buildDrawList()` listájából jönnek, így ami felülnézetben megjelenik, az itt is. A `RIDE_DRAW` tábla típusonként ad rajzot (ismeretlen típus kimarad), a `RIDE_SPLIT` a hosszú dolgokat (szerelvény, peron) külön rendezhető darabokra bontja. A tágabb tájat csak 250 px-enként kérdezzük újra.
-- **Vezérlés:** ◀ ▶ vagy húzás = körülnézés (±100°, elengedve visszaáll); `V` vagy a jobb felső gomb = felülnézet / belső nézet. Ugyanez a nézet van a buszon. Leszálláskor azonnal az izometrikus kép jön vissza.
+- **Vezérlés:** ◀ ▶ vagy húzás = körülnézés (±100°, elengedve visszaáll); `V` vagy a jobb felső gomb = felülnézet / belső nézet. Ugyanez a nézet van a buszon. Minden felszálláskor a belső nézet indul. Közben a vászon `touch-action`-je `none`, különben telefonon a böngésző görgetése elvenné a húzást. Leszálláskor azonnal az izometrikus kép jön vissza.
 - Nem mentett, nem hálózati; `player.ride` nélkül semmi nem változik.
 
 ## Következmények

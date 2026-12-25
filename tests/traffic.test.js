@@ -23,6 +23,7 @@ function fakeWorld(opts = {}) {
     lightsIn: (x, y, r) => lights.filter((l) => Math.hypot(l.x - x, l.y - y) <= r),
     crossingsIn: (x, y, r) => crossings.filter((c) => Math.hypot(c.x - x, c.y - y) <= r),
     crossingAnimal: opts.animal || (() => null),
+    gatesIn: () => opts.gates || [], gateState: opts.gateState || World.gateState,
   });
 }
 const view = (x, y, r, player) => ({ x, y, r, player: player || { x, y, riding: null, inHouse: true } });

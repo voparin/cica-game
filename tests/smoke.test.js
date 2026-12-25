@@ -4676,7 +4676,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const travel = (from, to, kind, traffic) => {
     reset(); P.x = from.x; P.y = from.y; if (kind) P.riding = { id: 'v_t', kind, x: from.x, y: from.y, a: 0, angle: 0, speed: 0, color: '#f4a6c8', model: 'kabrio' };
     G.openMap(); tapTown(to);
-    for (let i = 0; i < 8000 && G.nav.goal; i++) { G.updatePlayer(0.03); G.updateDriving(0.03); if (traffic) { const t = 100 + i * 0.03; G.setWorldClock(() => t); G.updateTraffic(0.03); G.checkTrafficHits(0.03); } }
+    for (let i = 0; i < 8000 && G.nav.goal; i++) { G.updatePlayer(0.03); G.updateDriving(0.03); const t = 100 + i * 0.03; G.setWorldClock(() => t); if (traffic) { G.updateTraffic(0.03); G.checkTrafficHits(0.03); } }
     return Math.hypot(P.x - to.x, P.y - to.y);
   };
   const far = [[-2, -2, 2, 2], [2, 2, -2, -2], [-2, 2, 2, -2], [2, -2, 0, 0], [0, 0, -2, 2], [-1, 1, 0, 2]].map(q => [T.find(t => t.rx === q[0] && t.ry === q[1]), T.find(t => t.rx === q[2] && t.ry === q[3])]);
@@ -5251,6 +5251,39 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     E.onUse(); list = E.buildDrawList(); const k = P.ride.k; if (list.some(e => e.type === 'transit' && e.line === L && e.k === k)) return false;
     return /leszállás/.test(E.controlsHint());
   });
+  // --- vasúti átkelő (ADR-0050) ---
+  const gate = World.transit().gates.find(g => g.kind === 'vonat' && g.road), arm = gate.arms[0], gc = Math.cos(gate.a) * arm.dir, gs = Math.sin(gate.a) * arm.dir;
+  const gWhen = f => { for (let t = 0; t < gate.period; t += 0.1) if (f(World.gateState(gate, t))) return t; return -1; }, shut = gWhen(s => s.arm >= 1), open = gWhen(s => !s.red && s.arm === 0 && s.left === 0) + 1;
+  const car = (back, spd) => { const w = gate.w / 4, a = Math.atan2(gs, gc), x = gate.x - gc * back - gs * w, y = gate.y - gs * back + gc * w; P.riding = { id: 'v_g', kind: 'auto', x, y, a, angle: a, speed: spd, color: '#f4a6c8', model: 'kabrio' }; P.x = x; P.y = y; return P.riding; };
+  const along = v => (v.x - gate.x) * gc + (v.y - gate.y) * gs;
+  test('a zárt sorompó megállítja a játékos autóját (üzenettel), a nyitott átengedi', () => {
+    clock(shut); let v = car(300, 400); E.keys.ArrowUp = true; for (let i = 0; i < 90; i++) { E.updateDriving(0.03); E.checkTransitHits(0.03); }
+    const stop = along(v) < -20 && /JÖN A VONAT/.test(E.hudMsg.text);
+    clock(open); v = car(300, 400); for (let i = 0; i < 60; i++) { E.updateDriving(0.03); E.checkTransitHits(0.03); } E.keys.ArrowUp = false; return stop && along(v) > 60;
+  });
+  test('a sínről ki lehet hajtani zárt sorompónál is (csak a belépő oldal zárt)', () => {
+    clock(shut); const v = car(0, 200); let ok = true; for (let i = 0; i < 40; i++) { const b = along(v); E.keys.ArrowUp = true; E.updateDriving(0.03); E.checkTransitHits(0.0001); if (along(v) < b - 3) ok = false; } E.keys.ArrowUp = false; return ok && along(v) > 120;
+  });
+  test('koppintásos vezetés: a piros átkelő előtt vár, a cél megmarad; nyitás után továbbmegy', () => {
+    clock(shut); const v = car(420, 100), goal = { x: gate.x + gc * 260 - gs * gate.w / 4, y: gate.y + gs * 260 + gc * gate.w / 4 }; E.navSet(goal, [goal]);
+    for (let i = 0; i < 300; i++) { E.updateDriving(0.03); E.checkTransitHits(0.03); } if (!E.nav.goal || along(v) > -gate.stop - 40 || v.speed !== 0) return false;
+    clock(open); for (let i = 0; i < 300 && E.nav.goal; i++) { E.updateDriving(0.03); E.checkTransitHits(0.03); } return along(v) > 100;
+  });
+  test('két, a sínen hagyott saját jármű sem kerül egymásra, és egyik sem vész el', () => {
+    let t = 0; while (World.transitAt(V, 0, t).v < 300) t += 0.5; clock(t); const c = World.transitCars(V, 0, t)[1], A = { x: c.x, y: c.y, angle: 0, speed: 0, kind: 'auto', color: '#fff', model: 'kabrio' };
+    P.x = c.x - Math.sin(c.a) * 300; P.y = c.y + Math.cos(c.a) * 300; try { for (const id of ['own:ga', 'own:gb']) { E.setVehicleMoved(id, { ...A }); for (let i = 0; i < 5; i++) E.checkTransitHits(0.03); } const a = E.movedVehicles.get('own:ga'), b = E.movedVehicles.get('own:gb'); return !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y) >= 130 && Math.hypot(a.x - c.x, a.y - c.y) > 50; }
+    finally { for (const id of ['own:ga', 'own:gb']) { E.setVehicleMoved(id, { ...A }); E.movedVehicles.delete(id); } }
+  });
+  test('a vonat félretolja a sínen álló játékost és az otthagyott járművet is; a megállóban álló jármű nem tol', () => {
+    let t = 0; while (World.transitAt(V, 0, t).v < 300) t += 0.5; clock(t); const c = World.transitCars(V, 0, t)[1]; P.x = c.x + 3; P.y = c.y + 3; E.setVehicleMoved('own:gt', { x: c.x, y: c.y, angle: 0, speed: 0, kind: 'auto', color: '#fff', model: 'kabrio' });
+    for (let i = 0; i < 20; i++) E.checkTransitHits(0.03); const m = E.movedVehicles.get('own:gt'); E.movedVehicles.delete('own:gt'); E.setVehicleMoved('x', m); E.movedVehicles.delete('x');
+    const lat = o => Math.abs(-(o.x - c.x) * Math.sin(c.a) + (o.y - c.y) * Math.cos(c.a)); return lat(P) > 30 && lat(m) > 50 && !World.onRoad(m.x, m.y) && !World.inWater(m.x, m.y) && !World.onTracks(m.x, m.y, 50) && !E.blockedAt(m.x, m.y, 30);
+  });
+  test('a sorompó a rajzlistában van (állapottal), NaN nélkül rajzolódik nyitva, csukódva, zárva; pirosnál éjjeli fény', () => {
+    let bad = 0; const ms = ['arc', 'moveTo', 'lineTo', 'fillRect', 'fillText', 'ellipse']; for (const m of ms) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) bad++; };
+    try { P.x = gate.x + 60; P.y = gate.y + 60; for (const t of [open, gWhen(s => s.arm > 0.3 && s.arm < 0.7), shut]) { clock(t); const l = E.buildDrawList().filter(e => e.type === 'sorompo' && e.g === gate); if (l.length !== 2) return false; E.drawCity(); if (E.nightLights(l, 1).length !== (l[0].st.red ? 2 : 0)) return false; } } finally { for (const m of ms) ctxStub[m] = () => {}; }
+    return bad === 0;
+  });
   test('teljesítmény: drawCity a megállónál (jármű + sín + tábla) ≤ 40 ms átlag; telefonon a belső sávok a képen belül', () => {
     const t0 = tWhen(V, 0); clock(t0); near(V, 0); E.drawCity(); const a = process.hrtime.bigint(); for (let i = 0; i < 20; i++) E.drawCity(); const ms = Number(process.hrtime.bigint() - a) / 1e6 / 20; console.log(`  (busz/vonat: drawCity ${ms.toFixed(2)} ms)`);
     return ms < 40;
@@ -5474,7 +5507,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
   test('minden rajzlista-típusnak van rajza (a buildDrawList típusai a sziget több pontján), az ismeretlen típus csendben kimarad', () => {
     const seen = new Set(); for (const t of World.townsOnIsland()) { P.x = t.x; P.y = t.y; for (const e of E.buildDrawList()) seen.add(e.type); } const b = World.beach(); if (b) { P.x = b.spawn.x; P.y = b.spawn.y; for (const e of E.buildDrawList()) seen.add(e.type); }
-    const miss = [...seen].filter(t => t !== 'sorompo' && typeof E.RIDE_DRAW[t] !== 'function'); if (miss.length) console.log('    hiányzik:', miss.join()); return seen.size > 8 && miss.length === 0;
+    const miss = [...seen].filter(t => typeof E.RIDE_DRAW[t] !== 'function'); if (miss.length) console.log('    hiányzik:', miss.join()); return seen.size > 8 && miss.length === 0;
   });
   test('minden típus és változat rajza hibátlan közelről, távolról, minden irányból (autómodellek, állatok, ember, jármű-kocsik, strand, táblák, hóember)', () => {
     E.setWorldClock(() => 100); E.rvSky(100); const h = World.housesIn(0, 0, 9000), types = [...new Set(h.map(q => q.type + q.roofType))].map(k => h.find(q => q.type + q.roofType === k)), items = [];
@@ -5515,6 +5548,27 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     try {
       window.innerWidth = 568; window.innerHeight = 320; E.resize(); board(V, 0, 100); const v = World.transitAt(V, 0, 100), r = spy(() => E.draw()), b = E.rideViewButton();
       return r.bad === 0 && r.texts.some(x => x.includes('→ ' + V.stops[v.next].town.toUpperCase())) && r.texts.some(x => /^(MEGÁLLÓ|KÖVETKEZŐ): /.test(x)) && b.x >= 0 && b.x + b.w <= E.W && b.y + b.h < E.H - 100;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('a vászon mutató-eseményei: húzás elfogással, jobb gomb nem, elveszett elengedés / pointercancel / fókuszvesztés nem ragad be', () => {
+    const h = {}, cap = [], cv = { addEventListener: (n, f) => { h[n] = f; }, setPointerCapture: (id) => cap.push(id) }, ev = (x, o) => ({ pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1, x, y: 300, ...o });
+    E.rideBind(cv, (e) => ({ id: e.pointerId, x: e.x, y: e.y })); board(V, 0, 100); E.draw(); const b = E.rideViewButton(), on = { x: b.x + 5, y: b.y + 5 };
+    h.pointerdown(ev(600, { button: 2, buttons: 2 })); if (E.rideView.drag) return false; h.pointerup(ev(0, { ...on, button: 2, buttons: 0 })); if (!E.rideView.on) return false;
+    h.pointerdown(ev(600)); h.pointermove(ev(400)); if (!E.rideView.drag || !E.rideView.drag.moved || cap[0] !== 1) return false; h.pointermove(ev(380, { buttons: 0 })); if (E.rideView.drag) return false;
+    h.pointerdown(ev(600)); listeners.blur({}); if (E.rideView.drag) return false;
+    const T = { pointerType: 'touch', pointerId: 5 }; h.pointerdown(ev(600, T)); h.pointermove(ev(500, { ...T, buttons: 0 })); if (!E.rideView.drag) return false; h.pointercancel(ev(500, T)); if (E.rideView.drag) return false;
+    h.pointerdown(ev(0, on)); h.pointerup(ev(0, { ...on, buttons: 0 })); return E.rideView.on === false;
+  });
+  test('felszálláskor mindig a belső nézet jön; közben a vászon touch-action-je none, leszállva visszaáll', () => {
+    const ta = () => E.canvas.style.touchAction || ''; E.canvas.style = E.canvas.style || {};
+    board(V, 0, 100); E.draw(); if (!E.rideViewOn() || ta() !== 'none') return false; E.toggleRideView(); E.draw(); if (E.rideViewOn() || ta() !== '') return false;
+    P.ride = null; E.draw(); board(L, 0, 100); E.draw(); if (!E.rideViewOn() || ta() !== 'none') return false; P.ride = null; E.draw(); return ta() === '';
+  });
+  test('átméretezés után a távoli táj újra lekérdeződik; a kis térkép és az idő-gomb utazás közben is él', () => {
+    try {
+      window.innerWidth = 568; window.innerHeight = 320; E.resize(); board(V, 0, 100); E.draw(); const n = E.rvLandQuery().far;
+      window.innerWidth = 1920; window.innerHeight = 1080; E.resize(); E.draw(); if (!(E.rvLandQuery().far > n) || E.rvLandQuery().far !== E.RV.far) return false;
+      const m = E.miniMapBox(); E.handleTap(m.x + m.w / 2, m.y + m.h / 2); const ok = E.mapOpen; if (ok) E.closeMap(); return ok && !!P.ride;
     } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
   });
   test('teljesítmény: egy képkocka ≤ 12 ms átlag (menet közben, városban és éjjel is)', () => {

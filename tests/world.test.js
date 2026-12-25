@@ -1066,14 +1066,17 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('sziget: a benti elemek pontosan a generátoréi (azonos objektumok, azonos sorrend, semmi sem veszik el)', jo && (() => {
     const eq = (a, b) => a.length === b.length && a.every((o, i) => o === b[i]);
     // a teljes szigeten (a sarok 6364 px-re van; nagyobb sugárnál a gyorsítótár kiejtene régiókat, és az azonosság elveszne): a nyilvános lista = a generátor listája a kilógók nélkül
+    // (ADR-0050: a sínre / buszsávra / állomásra eső fa és jármű elmarad, a tábla arrébb kerül vagy elmarad)
+    const allomas = (o) => S.transit().lines.some((l) => l.stops.some((q) => Math.hypot(q.x - o.x, q.y - o.y) < (l.kind === 'bus' ? 90 : 190)));
     const kell = {
-      housesIn: (h) => bent(h.x, h.y), treesIn: (t) => bent(t.x, t.y, t.r), roadsNear: (o) => bentiEl(o.id), lightsIn: (l) => bent(l.x, l.y),
-      vehicleSlotsIn: (v) => bentiEl(v.id.slice(2)), crossingsIn: (c) => bentiEl(c.road), signsIn: (s) => bentiEl(/[esx]_-?\d+_-?\d+/.exec(s.id)[0]),
+      housesIn: (h) => bent(h.x, h.y), treesIn: (t) => bent(t.x, t.y, t.r) && !S.onTracks(t.x, t.y, 18) && !allomas(t), roadsNear: (o) => bentiEl(o.id), lightsIn: (l) => bent(l.x, l.y),
+      vehicleSlotsIn: (v) => bentiEl(v.id.slice(2)) && !S.onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !S.transit().gates.some((g) => g.road && Math.hypot(g.x - v.x, g.y - v.y) < g.stop + 230), crossingsIn: (c) => bentiEl(c.road), signsIn: (s) => bentiEl(/[esx]_-?\d+_-?\d+/.exec(s.id)[0]),
       boatSlotsIn: (b) => bent(b.x, b.y, 40), circlesIn: (c) => bent(c.x, c.y, -c.r) && Math.hypot(Math.max(x0 - c.x, 0, c.x - x1), Math.max(y0 - c.y, 0, c.y - y1)) < c.r,
     };
     for (const [x, y, r] of [[900, 900, 6400], [900, 900, 1500], [-3500, 5300, 1500]]) for (const k of LISTAK) {
       if (k === 'signsIn') {   // az új (t_x_) táblák a sziget-szűrt úthálózatból épülnek (ADR-0043): azonosak vagy a generátor táblái közül valók, de nem feltétlenül ugyanaz az objektum
-        const sx = S[k](x, y, r), gx = G[k](x, y, r).filter(kell[k]), nx = (o) => !o.id.startsWith('t_x_');
+        const sx = S[k](x, y, r), gx = G[k](x, y, r).filter(kell[k]), palyan = new Set(gx.filter((o) => S.onTracks(o.x, o.y, 8)).map((o) => o.id)), nx = (o) => !o.id.startsWith('t_x_') && !palyan.has(o.id);
+        if (sx.some((o) => S.onTracks(o.x, o.y, 8))) return false;
         if (!eq(sx.filter(nx), gx.filter(nx)) || !sx.filter((o) => !nx(o)).every((o) => bent(o.x, o.y))) {   // (a körút miatt a sziget peremén új T-elágazások, így új t_x_ táblák is lehetnek: ADR-0049)
          console.log(`  (eltérés: ${k} ${x},${y},${r})`); return false; }
         continue;
@@ -1176,44 +1179,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 
-// --- menetrendszerinti busz és vonat (ADR-0040, körjáratok: ADR-0049) ---
-{
-  const TR_LANE_MAX = 40, TR = Sziget.transit(), towns = Sziget.townsOnIsland(), bus = TR.lines.filter((l) => l.kind === 'bus'), vonat = TR.lines.filter((l) => l.kind === 'vonat');
-  const ks = (l) => Array.from({ length: l.fleet }, (_, k) => k);
-  check('transit: ≥ 2 buszkör és ≥ 1 vonatkör, befagyasztott, determinisztikus (ugyanaz az objektum), zárt pálya', bus.length >= 2 && vonat.length >= 1 && Object.isFrozen(TR) && Object.isFrozen(TR.lines[0]) && Sziget.transit() === TR
-    && TR.lines.every((l) => l.loop && Math.hypot(l.path[0].x - l.path[l.path.length - 1].x, l.path[0].y - l.path[l.path.length - 1].y) < 1e-6 && l.stops.length >= 3));
-  check('transit: a megállók településeken (busz: a korongon belül, vonat: a korongon kívül ≤ 400 px-re), a szigeten; a pálya a szigeten belül', TR.lines.every((l) => l.stops.every((s) => { const t = towns.find((q) => q.name === s.town); const d = Math.hypot(s.x - t.x, s.y - t.y); return t && Sziget.inIsland(s.x, s.y) && (l.kind === 'bus' ? d < t.r * 1.2 : d < t.r + 450); })
-    && Math.abs(l.cum[l.cum.length - 1] - l.len) < 1e-6 && l.len > 5000 && l.path.every((p) => Sziget.inIsland(p.x, p.y))));
-  check('transit: a menetrend periodikus és folytonos: a jármű helye t és t+periódus között egyezik, a lépések kicsik, megállóban a megállónál áll', TR.lines.every((l) => {
-    for (const k of ks(l)) {
-      let prev = Sziget.transitAt(l, k, 0);
-      for (let t = 0.25; t <= l.period * 2; t += 0.25) {
-        const v = Sziget.transitAt(l, k, t); if (![v.x, v.y, v.a].every(Number.isFinite)) return false;
-        if (Math.hypot(v.x - prev.x, v.y - prev.y) > l.speed * 0.25 + 2) return false;
-        if (v.at >= 0 && Math.hypot(v.x - l.stops[v.at].x, v.y - l.stops[v.at].y) > 2) return false;
-        prev = v;
-      }
-      const a = Sziget.transitAt(l, k, 7), b = Sziget.transitAt(l, k, 7 + l.period); if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-6) return false;
-    }
-    return true;
-  }));
-  check('transit: minden megállónál mindig jár jármű a periódus során (≥ DWELL mp-ig áll ott valamelyik)', TR.lines.every((l) => l.stops.every((_, idx) => { let n = 0; for (let t = 0; t < l.period; t += 1) if (ks(l).some((k) => Sziget.transitAt(l, k, t).at === idx)) n++; return n >= l.dwell - 1; })));
-  check('transit: a kezdővárosban van buszmegálló', (() => { const sp = towns.find((t) => t.rx === 0 && t.ry === 0); return bus.some((l) => l.stops.some((s) => s.town === sp.name)); })());
-  check('transit: a busz és a vonat más településeket köt össze (mindkettőnek van saját megállója), de van átszálló pont (≥ 2: mindkét fajta megálló ugyanabban a városban, ≤ 250 px-re)', (() => {
-    const bt = new Set(bus.flatMap((l) => l.stops.map((s) => s.town))), vt = new Set(vonat.flatMap((l) => l.stops.map((s) => s.town)));
-    const onlyBus = [...bt].filter((n) => !vt.has(n)), onlyTrain = [...vt].filter((n) => !bt.has(n)), both = [...bt].filter((n) => vt.has(n));
-    const near = both.filter((n) => bus.some((b) => b.stops.some((s) => s.town === n && s.hub && vonat.some((v) => v.stops.some((q) => q.town === n && q.hub && Math.hypot(q.x - s.x, q.y - s.y) <= 250)))));
-    return onlyBus.length >= 2 && onlyTrain.length >= 2 && near.length >= 2;
-  })());
-  check('transit: a busz az út jobb szélső sávjában megy (a pálya az út szélén belül, a középvonaltól távol), a vonat nem fut az út mellett (csak keresztezi)', (() => {
-    const busOk = bus.every((l) => { let n = 0, ok = 0; l.path.forEach((p) => { n++; const r = Sziget.roadDist(p.x, p.y); if (r.road && r.d <= r.road.w / 2 && r.d >= r.road.w / 2 - TR_LANE_MAX) ok++; }); return ok >= n * 0.9; });   // (a csomópontoknál és a városközpontban a sáv a kanyart levágja)
-    const far = vonat.every((l) => { let run = 0, best = 0; for (const p of l.path) { const r = Sziget.roadDist(p.x, p.y); if (r.road && r.d < r.road.w / 2 + 40) { run++; best = Math.max(best, run); } else run = 0; } return best * 24 <= 1000; });   // a (ferde) útkeresztezés ≤ ~1000 px, az út menti futás (több ezer px) nincs
-    return busOk && far;
-  })());
-  check('transit: a vonat sínje nem megy tóba / hegybe / településre (csak a saját állomásánál ér a koronghoz)', vonat.every((l) => l.path.every((p, i) => { if (i % 3) return true; if (Sziget.circlesIn(p.x, p.y, 300).some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.r)) return false; return !towns.some((t) => Math.hypot(p.x - t.x, p.y - t.y) < t.r && !l.stops.some((s) => s.town === t.name)); })));
-  check('transit: a vonat sínje a saját állomásának településén sem megy át a korong belsejében (≥ 0,95 r a középponttól)', vonat.every((l) => towns.every((t) => l.path.every((p) => Math.hypot(p.x - t.x, p.y - t.y) >= t.r * 0.95))));
-}
-check('transit: a transitNext zárt alakja egyezik a másodpercenkénti kereséssel', Sziget.transit().lines.every((l) => l.stops.every((_, idx) => { const ks = Array.from({ length: l.fleet }, (_, k) => k); for (let t = 3.3; t < l.period * 1.5; t += 4.1) { let w = 0; while (w < l.period * 2 && !ks.some((k) => Sziget.transitAt(l, k, t + w).at === idx)) w += 0.05; if (Math.abs(Sziget.transitNext(l, idx, t) - w) > 0.06) return false; } return true; })));
+// (a busz / vonat / átkelők tesztje: tests/transit.test.js)
 // --- sebességkorlát és országúti korlát-táblák ---
 {
   const roads = World.roadsNear(1500, 1500, 9000);

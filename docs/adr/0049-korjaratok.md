@@ -1,6 +1,6 @@
 # ADR-0049: Körút, körjárati busz (buszsáv) és vonat (saját sín), átszálló pontok
 
-- Állapot: Elfogadva
+- Állapot: Elfogadva (a nyomvonal, a buszsáv és a menetrend: 0050)
 - Dátum: 2026-12-25
 
 ## Kontextus
