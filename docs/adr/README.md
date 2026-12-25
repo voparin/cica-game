@@ -41,3 +41,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0034](0034-iskola-feladatok.md) | Iskolai feladatok: kép–szó, betű-vadászat, számolás képekkel; csillag, jutalom, jelvény, 2. szint (kliens-oldali) | Elfogadva | 2026-12-24 |
 | [0035](0035-strand.md) | Homokos strand: napágyak, fagyis kocsi, bérelhető vízibicikli bóják között, átöltöző fülke (egy strand a kezdőváros mellett, kliens-oldali) | Elfogadva | 2026-12-25 |
 | [0036](0036-aruhaz.md) | Áruház: nagy bolt, 5 polc, négy részleg-panel (bútor, elektro, barkács, sport), kiállítótér, szezonális készlet (kliens-oldali) | Elfogadva | 2026-12-25 |
+| [0037](0037-strand-sziget.md) | Nagyobb strand és öböl, sziget ugrálóvárral (vízibiciklivel), homokvár-építés (kliens-oldali) | Elfogadva | 2026-12-25 |

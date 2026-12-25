@@ -5036,7 +5036,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   const watch = f => { const o = { bad: 0, texts: [] }; for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText', 'ellipse', 'translate', 'quadraticCurveTo']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) o.bad++; if (m === 'fillText') o.texts.push(String(a[0])); }; try { f(); } finally { for (const m of ['fillRect', 'arc', 'moveTo', 'lineTo', 'fillText', 'ellipse', 'translate', 'quadraticCurveTo']) delete ctxStub[m]; } return o; };
   test('a strand elérhető (World.beach), a rajzlistában a napágyak, a kocsi, a bódé és a fülke ott vannak', () => {
     at(B.booth, 0, 80); const kinds = E.buildDrawList().filter(e => e.type === 'strand').map(e => e.kind);
-    return !!B && kinds.filter(k => k === 'agy').length === 6 && ['truck', 'booth', 'cabin'].every(k => kinds.includes(k));
+    return !!B && kinds.filter(k => k === 'agy').length === 9 && kinds.filter(k => k === 'var').length === 4 && ['truck', 'booth', 'cabin'].every(k => kinds.includes(k));
   });
   test('a kocsi, a bódé és a fülke szilárd (kitolják a játékost, az útkereső kerüli); a napágy nem szilárd', () => {
     const o = E.collectObstacles(B.truck.x, B.truck.y, 200); if (!B.truck || o.rects.length < 3) return false;
@@ -5105,9 +5105,31 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   test('rajz: a strand, a panelek (fagyi, bérlés) és a teljes térkép STRAND jele NaN nélkül; a súgósor a strandon a valódi E-t mutatja', () => {
     at(B.loungers[1], 0, 70); const w = watch(() => E.drawCity()); if (w.bad) return false;
     E.openIceMenu(); const w2 = watch(() => E.drawMenuPanel()); if (w2.bad || !['VANÍLIA', 'EPER', 'CSOKI', 'KÉT GOMBÓC', 'BEZÁR'].every(t => w2.texts.includes(t))) return false; E.closeList();
-    E.openRentMenu(); const w3 = watch(() => E.drawMenuPanel()); if (w3.bad || !w3.texts.includes('3 PERC') || !w3.texts.includes('BEZÁR')) return false; E.closeList();
+    E.openRentMenu(); const w3 = watch(() => E.drawMenuPanel()); if (w3.bad || !w3.texts.includes('5 PERC') || !w3.texts.includes('BEZÁR')) return false; E.closeList();
     at(B.loungers[1], 0, 20); if (!/napozás/.test(E.controlsHint())) return false;
     E.openMap(); const w4 = watch(() => E.drawFullMap()); E.closeMap(); return !w4.bad && w4.texts.includes('STRAND');
+  });
+  test('homokvár (ADR-0037): 8 lépésben épül, kész vár után csak a második E (4 mp-en belül) kezdi újra; mentett és tisztított', () => {
+    const c = B.castles[0]; at(c, 0, -60); E.castles.fill(0); if (E.beachTarget(P.x, P.y).kind !== 'var') return false;
+    for (let i = 1; i <= 8; i++) { E.onUse(); if (E.castles[0] !== i) return false; }
+    E.onUse(); if (E.castles[0] !== 8 || !/KÉSZ A VÁR/.test(E.hudMsg.text)) return false;
+    E.onUse(); if (E.castles[0] !== 0) return false;
+    E.castles[1] = 5; E.saveCastles(); const k = JSON.parse(localStorage.getItem('cica.castle')); if (k[1] !== 5) return false;
+    const d = E.cleanCastles([3, 99, -1, 'x', 7]); if (d.join() !== '3,0,0,0') return false;
+    for (let n = 0; n <= 8; n++) { E.castles[0] = n; const w = watch(() => E.drawCity()); if (w.bad) return false; }
+    E.castles.fill(0); return true;
+  });
+  test('sziget: bérlés → hajózás a szigetre → partraszállás (a bicikli kikötve áll) → ugrálóvár → vissza a biciklire; lejáratkor a partra kerül', () => {
+    const I = B.isle; P.money = 500; E.openRentMenu(); E.player.list.sel = 0; E.listConfirm(); if (!P.riding || !P.riding.ped) return false;
+    P.riding.x = I.x + I.r + 60; P.riding.y = I.y; P.x = P.riding.x; P.y = P.riding.y;
+    E.toggleVehicle(); if (!P.isle || P.riding || !E.rentalParked() || Math.hypot(P.x - I.x, P.y - I.y) > I.r) return false;
+    P.x = I.x + 4000; P.y = I.y; E.collideCoast(P, 0); if (Math.hypot(P.x - I.x, P.y - I.y) > I.r) return false;   // a szigeten a korong a világ
+    at(B.bounce, 0, 70); const t = E.beachTarget(P.x, P.y); if (!t || t.kind !== 'ugral') return false; E.onUse(); if (P.bounce == null) return false;
+    const w = watch(() => E.drawCity()); if (w.bad) return false; E.onUse(); if (P.bounce != null) return false;
+    const pk = E.rentalParked(); P.x = pk.x - 40; P.y = pk.y; P.x = I.x + I.r - 30; P.y = I.y; const t2 = E.beachTarget(pk.x - 20, pk.y); if (!t2 || t2.kind !== 'bicikli') return false;
+    t2.act(); if (!P.riding || !P.riding.ped || P.isle || E.rentalParked()) return false;
+    P.riding.x = I.x + I.r + 60; P.riding.y = I.y; E.toggleVehicle(); if (!P.isle) return false;
+    E.endRental('x'); return !P.isle && !P.riding && Math.abs(P.x - B.landing.x) < 1;
   });
   test('telefonon (568×320) a fagyi- és bérlés-panel a képen belül, a sorok ≥ 24 px', () => {
     try { window.innerWidth = 568; window.innerHeight = 320; E.resize(); E.openIceMenu(); const M = E.menuLayout(E.W, E.H); const ok1 = M.y + M.h <= E.H && M.rows.every(r => r.h >= 24); E.closeList(); E.openRentMenu(); const M2 = E.menuLayout(E.W, E.H); return ok1 && M2.y + M2.h <= E.H && M2.rows.every(r => r.h >= 24); }

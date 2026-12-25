@@ -36,8 +36,8 @@ setTouchMode(touchMode);
 function controlsHint() {
   const snow = World.seasonInfo(cycleClock()).id === 3 && !player.inHouse && !player.riding && !player.holding;
   const yt = !player.inHouse && !player.riding && !menuActive() ? yardTarget(player.x, player.y) : null;   // az udvaron az E az ágyást / állatot / ládát használja (ezt mutatja a súgó is)
-  const bt = !player.inHouse && !player.riding && !menuActive() && player.lounge == null ? beachTarget(player.x, player.y) : null;   // a strandon az E a napágyat / kocsit / bérlést / fülkét használja
-  const act = menuActive() ? 'kiválasztott sor' : player.lounge != null ? 'felkelés' : bt ? ({ agy: 'napozás', fagyi: 'fagyi', berles: 'vízibicikli', fulke: 'átöltözés' })[bt.kind] : yt ? (yt.kind === 'plot' ? 'ágyás' : yt.kind === 'animal' ? 'állat' : 'takarmány')
+  const bt = !player.inHouse && !player.riding && !menuActive() && player.lounge == null && player.bounce == null ? beachTarget(player.x, player.y) : null;   // a strandon az E a napágyat / kocsit / bérlést / fülkét használja
+  const act = menuActive() ? 'kiválasztott sor' : player.lounge != null ? 'felkelés' : bt ? ({ agy: 'napozás', fagyi: 'fagyi', berles: 'vízibicikli', fulke: 'átöltözés', var: 'homokvár', ugral: 'ugrálás', bicikli: 'vissza a biciklire' })[bt.kind] : yt ? (yt.kind === 'plot' ? 'ágyás' : yt.kind === 'animal' ? 'állat' : 'takarmány')
     : isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
@@ -163,9 +163,12 @@ const COAST_MARGIN = 60;         // a mozgás ennyivel a part (World.islandBound
 const ISLE = World.islandBounds();
 const COAST_X0 = ISLE.x0 + COAST_MARGIN, COAST_Y0 = ISLE.y0 + COAST_MARGIN, COAST_X1 = ISLE.x1 - COAST_MARGIN, COAST_Y1 = ISLE.y1 - COAST_MARGIN;
 // a (x,y)-hoz legközelebbi bejárható szigeti pont (a benti pont önmaga)
-function clampToIsland(x, y) { return { x: Math.max(COAST_X0, Math.min(COAST_X1, x)), y: Math.max(COAST_Y0, Math.min(COAST_Y1, y)) }; }
+function clampToIsland(x, y) {
+  if (player.isle) { const b = World.beach(), I = b && b.isle; if (I) { const d = Math.hypot(x - I.x, y - I.y), r = I.r - 18; return d <= r ? { x, y } : { x: I.x + (x - I.x) * r / d, y: I.y + (y - I.y) * r / d }; } }   // a szigeten a sziget korongja a világ (ADR-0037)
+  return { x: Math.max(COAST_X0, Math.min(COAST_X1, x)), y: Math.max(COAST_Y0, Math.min(COAST_Y1, y)) };
+}
 // a part előtti sávban vagy a tengeren van-e (fél px tűréssel: a clampToIsland pontja biztosan szabad)
-function pastCoast(x, y) { return x < COAST_X0 - 0.5 || x > COAST_X1 + 0.5 || y < COAST_Y0 - 0.5 || y > COAST_Y1 + 0.5; }
+function pastCoast(x, y) { if (player.isle) return false; return x < COAST_X0 - 0.5 || x > COAST_X1 + 0.5 || y < COAST_Y0 - 0.5 || y > COAST_Y1 + 0.5; }
 // láthatatlan fal: a játékost / járművet visszateszi a szigetre; a többi kitolás UTÁN hívandó. dt > 0 (vezetés): a jármű a
 // partnak hajtva megáll, a part mentén csúszva alig lassul (a sebesség partra merőleges része számít)
 function collideCoast(p, dt) {
@@ -616,25 +619,64 @@ const BEACH_R = 700, BEACH_ICE = Object.freeze([
   { id: 'fagyi_c', label: 'CSOKI', price: 70, scoops: ['#7b4a2c'] }, { id: 'fagyi_k', label: 'KÉT GOMBÓC', price: 110, scoops: ['#ff9fc0', '#7b4a2c'] },
 ]);
 const ICE_IDS = BEACH_ICE.map(r => r.id), isIce = n => ICE_IDS.includes(n);
-const RENT_PRICE = 100, RENT_TIME = 180, ICE_EAT = 4;     // bérlés: 100 Ft, 3 perc; a fagyi 4 mp alatt elfogy
+const RENT_PRICE = 100, RENT_TIME = 300, ICE_EAT = 4;     // bérlés: 100 Ft, 3 perc; a fagyi 4 mp alatt elfogy
 let rental = null, iceT0 = 0;                              // rental = { until } (a vízibicikli), iceT0 = a fagyi felvételének ideje
 const beach = () => World.beach();
-function beachNear(x, y, r = BEACH_R) { const b = beach(); return b && Math.abs(x - (b.sand.x0 + b.sand.x1) / 2) < r + 330 && Math.abs(y - b.sc) < r + 330 ? b : null; }
+function beachNear(x, y, r = BEACH_R) { const b = beach(); return b && Math.abs(x - (b.sand.x0 + b.sand.x1) / 2) < r + 330 && Math.abs(y - b.sc) < r + 520 ? b : null; }
 const beachSolidCache = new WeakMap();
 function beachSolids(b) {                                  // a szilárd építmények (kocsi, bódé, fülke) – ugyanaz a téglalap, mint a rajzé
-  let r = beachSolidCache.get(b); if (!r) beachSolidCache.set(b, r = [b.truck, b.booth, b.cabin]);
+  let r = beachSolidCache.get(b); if (!r) beachSolidCache.set(b, r = [b.truck, b.booth, b.cabin, ...b.castles.map(c => ({ x: c.x, y: c.y, w: 70, h: 70 })), b.bounce]);
   return r;
 }
 // ---- zónák az E-hez: { kind, i, d (a szélétől mért táv), act } a legközelebbi, ha elég közel van ----
 function beachTarget(px, py) {
-  const b = beachNear(px, py, 120); if (!b) return null;
+  const b = beach(); if (!b) return null;
   let best = null, bd = 44;
   const pick = (d, o) => { if (d < bd) { bd = d; best = o; } };
+  if (Math.hypot(px - b.isle.x, py - b.isle.y) < b.isle.r + 60) {                  // a szigeten: ugrálóvár, a kikötött vízibicikli
+    pick(edgeDist(b.bounce, px, py), { kind: 'ugral', act: startBounce });
+    if (rental && rental.parked) pick(Math.hypot(px - rental.parked.x, py - rental.parked.y) - 60, { kind: 'bicikli', act: boardParked });
+    return best;
+  }
+  if (!beachNear(px, py, 120)) return null;
+  b.castles.forEach((c, i) => pick(edgeDist({ x: c.x, y: c.y, w: 70, h: 70 }, px, py), { kind: 'var', i, act: () => buildCastle(i) }));
   b.loungers.forEach((l, i) => pick(edgeDist(l, px, py) - 4, { kind: 'agy', i, act: () => lieDown(i) }));
   pick(edgeDist(b.truck, px, py), { kind: 'fagyi', act: openIceMenu });
   pick(edgeDist(b.booth, px, py), { kind: 'berles', act: openRentMenu });
   pick(edgeDist(b.cabin, px, py), { kind: 'fulke', act: openCabin });
   return best;
+}
+// ---- homokvár (ADR-0037): 4 telek a parton, mindegyiken 8 lépésben nagy vár; helyi, mentett ----
+const CASTLE_KEY = 'cica.castle', CASTLE_MAX = 8, CASTLE_STEPS = ['DOMB', 'FAL', 'TORNYOK', 'MAGAS TORNYOK', 'VÁRTORONY', 'KAPU', 'ZÁSZLÓK', 'ÁROK – KÉSZ A VÁR!'];
+const cleanCastles = v => Array.from({ length: 4 }, (_, i) => (Array.isArray(v) && Number.isInteger(v[i]) && v[i] >= 0 && v[i] <= CASTLE_MAX ? v[i] : 0));
+let castles = cleanCastles(null), castleAsk = { i: -1, t: -9 };
+try { if (typeof localStorage !== 'undefined') castles = cleanCastles(JSON.parse(localStorage.getItem(CASTLE_KEY) || 'null')); } catch (e) { /* nincs mentés */ }
+function saveCastles() { try { if (typeof localStorage !== 'undefined') localStorage.setItem(CASTLE_KEY, JSON.stringify(castles)); } catch (e) { /* nem baj */ } }
+function buildCastle(i) {
+  if (!(i >= 0 && i < castles.length)) return;
+  if (castles[i] >= CASTLE_MAX) {                          // kész: nem rombolunk véletlenül – másodszor (4 mp-en belül) kezdünk újat
+    if (castleAsk.i === i && time - castleAsk.t < 4) { castles[i] = 0; castleAsk.i = -1; saveCastles(); showMsg('ÚJ HOMOKVÁR – KEZDD ELÖLRŐL!'); }
+    else { castleAsk = { i, t: time }; showMsg('KÉSZ A VÁR! 🏰  ÚJAT? MÉG EGYSZER E', 3.5); }
+    return;
+  }
+  castles[i]++; saveCastles(); showMsg(`🏖 ${CASTLE_STEPS[castles[i] - 1]}  (${castles[i]}/${CASTLE_MAX})`, 2.5);
+}
+// ---- sziget: ugrálóvár, partraszállás ----
+function startBounce() { const b = beach(); if (!b) return; player.bounce = time; player.x = b.bounce.x; player.y = b.bounce.y + 8; player.a = Math.PI / 2; navClear(); showMsg('BOING! BOING!  (mozdulj a leszálláshoz)'); }
+function endBounce() { if (player.bounce == null) return; const b = beach(); player.bounce = null; if (b) { player.x = b.bounce.x; player.y = b.bounce.y + b.bounce.h / 2 + 26; } }
+const bounceLift = () => (player.bounce == null ? 0 : 16 + Math.abs(Math.sin((time - player.bounce) * 6)) * 44);
+function landOnIsle(v) {                                   // a vízibiciklivel a szigetre: a bicikli a vízben kikötve marad, a játékos a partra száll
+  const b = beach(), I = b && b.isle; if (!I || !rental) return false;
+  const d = Math.hypot(v.x - I.x, v.y - I.y); if (d > I.r + 130) return false;
+  const k = (I.r - 40) / Math.max(1, d);
+  v.speed = 0; rental.parked = { x: v.x, y: v.y, a: v.a, color: v.color };
+  player.isle = true; player.riding = null; player.x = I.x + (v.x - I.x) * k; player.y = I.y + (v.y - I.y) * k; navClear();
+  showMsg('A SZIGETEN VAGY! 🏝  ugrálóvár: E', 3.5); return true;
+}
+function boardParked() {
+  if (!rental || !rental.parked) return;
+  const p = rental.parked; player.riding = { x: p.x, y: p.y, angle: p.a, a: p.a, speed: 0, kind: 'csonak', ped: true, color: p.color, id: 'rent' };
+  player.x = p.x; player.y = p.y; player.a = p.a; player.isle = false; rental.parked = null; navClear();
 }
 // ---- napozás ----
 function lieDown(i) {
@@ -646,7 +688,7 @@ function getUp() { if (player.lounge == null) return; const b = beach(), l = b &
 function openList(kind, title, rows) { player.list = { kind, title, rows, sel: rows.length - 1 }; navClear(); }   // a BEZÁR soron indul: a szokásos második E zár
 function closeList() { player.list = null; }
 function openIceMenu() { openList('fagyi', 'FAGYI', [...BEACH_ICE.map(r => ({ id: r.id, label: r.label, price: r.price })), { id: '', label: 'BEZÁR' }]); }
-function openRentMenu() { openList('berles', 'VÍZIBICIKLI', [{ id: 'bicikli', label: '3 PERC', price: RENT_PRICE }, { id: '', label: 'BEZÁR' }]); }
+function openRentMenu() { openList('berles', 'VÍZIBICIKLI', [{ id: 'bicikli', label: '5 PERC', price: RENT_PRICE }, { id: '', label: 'BEZÁR' }]); }
 function listConfirm() {
   const L = player.list; if (!L) return; const row = L.rows[L.sel];
   if (!row || !row.id) { closeList(); return; }
@@ -678,16 +720,17 @@ function rentPedal() {
   rental = { until: time + RENT_TIME };
   const v = { x: b.spawn.x, y: b.spawn.y, angle: b.spawn.a, a: b.spawn.a, speed: 0, kind: 'csonak', ped: true, color: '#ff8fb8', id: 'rent' };
   player.x = v.x; player.y = v.y; player.a = v.a; player.riding = v; navClear();
-  return { ok: true, msg: 'JÓ SZÓRAKOZÁST! 3 PERC' };
+  return { ok: true, msg: 'JÓ SZÓRAKOZÁST! 5 PERC – A SZIGETRE IS ELHAJÓZHATSZ' };
 }
 function endRental(msg) {                                   // vége: a bicikli visszamegy a mólóhoz, a játékos a partra kerül (nincs büntetés)
   const b = beach(); rental = null;
+  if (player.isle) { endBounce(); player.isle = false; if (b) { player.x = b.landing.x; player.y = b.landing.y; } navClear(); }   // a szigetről a partra vissza
   if (player.riding && player.riding.ped) { player.riding = null; if (b) { player.x = b.landing.x; player.y = b.landing.y; } navClear(); }
   if (msg) showMsg(msg, 3.5);
 }
 function rentalTick() {
   if (!rental) return;
-  if (!(player.riding && player.riding.ped)) { rental = null; return; }   // másképp kiszállt (pl. újratöltés): a bérlés megszűnik
+  if (!(player.riding && player.riding.ped) && !(rental.parked && player.isle)) { rental = null; player.isle = false; return; }   // másképp kiszállt (pl. újratöltés): a bérlés megszűnik
   if (time >= rental.until) endRental('AZ IDŐ LEJÁRT – A BICIKLI VISSZAMENT');
 }
 const rentalLeft = () => (rental ? Math.max(0, Math.ceil(rental.until - time)) : 0);
@@ -706,7 +749,13 @@ function movePedal(v, dx, dy, dt) {                        // a bója-keretben m
 }
 // ---- rajz ----
 const SAND_BEACH = '#f0dca4', SAND_WET = '#d9c58a';
+function drawIsleGround() {
+  const b = beach(); if (!b || Math.hypot(player.x - b.isle.x, player.y - b.isle.y) > 1000) return;
+  const I = b.isle, sn = snowCover(cycleClock()), pts = [], ring = (r, col) => { const q = []; for (let k = 0; k < 28; k++) { const a = k * Math.PI / 14; q.push(worldToScreen(I.x + Math.cos(a) * r, I.y + Math.sin(a) * r)); } ctx.fillStyle = col; ctx.beginPath(); q.forEach((c, k) => k ? ctx.lineTo(c[0], c[1]) : ctx.moveTo(c[0], c[1])); ctx.closePath(); ctx.fill(); };
+  ring(I.r + 22, 'rgba(255,255,255,0.35)'); ring(I.r + 8, '#bfe6f0'); ring(I.r, mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn)); ring(I.r - 55, mixHex('#9fd58a', SNOW_SAND, 0.8 * sn));
+}
 function drawBeachGround() {
+  drawIsleGround();
   const b = beachNear(player.x, player.y); if (!b) return;
   const sn = snowCover(cycleClock()), sand = mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn), wet = mixHex(SAND_WET, SNOW_SAND, 0.8 * sn), S = b.sand;
   fillIsoPoly(rectPoly((S.x0 + S.x1) / 2, (S.y0 + S.y1) / 2, S.x1 - S.x0, S.y1 - S.y0), sand);
@@ -730,9 +779,18 @@ function drawBeachGround() {
   }
 }
 function pushBeachItems(list, R) {
+  pushIsleItems(list);
   const b = beachNear(player.x, player.y, R); if (!b) return;
   b.loungers.forEach((l, i) => list.push({ type: 'strand', kind: 'agy', l, occ: player.lounge === i, wx: l.x, wy: l.y, key: depthKey(l.x, l.y) }));
   for (const k of ['truck', 'booth', 'cabin']) { const o = b[k]; list.push({ type: 'strand', kind: k, o, wx: o.x, wy: o.y, key: depthKey(o.x, o.y) }); }
+  b.castles.forEach((c, i) => list.push({ type: 'strand', kind: 'var', o: c, n: castles[i], wx: c.x, wy: c.y, key: depthKey(c.x, c.y) }));
+}
+function pushIsleItems(list) {                              // a sziget: ugrálóvár, pálmák, a kikötött vízibicikli
+  const b = beach(); if (!b || Math.hypot(player.x - b.isle.x, player.y - b.isle.y) > 900) return;
+  const I = b.isle, o = b.bounce;
+  list.push({ type: 'strand', kind: 'ugral', o, wx: o.x, wy: o.y, key: depthKey(o.x, o.y) });
+  [[-100, 30], [95, 55], [-40, 100], [60, -90], [-110, -50]].forEach(([dx, dy], i) => list.push({ type: 'strand', kind: 'palm', i, wx: I.x + dx, wy: I.y + dy, key: depthKey(I.x + dx, I.y + dy) }));
+  if (rental && rental.parked) { const p = rental.parked; list.push({ type: 'boat', ped: true, wx: p.x, wy: p.y, a: p.a, color: p.color, name: '', key: depthKey(p.x, p.y) }); }
 }
 function boxPts(o, z0, z1) {                                // egy téglalap-test négy sarka a talajon (z0) és a tetőn (z1)
   const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y0 = o.y - o.h / 2, y1 = o.y + o.h / 2;
@@ -791,7 +849,56 @@ function drawCabin(e) {
   ctx.fillStyle = '#7fc4e8'; ctx.fillRect(dx - 11, dy - 36, 22, 36); ctx.fillStyle = '#5aa0c8'; for (let i = 0; i < 4; i++) ctx.fillRect(dx - 10 + i * 6, dy - 36, 2, 36);
   const [tx, ty] = worldToScreen(o.x, o.y + o.h / 2, 24); ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ÁTÖLTÖZŐ', tx, ty + 12);
 }
-function drawStrand(sx, sy, e) { if (e.kind === 'agy') drawLounger(e); else if (e.kind === 'truck') drawIceTruck(e); else if (e.kind === 'booth') drawBooth(e); else if (e.kind === 'cabin') drawCabin(e); }
+// homokvár: a lépések (0..8) szerint nő – domb, fal, tornyok, magas tornyok, vártorony, kapu, zászlók, árok
+function drawSandCastle(e) {
+  const o = e.o, n = e.n || 0, W0 = '#e8cf8c', R0 = '#f2dfa6';
+  if (n >= 8) fillIsoPoly(rectPoly(o.x, o.y, 98, 98), '#5fb4dc');                                      // árok
+  fillIsoPoly(rectPoly(o.x, o.y, n >= 8 ? 78 : 90, n >= 8 ? 78 : 90), '#dcc387');                      // taposott homok
+  if (n === 0) {                                                                                       // üres telek: vödör + lapát
+    const [bx, by] = worldToScreen(o.x, o.y);
+    ctx.fillStyle = '#e0453a'; ctx.beginPath(); ctx.moveTo(bx - 9, by - 14); ctx.lineTo(bx + 9, by - 14); ctx.lineTo(bx + 6, by); ctx.lineTo(bx - 6, by); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#4fa8e0'; ctx.fillRect(bx + 14, by - 18, 3, 18); ctx.fillRect(bx + 11, by - 22, 9, 5);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('HOMOKVÁR', bx, by + 16);
+    return;
+  }
+  const box = (cx, cy, w, h, z, wall, roof) => drawBoxSolid({ x: cx, y: cy, w, h }, z, wall, roof);
+  if (n === 1) box(o.x, o.y, 64, 64, 14, W0, R0);
+  if (n >= 2) box(o.x, o.y, 78, 78, 20, W0, R0);
+  const th = n >= 4 ? 50 : 36, tw = 22, c = 33;
+  if (n >= 3) for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    box(o.x + dx * c, o.y + dy * c, tw, tw, th, W0, R0);
+    if (n >= 4) { const [tx, ty] = worldToScreen(o.x + dx * c, o.y + dy * c, th); ctx.fillStyle = '#c4a35a'; ctx.beginPath(); ctx.moveTo(tx - 12, ty); ctx.lineTo(tx + 12, ty); ctx.lineTo(tx, ty - 14); ctx.closePath(); ctx.fill(); }
+  }
+  if (n >= 5) box(o.x, o.y, 34, 34, 64, '#efd699', '#f8e8b8');
+  if (n >= 6) { const [gx, gy] = worldToScreen(o.x - 39, o.y, 0); ctx.fillStyle = '#7a5a2a'; ctx.fillRect(gx - 8, gy - 20, 16, 20); ctx.beginPath(); ctx.arc(gx, gy - 20, 8, Math.PI, 0); ctx.fill(); }
+  if (n >= 7) for (const [dx, dy, z] of [[-1, 1, th + 14], [1, 1, th + 14], [0, 0, 82]]) {
+    const [fx, fy] = worldToScreen(o.x + dx * c, o.y + dy * c, z), w = Math.sin(time * 4 + dx) * 2;
+    ctx.strokeStyle = '#6b4a2c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 16); ctx.stroke();
+    ctx.fillStyle = dx ? '#e0453a' : '#4fa8e0'; ctx.beginPath(); ctx.moveTo(fx, fy - 16); ctx.lineTo(fx + 12 + w, fy - 12); ctx.lineTo(fx, fy - 8); ctx.closePath(); ctx.fill();
+  }
+  if (n >= 8) { const [sx, sy] = worldToScreen(o.x, o.y + 54); ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('⭐', sx, sy); }
+}
+// vízi ugrálóvár: felfújható, pasztell tornyokkal, a közepén a ugráló felület
+function drawBounceCastle(e) {
+  const o = e.o, t = time;
+  fillIsoPoly(rectPoly(o.x, o.y, o.w + 14, o.h + 14), '#5fb4dc');                                      // a ugrálóvár alatti víz-/gumi-párna
+  drawBoxSolid({ x: o.x, y: o.y, w: o.w, h: o.h }, 14, '#ff9fc0', '#ffd0e0', 0.12);
+  for (const [dx, dy, col] of [[-1, -1, '#f7d046'], [1, -1, '#4fb8d8'], [-1, 1, '#8fd18f'], [1, 1, '#c79bf2']]) {
+    const [tx, ty] = worldToScreen(o.x + dx * (o.w / 2 - 8), o.y + dy * (o.h / 2 - 8), 14);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(tx, ty - 18, 13, 26, 0, 0, Math.PI * 2); ctx.fill();                     // felfújt torony
+    ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.beginPath(); ctx.ellipse(tx - 4, ty - 26, 3, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e0453a'; ctx.beginPath(); ctx.moveTo(tx - 6, ty - 42); ctx.lineTo(tx + 6, ty - 42); ctx.lineTo(tx, ty - 56 + Math.sin(t * 3 + dx) * 1.5); ctx.closePath(); ctx.fill();
+  }
+  const [cx, cy] = worldToScreen(o.x, o.y + o.h / 2, 8); ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('UGRÁLÓVÁR', cx, cy + 14);
+}
+function drawPalm(sx, sy, i) {
+  const sw = Math.sin(time * 1.6 + i) * 3;
+  ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(sx, sy + 2, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#8a5a2c'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + 6, sy - 28, sx + sw, sy - 56); ctx.stroke();
+  ctx.fillStyle = '#3fa05a'; for (const a of [-2.6, -1.9, -1.2, -0.5, 0.2]) { ctx.beginPath(); ctx.ellipse(sx + sw + Math.cos(a) * 14, sy - 58 + Math.sin(a) * 8 + 4, 15, 4.5, a * 0.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.fillStyle = '#6b4a22'; ctx.beginPath(); ctx.arc(sx + sw - 3, sy - 52, 3, 0, Math.PI * 2); ctx.arc(sx + sw + 4, sy - 51, 3, 0, Math.PI * 2); ctx.fill();
+}
+function drawStrand(sx, sy, e) { if (e.kind === 'var') drawSandCastle(e); else if (e.kind === 'ugral') drawBounceCastle(e); else if (e.kind === 'palm') drawPalm(sx, sy, e.i); else if (e.kind === 'agy') drawLounger(e); else if (e.kind === 'truck') drawIceTruck(e); else if (e.kind === 'booth') drawBooth(e); else if (e.kind === 'cabin') drawCabin(e); }
 // a vízibicikli: pasztell test, csíkos napellenző, elöl hattyúfej; a pedálkerekek menet közben forognak (flags.icon: kis jelkép, víz nélkül)
 function drawPedalBoat(sx, sy, a, color, name, flags) {
   flags = flags || {}; const L = 60, Wd = 34, Z = 10, seed = flags.seed || 0, bob = flags.icon ? 0 : boatBob(seed), body = color || '#ff8fb8';
@@ -1545,6 +1652,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
 function updatePlayer(dt) {
   if (player.riding || player.inHouse) return;        // vezetés közben / házban nem gyalogos
   if (player.lounge != null) { if (anyArrow() || nav.goal) getUp(); else return; }   // napozás: mozdulatra felkel
+  if (player.bounce != null) { if (anyArrow() || nav.goal) endBounce(); else return; }   // ugrálóvár: mozdulatra leszáll
   if (player.list || player.clothesOpen) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) { closeList(); closeClothes(); } else return; }   // a panelnél áll a játékos
   if (player.seedPlot != null && player.seedYard != null) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeSeedMenu(); else return; }   // a vetőmag-menünél áll a játékos (fel/le a menüt lépteti)
   let dx = 0, dy = 0;
@@ -1785,10 +1893,11 @@ function checkTrafficHits(dt) {
 }
 
 function toggleVehicle() {
-  if (player.inHouse) return;                             // házban nincs jármű
+  if (player.inHouse) return;
+  if (player.isle) return;                                // a szigeten a bicikli kikötve áll (az E-t a beachTarget kezeli)                             // házban nincs jármű
   if (player.riding) {                                    // kiszállás a jármű mellé
     const v = player.riding;
-    if (v.ped) { endRental('A BICIKLI VISSZAMENT A MÓLÓHOZ'); return; }   // a bérelt vízibicikli: vissza a mólóhoz (ADR-0035)
+    if (v.ped) { if (!landOnIsle(v)) endRental('A BICIKLI VISSZAMENT A MÓLÓHOZ'); return; }   // a bérelt vízibicikli: vissza a mólóhoz (ADR-0035)
     if (v.kind === 'csonak') {                            // csónakból csak a part közelében: a legközelebbi szabad parti pontra
       // csak olyan parti pontra szállunk ki, ahonnan a csónak (a testétől mérve) újra elérhető: a vehicleReach-csel, mint a beszállás
       const s = World.nearestShore(v.x, v.y, BOAT_EXIT, (px, py) => vehicleReach(v, px, py) < BOAT_LAND);
@@ -1921,6 +2030,7 @@ function hangOrnament(seed) {
 function onUse() {
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
+  if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
   if (!player.inHouse && isIce(player.holding)) { player.holding = ''; showMsg('MEGETTED, FINOM VOLT!'); return; }   // a fagyi az E-vel is elfogy                                   // nyitott térképnél a játék áll
   if (player.inHouse) {
     if (player.inBed || player.eating) return;           // alvás / evés alatt nincs más
@@ -3394,7 +3504,7 @@ function buildDrawList() {
     list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, ped: !!player.riding.ped, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
     list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, boat: vt === 'boat', hold: player.holding, outfit: outfitCode() });
   } else if (player.lounge == null) {                    // napozás közben a napágy rajzolja a fekvő játékost
-    list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding, outfit: outfitCode() });
+    list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding, outfit: outfitCode(), lift: bounceLift() });
   }
   list.sort((a, b) => a.key - b.key);
   return list;
@@ -4414,7 +4524,7 @@ function drawCity() {
     else if (e.rider && e.boat) drawPerson(sx, sy - 6 + boatBob(e.wx * 0.013 + e.wy * 0.007), e.a, e.color, e.name, e.hold, null, e.outfit);   // a csónakban ülő: a padon, ringva
     else if (e.rider) drawPerson(sx, sy - 14, e.a, e.color, e.name, e.hold, null, e.outfit);   // a járművön ülő: feljebb, hogy kilátszódjon
     else {
-      drawPerson(sx, sy, e.a, e.color, e.name, e.hold, null, e.outfit);
+      drawPerson(sx, sy - (e.lift || 0), e.a, e.color, e.name, e.hold, null, e.outfit);
       if (e.bed) { ctx.fillStyle = '#cfe'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('alszik', sx, sy + 16); }
     }
   }
@@ -5585,7 +5695,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, furnKeys, inStock, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

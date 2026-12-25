@@ -11,6 +11,14 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.36.0 – 2026-12-25
+
+- Új: sokkal nagyobb strand és bóják közti öböl, hosszabb móló, 9 napágy.
+- Új: sziget az öbölben, vízibiciklivel hajózható; pálmák és ugrálóvár (E = ugrálás).
+- Új: homokvár-építés – 4 telek, mindegyiken 8 lépésben nagy vár (tornyok, kapu, zászlók, árok); mentett.
+- Változás: a vízibicikli-bérlés 5 perc; a szigeten a bicikli kikötve vár.
+- Megjegyzés: nincs szerverváltozás (ADR-0037).
+
 ## 0.35.0 – 2026-12-25
 
 - Új: a bolt áruház lett – nagyobb szoba, világos kockás padló, valódi polcok táblákkal (ZÖLDSÉG, FRISS, PÉKÁRU, GYÜMÖLCS, TEJ).
