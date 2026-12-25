@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.41.1 – 2026-12-25
+
+- Takarítás: a kikapcsolt kinti tanyaudvar kódja törölve (ADR-0044); a játék viselkedése nem változik.
+
 ## 0.41.0 – 2026-12-25
 
 - Új: iskola-zóna – az iskolák előtt zebra (fehér csíkok az úton) és „gyerekek” figyelmeztető tábla mindkét irányból.

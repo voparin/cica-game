@@ -4692,61 +4692,6 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   G.player.inHouse = null; try { rafCb && rafCb(32); return true; } catch (e) { console.error(e); return false; }
 })());
 
-// --- tanyaudvar (ADR-0030): rajzlista, áttetsző ház, a teljes kép ---
-{
-  const Wd = globalThis.World || require('../world.js');
-  const falu = Wd.townsOnIsland().find(t => t.kind === 'falu'), ház = Wd.housesIn(falu.x, falu.y, 400).find(h => h.type === 'tanya' && Wd.farmyardOf(h)), Y = Wd.farmyardOf(ház);
-  const be = (x, y) => { G.player.inHouse = null; G.player.riding = null; G.player.x = x; G.player.y = y; };
-  G.setYards(true);   // a kinti udvar alapból ki van kapcsolva (ADR-0038), a kód tesztelt marad
-  check('tanyaudvar: a rajzlista kerítést, 3 állatot, takarmányládát tartalmaz, rendezve', (() => {
-    be((Y.x0 + Y.x1) / 2, Y.y1 + 60);
-    const list = G.buildDrawList(), n = (t) => list.filter(e => e.type === t).length;
-    let sorted = true; for (let i = 1; i < list.length; i++) if (list[i].key < list[i - 1].key) sorted = false;
-    return n('tkerites') >= 20 && n('tallat') >= 3 && n('tetet') >= 1 && sorted;
-  })());
-  check('tanyaudvar: az elvetett ágyás növényként a rajzlistába kerül, az üres nem', (() => {
-    be((Y.x0 + Y.x1) / 2, Y.y1 + 60);
-    for (const k of Object.keys(G.farm)) delete G.farm[k];
-    for (let i = 0; i < 60; i++) rafCb(now += 50);   // a korábbi tesztek látvány-jelzése lejár
-    const db = () => G.buildDrawList().filter(e => e.type === 'tnoveny').length, elotte = db();
-    G.sow(ház.seed, 5, 'repa');
-    const utana = db(); delete G.farm[ház.seed];
-    return elotte === 0 && utana === 1;
-  })());
-  check('tanyaudvar: az állatok kószálnak (az idővel változik a helyük), a karámon belül maradnak, determinisztikusak', (() => {
-    let moved = 0;
-    for (let i = 0; i < 3; i++) for (let k = 0; k < 400; k++) {
-      const t = k * 7.3, a = G.yardAnimalPos(Y, i, t), b = G.yardAnimalPos(Y, i, t);
-      if (a.x !== b.x || a.y !== b.y || !Number.isFinite(a.x) || !Number.isFinite(a.y)) return false;
-      if (Math.abs(a.x - Y.pen.x) > Y.pen.w / 2 || Math.abs(a.y - Y.pen.y) > Y.pen.h / 2) return false;
-      if (k && Math.hypot(a.x - G.yardAnimalPos(Y, i, t - 7.3).x, a.y - G.yardAnimalPos(Y, i, t - 7.3).y) > 0.5) moved++;
-    }
-    return moved > 600 && Number.isFinite(G.yardAnimalPos(Y, 0, NaN).x) && G.yardAnimalPos(Y, 2, 5).cow === true;
-  })());
-  check('tanyaudvar: a ház áttetsző, ha az udvarban állsz, kint nem', (() => {
-    be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2); const bent = G.houseGhost(ház);
-    be((Y.x0 + Y.x1) / 2, Y.y1 + 400); return bent && !G.houseGhost(ház);
-  })());
-  check('tanyaudvar: a kerítés kitol, a kapu rése szabad (gyalogosan átfér)', (() => {
-    const f = Y.fence.find(f => f.y1 === f.y2 && f.y1 === Y.y0), mx = (f.x1 + f.x2) / 2;   // az északi (kapu nélküli) fal
-    const p = { x: mx, y: Y.y0 + 1 }; G.collideFences(p, 8);
-    const g = { x: Y.gate.x, y: Y.gate.y }; G.collideFences(g, 8);
-    return Math.abs(p.y - Y.y0) >= 8 && Math.hypot(g.x - Y.gate.x, g.y - Y.gate.y) < 0.01;
-  })());
-  check('tanyaudvar: a kerítés akadály az útkeresőnek, de a kapun át a belső ágyáshoz út vezet', (() => {
-    const z = Y.plots[2], sx = Y.out < 0 ? Y.x0 - 80 : Y.x1 + 80, sy = Y.gate.y;
-    const blockedFence = G.blockedAt((Y.x0 + Y.x1) / 2, Y.y0, 12), blockedGate = G.blockedAt(Y.gate.x, Y.gate.y, 12);
-    const path = G.findPath(sx, sy, z.x, z.y, 12);
-    return blockedFence && !blockedGate && !!path && path.length > 0;
-  })());
-  check('tanyaudvar: a teljes kép (talaj, kerítés, állatok) hibátlanul lefut, 4K-n gyors', (() => {
-    be((Y.x0 + Y.x1) / 2, (Y.y0 + Y.y1) / 2);
-    const t0 = performance.now(); for (let i = 0; i < 20; i++) G.drawCity(); const ms = (performance.now() - t0) / 20;
-    console.log(`  (tanyaudvar: drawCity ${ms.toFixed(2)} ms)`); return ms < 40;
-  })());
-  be(SP.x, SP.y); G.setYards(false);
-}
-
 // --- ruhák (ADR-0031): vásárlás, viselés, mentés, hálózat, rajz ---
 (() => {
   const E = G, P = E.player;
@@ -5335,7 +5280,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
   test('a tanya belseje a teljes képernyős gazdaság-szoba (farm), a kinti udvar ki van kapcsolva', () => {
     const falu = World.townsOnIsland().find(t => t.kind === 'falu'), h = World.housesIn(falu.x, falu.y, 400).find(x => x.type === 'tanya');
-    E.enterHouse(h); const r = P.inHouse, F = E.farmLayout(r.rw, r.rh), ok = !!r.room.farm && F.plots.length === 6 && F.coop.length === 2 && r.rw >= 520 && r.rw <= 640 && E.yardsNear(h.x, h.y, 300).length === 0 && !E.houseGhost(h);
+    E.enterHouse(h); const r = P.inHouse, F = E.farmLayout(r.rw, r.rh), ok = !!r.room.farm && F.plots.length === 6 && F.coop.length === 2 && r.rw >= 520 && r.rw <= 640;
     E.leaveHouse(); return ok;
   });
 })();
