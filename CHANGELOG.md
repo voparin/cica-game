@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.45.0 – 2026-12-25
+
+- Nagyobb települések: a falvak felében étterem is áll, a falvak (sugár 270–350) és a városok több házat kapnak (új lakóházak, hiányzó iskola / iroda / bolt); a falu továbbra is pontosan 2 tanyás (ADR-0048). Figyelem: a falvak sugara változott, ezért a falusi házhoz kötött régi mentés (tanya, hűtő, otthon) másik házra kerülhet.
+
 ## 0.44.1 – 2026-12-25
 
 - Javítás: több étterem – minden szigeti városban van (a kezdővárosban is; ahol nem volt kit átalakítani, új ház épül), így a települések ~60%-ában áll étterem (eddig sehol); a gyárak száma a nagyobb városokban 3-ról 2-re csökkent (ADR-0048).

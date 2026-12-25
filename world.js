@@ -22,7 +22,7 @@
     NODE_U_MIN: 0.3, NODE_U_MAX: 0.7,     // a régió csomópontjának eltolása a régión belül (x és y külön)
     TOWN_PAIR_PROB: 1, TOWN_ODD_PROB: 0.15,   // páros (rx+ry) régió mindig város, páratlan 15%
     TOWN_R_MIN: 380, TOWN_R_MAX: 520,     // a város sugara
-    VILLAGE_R_MIN: 220, VILLAGE_R_MAX: 300, VILLAGE_PROB: 0.4,   // a falu sugara; a települések ekkora része falu
+    VILLAGE_R_MIN: 270, VILLAGE_R_MAX: 350, VILLAGE_PROB: 0.4,   // a falu sugara; a települések ekkora része falu
     ROAD_EAST_PROB: 1, ROAD_SOUTH_PROB: 0.6,  // keleti él mindig, déli él 60%
     BEZIER_OFFSET: 0.25,                  // a Bézier vezérpont-eltolás legfeljebb ennyi · az út hossza
     SAMPLE: 40,                           // útmintavétel
@@ -591,7 +591,7 @@
     // ÚJ ház a település szabad helyére (ADR-0048: étterem minden második településen): a központhoz legközelebbi érvényes telek – a korongon belül,
     // nem lóg útba, nem fedi a szomszédot / ajtót, az ajtaja az út közelében van. null, ha nem fér.
     const addHouse = (type) => {
-      const r = g.town.r, roads = roadsNear(N.x, N.y, r + 200), sd = hash32(rx * 131 + 7, ry * 137 + 11), cand = [];
+      const r = g.town.r, roads = roadsNear(N.x, N.y, r + 200), sd = hash32(rx * 131 + 7 + out.length * 977, ry * 137 + 11), cand = [];
       for (let gx = -r; gx <= r; gx += 20) for (let gy = -r; gy <= r; gy += 20) cand.push({ x: N.x + gx, y: N.y + gy, d: Math.hypot(gx, gy) });
       cand.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
       for (const c of cand) for (const [w, h] of [[96, 110], [84, 96]]) {
@@ -601,6 +601,23 @@
         if (out.some((o) => Math.abs(o.x - H.x) < (o.w + w) / 2 + HOUSE_GAP && Math.abs(o.y - H.y) < (o.h + h) / 2 + HOUSE_GAP)) continue;
         const rd = roadDist(H.door.x, H.door.y);
         if (!rd.road || rd.d > VILLAGE_DOOR_MAX || rd.d - rd.road.w / 2 < 4) continue;
+        for (const hh of [null, SPECIAL_H_MIN]) { if (hh !== null) H.height = hh; if (fits(H, null)) { out.push(H); return true; } }
+      }
+      return false;
+    };
+    // falu: új ház a sorok üres szakaszán (a kisebb telekkel, a korong peremén túl is); az ajtó a sor utcája felé néz
+    const addVillageHouse = (type) => {
+      const r = g.town.r, roads = roadsNear(N.x, N.y, r + 200), plan = villagePlan(rx, ry), L = VILLAGE_LOT, sd = hash32(rx * 131 + 7 + out.length * 977, ry * 137 + 11);
+      const fronts = [N.y - plan.main - VILLAGE_FRONT_GAP, N.y + plan.south - C.TOWN_STREET_W / 2 - VILLAGE_FRONT_GAP];
+      const cand = []; for (const f of fronts) for (let x = N.x - r; x + L <= N.x + r; x += 4) cand.push({ x, f });
+      cand.sort((a, b) => Math.abs(a.x + L / 2 - N.x) - Math.abs(b.x + L / 2 - N.x) || a.f - b.f);
+      for (const c of cand) {
+        const H = makeHouse(c.x + L / 2, c.f - L / 2, L, L, sd, rx, ry, type), x0 = c.x, x1 = c.x + L, y0 = c.f - L, y1 = c.f;
+        if (![[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([px, py]) => Math.hypot(px - N.x, py - N.y) <= r)) continue;
+        if (roads.some((rd) => rectHitsRoad(rd, x0, y0, x1, y1, LOT_ROAD_PAD))) continue;
+        if (out.some((o) => Math.abs(o.x - H.x) < (o.w + L) / 2 + HOUSE_GAP && Math.abs(o.y - H.y) < (o.h + L) / 2 + HOUSE_GAP)) continue;
+        const rd = roadDist(H.door.x, H.door.y);
+        if (!rd.road || rd.d > VILLAGE_DOOR_MAX) continue;
         for (const hh of [null, SPECIAL_H_MIN]) { if (hh !== null) H.height = hh; if (fits(H, null)) { out.push(H); return true; } }
       }
       return false;
@@ -616,10 +633,15 @@
         if (count('tanya') >= 2) break;
         swap(i, 'tanya');
       }
+      for (const i of idx.filter((i) => out[i].type === 'tanya').sort((a, b) => by(b, a))) if (count('tanya') > 2) swap(i, 'lakohaz');   // a nagyobb faluban is pontosan 2 tanya (a fölös lakóház lesz)
       // 2. bolt: legalább egy; a déli lakóházak elsőbbséggel (a tanya ne vesszen el)
       if (!count('bolt') && out.length > count('tanya')) {
         const order = idx.filter((i) => out[i].type === 'lakohaz').sort((a, b) => (north(out[a]) - north(out[b])) || by(a, b));
         order.some((i) => swap(i, 'bolt'));
+      }
+      if (rand01(rx, ry, 48) < 0.5) {   // ADR-0048: a falvak felében étterem is áll (a déli sor egy lakóháza helyén; nincs lakóház → új ház)
+        const south = idx.filter((i) => out[i].type === 'lakohaz' && !north(out[i])).sort(by);
+        if (!south.some((i) => swap(i, 'etterem'))) addVillageHouse('etterem');
       }
       return out;
     }
@@ -649,6 +671,9 @@
       order.some((i) => swap(i, extra));
     }
     if (!out.some((h) => h.type === 'etterem')) addHouse('etterem');   // ADR-0048: minden városnak van étterme (új ház, ha nem volt kit átalakítani)
+    // a város nő: egy új lakóház és egy új, a városban még hiányzó (vagy a seedből választott) speciális ház, ahol van hely
+    addHouse('lakohaz');
+    { const have = new Set(out.map((h) => h.type)), pool = ['iskola', 'iroda', 'bolt'], miss = pool.filter((t) => !have.has(t)), list = miss.length ? miss : pool; addHouse(list[hash32(rx * 17 + 3, ry * 19 + 5) % list.length]); }
     return out;
   }
   const townHouses1 = lru(160, buildTownHouses1);
