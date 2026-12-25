@@ -286,7 +286,7 @@ check('az átsorsolt városi házaknál csak a típus és a típusfüggő mezők
   mind('ipari negyed: ≥ 2 különböző nem-gyár speciális típus (n ≥ 6), legalább 1 (n = 5)', SZ, (t) => t.mas >= (t.n >= 6 ? 2 : 1));
   // a generátor nagy mintáján (±12 régió, a szigeten kívül) van város, ahol az ipari oldalon csak 1–2 ház áll, vagy a takarás tiltja a cserét
   check('ipari negyed: a nagy mintán a városok ≥ 90%-a is teljesíti', (() => {
-    const L = NAGY.filter((t) => t.n >= 5), jo = L.filter((t) => t.gy >= kell(t.n) && t.on >= 0.6 * t.gy && t.lak >= 1 && t.mas >= (t.n >= 6 ? 2 : 1));
+    const L = NAGY.filter((t) => t.n >= 6), jo = L.filter((t) => t.gy >= kell(t.n) && t.on >= 0.6 * t.gy && t.lak >= 1 && t.mas >= (t.n >= 7 ? 2 : 1));   // az étterem-ház (ADR-0048) eggyel növeli a számot: a régi 5-ös küszöb ma 6
     console.log(`  (nagy minta: ${jo.length}/${L.length})`);
     return L.length > 50 && jo.length >= 0.9 * L.length;
   })());
@@ -1141,7 +1141,8 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('szalon: faluban nincs, városban legfeljebb egy', VAROSOK.length > 0 && FALVAK.every((t) => szalonDb(t) === 0) && VAROSOK.every((t) => szalonDb(t) <= 1));
   const nincs = VAROSOK.filter((t) => szalonDb(t) === 0);
   console.log(`  (szalon: ${VAROSOK.length - nincs.length} / ${VAROSOK.length} városban, hiányzik: ${nincs.length})`);
-  { const et = VAROSOK.filter((t) => t.H.some((h) => h.type === 'etterem')).length; console.log(`  (étterem: ${et} / ${VAROSOK.length} városban)`); check('étterem (ADR-0048): a városok legalább 55%-ában van (nem a szalon / állatkert rovására: a szalon marad ≥ 90%)', VAROSOK.length > 0 && et >= VAROSOK.length * 0.55); }
+  { const et = VAROSOK.filter((t) => t.H.some((h) => h.type === 'etterem')).length; console.log(`  (étterem: ${et} / ${VAROSOK.length} városban)`); check('étterem (ADR-0048): a városok legalább 85%-ában van (nem a szalon / állatkert rovására: a szalon marad ≥ 90%)', VAROSOK.length > 0 && et >= VAROSOK.length * 0.85); }
+  { const all = TELEPULESEK, e2 = all.filter((t) => t.H.some((h) => h.type === 'etterem')).length, fa = FALVAK.filter((t) => t.H.some((h) => h.type === 'etterem')).length; console.log(`  (étterem: ${e2} / ${all.length} településen, ebből falu ${fa} / ${FALVAK.length})`); check('étterem: minden második településen van (város és falu együtt ≥ 50%; a falu 4 házas, ott nincs), a faluban sosem sérül a 2 tanya + bolt', all.length > 0 && e2 >= all.length * 0.5 && FALVAK.every((t) => t.H.filter((h) => h.type === 'tanya').length === 2 && t.H.some((h) => h.type === 'bolt'))); }
   check('szalon: a városok legalább 90%-ában van', VAROSOK.length > 0 && nincs.length <= VAROSOK.length * 0.1);
   check('szalon: a város megtartja a lakóházat és a boltot (ahol volt), és a szigeti városok mindegyikében van szalon', VAROSOK.every((t) => t.H.length < 4 || t.H.some((h) => h.type === 'lakohaz')) && Sziget.townsOnIsland().filter((t) => t.kind === 'varos').every((t) => Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon' && h.town.rx === t.rx && h.town.ry === t.ry)));
   check('szalon: a háznak van felépítménye és szalon a típusa; a (0,0) kezdőváros szalonja a szigeten', World.houseFeatures('szalon').length > 0 && Sziget.townsOnIsland().some((t) => t.kind === 'varos' && Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon')));

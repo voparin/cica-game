@@ -4,7 +4,7 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
 ## 0.44.1 – 2026-12-25
 
-- Javítás: több étterem – a szigeti városok ~60%-ában van (eddig sehol), a gyárak száma a nagyobb városokban 3-ról 2-re csökkent (ADR-0048).
+- Javítás: több étterem – minden szigeti városban van (a kezdővárosban is; ahol nem volt kit átalakítani, új ház épül), így a települések ~60%-ában áll étterem (eddig sehol); a gyárak száma a nagyobb városokban 3-ról 2-re csökkent (ADR-0048).
 
 ## 0.44.0 – 2026-12-25
 

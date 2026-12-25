@@ -588,6 +588,23 @@
       }
       return false;
     };
+    // ÚJ ház a település szabad helyére (ADR-0048: étterem minden második településen): a központhoz legközelebbi érvényes telek – a korongon belül,
+    // nem lóg útba, nem fedi a szomszédot / ajtót, az ajtaja az út közelében van. null, ha nem fér.
+    const addHouse = (type) => {
+      const r = g.town.r, roads = roadsNear(N.x, N.y, r + 200), sd = hash32(rx * 131 + 7, ry * 137 + 11), cand = [];
+      for (let gx = -r; gx <= r; gx += 20) for (let gy = -r; gy <= r; gy += 20) cand.push({ x: N.x + gx, y: N.y + gy, d: Math.hypot(gx, gy) });
+      cand.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
+      for (const c of cand) for (const [w, h] of [[96, 110], [84, 96]]) {
+        const H = makeHouse(c.x, c.y, w, h, sd, rx, ry, type), x0 = c.x - w / 2, x1 = c.x + w / 2, y0 = c.y - h / 2, y1 = c.y + h / 2;
+        if (![[x0, y0], [x1, y0], [x0, y1], [x1, y1]].every(([px, py]) => Math.hypot(px - N.x, py - N.y) <= r)) continue;
+        if (roads.some((rd) => rectHitsRoad(rd, x0, y0, x1, y1, LOT_ROAD_PAD))) continue;
+        if (out.some((o) => Math.abs(o.x - H.x) < (o.w + w) / 2 + HOUSE_GAP && Math.abs(o.y - H.y) < (o.h + h) / 2 + HOUSE_GAP)) continue;
+        const rd = roadDist(H.door.x, H.door.y);
+        if (!rd.road || rd.d > VILLAGE_DOOR_MAX || rd.d - rd.road.w / 2 < 4) continue;
+        for (const hh of [null, SPECIAL_H_MIN]) { if (hh !== null) H.height = hh; if (fits(H, null)) { out.push(H); return true; } }
+      }
+      return false;
+    };
     if (g.town.kind === 'falu') {   // falu: a tanyák az északi sorban (ott van hely az udvarnak), a bolt lehetőleg délen; a többi lakóház
       const north = (h) => h.y < N.y, count = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0);
       const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y), by = (a, b) => dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed;
@@ -631,6 +648,7 @@
       const order = out.map((h, i) => i).filter((i) => rank(out[i]) >= 0).sort((a, b) => rank(out[a]) - rank(out[b]) || dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed);
       order.some((i) => swap(i, extra));
     }
+    if (!out.some((h) => h.type === 'etterem')) addHouse('etterem');   // ADR-0048: minden városnak van étterme (új ház, ha nem volt kit átalakítani)
     return out;
   }
   const townHouses1 = lru(160, buildTownHouses1);
