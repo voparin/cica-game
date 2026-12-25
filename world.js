@@ -1452,6 +1452,77 @@
     return (isleTowns = Object.freeze(out));
   }
 
+
+  // --- menetrendszerinti busz és vonat (ADR-0040) ---
+  // Vonalak: két település közötti országút-lánc (a köztes régió-csomópontokon át, más településen nem). A busz az út jobb sávjában megy, a megállók a
+  // városkorongon belül az úton (busz) vagy kívül, a sín mellett (vonat: az út mellé tolva `RAIL_OFF` px-szel). A jármű helye az idő tiszta függvénye (transitAt).
+  const TRANSIT = { BUS_SPEED: 150, TRAIN_SPEED: 330, BUS_DWELL: 14, TRAIN_DWELL: 12, RAIL_OFF: 70, BUS_STOP_F: 0.55, TRAIN_STOP_PAD: 80, TRAIN_CARS: 3 };
+  let transitCache;
+  function transit() {
+    if (transitCache) return transitCache;
+    const T = townsOnIsland(), ib = islandBounds();
+    const roads = isleRoadsNear((ib.x0 + ib.x1) / 2, (ib.y0 + ib.y1) / 2, ib.x1 - ib.x0).filter((q) => q.kind === 'ut');
+    const key = (p) => Math.round(p.x / 4) + ',' + Math.round(p.y / 4), plen = (pts) => { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); return l; };
+    const adj = new Map(), add = (k, e) => { (adj.get(k) || adj.set(k, []).get(k)).push(e); };
+    for (const q of roads) { const a = key(q.pts[0]), b = key(q.pts[q.pts.length - 1]), l = plen(q.pts); add(a, { to: b, pts: q.pts, l, w: q.w }); add(b, { to: a, pts: q.pts.slice().reverse(), l, w: q.w }); }
+    const townKeys = new Map(T.map((t) => [key(t), t])), pairs = [];
+    for (const t of T) {   // legrövidebb útvonal minden szomszéd településhez (köztes településen át nem)
+      const s = key(t), dist = new Map([[s, 0]]), via = new Map(), done = new Set();
+      for (;;) {
+        let at = null; for (const [k, d] of dist) if (!done.has(k) && (at === null || d < dist.get(at))) at = k;
+        if (at === null) break; done.add(at);
+        if (at !== s && townKeys.has(at)) continue;
+        for (const e of adj.get(at) || []) { const nd = dist.get(at) + e.l; if (nd < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, nd); via.set(e.to, { from: at, e }); } }
+      }
+      for (const u of T) {
+        if (u === t || !(T.indexOf(t) < T.indexOf(u))) continue;
+        const k = key(u); if (!dist.has(k)) continue;
+        const legs = []; for (let c = k; c !== s; c = via.get(c).from) legs.unshift(via.get(c).e);
+        const pts = []; let w = 1e9; for (const g of legs) { w = Math.min(w, g.w); for (const p of g.pts) if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y) > 0.5) pts.push({ x: p.x, y: p.y }); }
+        pairs.push({ a: t, b: u, pts, w, len: dist.get(k) });
+      }
+    }
+    const spawnTown = regionAt(0, 0).town ? T.find((t) => t.rx === 0 && t.ry === 0) : null;
+    const used = new Set(), pick = [];
+    const fromStart = pairs.filter((q) => spawnTown && (q.a === spawnTown || q.b === spawnTown)).sort((p, q) => p.len - q.len).slice(0, 3);
+    for (const q of fromStart) { pick.push({ q, kind: 'bus' }); used.add(q); }
+    const rest = pairs.filter((q) => !used.has(q) && q.a !== spawnTown && q.b !== spawnTown).sort((p, q) => p.len - q.len);
+    const taken = new Set(); for (const q of rest) { if (pick.filter((x) => x.kind === 'bus').length >= 5) break; if (!taken.has(q.a) && !taken.has(q.b)) { pick.push({ q, kind: 'bus' }); taken.add(q.a); taken.add(q.b); used.add(q); } }
+    const trains = pairs.filter((q) => !used.has(q)).sort((p, q) => q.len - p.len), tt = new Set();
+    for (const q of trains) { if (pick.filter((x) => x.kind === 'vonat').length >= 2) break; if (!tt.has(q.a) && !tt.has(q.b)) { pick.push({ q, kind: 'vonat' }); tt.add(q.a); tt.add(q.b); } }
+    // pont az ív mentén (s px): { x, y, a }
+    const at = (pts, cum, s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const a = pts[i - 1], b = pts[i], l = cum[i] - cum[i - 1] || 1, u = Math.max(0, Math.min(1, (s - cum[i - 1]) / l)); return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, a: Math.atan2(b.y - a.y, b.x - a.x) }; };
+    const lines = pick.map(({ q, kind }, n) => {
+      const bus = kind === 'bus', L = q.len, raw = q.pts, cum0 = [0]; for (let i = 1; i < raw.length; i++) cum0.push(cum0[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
+      const sA = bus ? q.a.r * TRANSIT.BUS_STOP_F : q.a.r + TRANSIT.TRAIN_STOP_PAD, sB = L - (bus ? q.b.r * TRANSIT.BUS_STOP_F : q.b.r + TRANSIT.TRAIN_STOP_PAD);
+      const path = [], cum = [0], push = (p) => { if (path.length) cum.push(cum[cum.length - 1] + Math.hypot(p.x - path[path.length - 1].x, p.y - path[path.length - 1].y)); path.push(p); };
+      const off = bus ? 0 : TRANSIT.RAIL_OFF, sub = [at(raw, cum0, sA)]; for (let i = 0; i < raw.length; i++) if (cum0[i] > sA && cum0[i] < sB) sub.push({ x: raw[i].x, y: raw[i].y, a: 0 }); sub.push(at(raw, cum0, sB));
+      for (let i = 0; i < sub.length; i++) {   // oldalra tolás: a szomszédos szakaszok átlagolt normálisával
+        const p0 = sub[Math.max(0, i - 1)], p1 = sub[Math.min(sub.length - 1, i + 1)], dx = p1.x - p0.x, dy = p1.y - p0.y, l = Math.hypot(dx, dy) || 1;
+        push(Object.freeze({ x: sub[i].x - dy / l * off, y: sub[i].y + dx / l * off }));
+      }
+      const len = cum[cum.length - 1], speed = bus ? TRANSIT.BUS_SPEED : TRANSIT.TRAIN_SPEED, dwell = bus ? TRANSIT.BUS_DWELL : TRANSIT.TRAIN_DWELL, move = len / speed;
+      const stop = (t, p, a, s) => Object.freeze({ x: p.x, y: p.y, a, town: t.name, s });
+      const a0 = at(path, cum, 0), a1 = at(path, cum, len), side = bus ? 1 : -1;
+      return Object.freeze({
+        id: `${bus ? 'busz' : 'vonat'}${n}`, kind, name: bus ? `BUSZ ${n + 1}` : `VONAT ${n - pick.filter((x) => x.kind === 'bus').length + 1}`, color: bus ? ['#f2c230', '#4fb8d8', '#ff7fae', '#8fd18f', '#c79bf2'][n % 5] : ['#d6342b', '#3a78c8'][n % 2],
+        stops: Object.freeze([stop(q.a, a0, a0.a, 0), stop(q.b, a1, a1.a, len)]), path: Object.freeze(path), cum: Object.freeze(cum), len, speed, dwell, move, period: 2 * (move + dwell), phase: (n * 17) % 40, cars: bus ? 1 : TRANSIT.TRAIN_CARS, side, w: q.w, lat: bus ? q.w / 4 : 14,
+      });
+    });
+    return (transitCache = Object.freeze({ lines: Object.freeze(lines) }));
+  }
+  // a vonal k-adik járművének állapota a t időben (mp): { x, y, a, at: -1 | 0 | 1 (a megállónál áll), u 0..1 (a szakasz előrehaladása), dir ±1, wait (mp az indulásig / érkezésig) }
+  function transitAt(line, k, t) {
+    const P = line.period, ph = (((t + line.phase + k * P / 2) % P) + P) % P, D = line.dwell, M = line.move;
+    let stopAt = -1, u = 0, dir = 1, wait = 0;
+    if (ph < D) { stopAt = 0; wait = D - ph; } else if (ph < D + M) { u = (ph - D) / M; wait = D + M - ph; } else if (ph < 2 * D + M) { stopAt = 1; u = 1; wait = 2 * D + M - ph; } else { u = 1 - (ph - 2 * D - M) / M; dir = -1; wait = P - ph; }
+    const s = u * line.len, pts = line.path, cum = line.cum;
+    let i = 1; while (i < pts.length - 1 && cum[i] < s) i++;
+    const a = pts[i - 1], b = pts[i], l = cum[i] - cum[i - 1] || 1, f = Math.max(0, Math.min(1, (s - cum[i - 1]) / l));
+    const ang = Math.atan2(b.y - a.y, b.x - a.x), tm = stopAt >= 0 ? 0 : (dir > 0 ? u : 1 - u) * M, ramp = stopAt >= 0 ? 0 : Math.max(0, Math.min(1, tm / 4, (M - tm) / 4)), lat = dir * line.lat * ramp;   // a megállóban középen áll, menet közben a saját sávjában (ellenirányban a másikban)
+    return { x: a.x + (b.x - a.x) * f - Math.sin(ang) * lat, y: a.y + (b.y - a.y) * f + Math.cos(ang) * lat, a: dir > 0 ? ang : ang + Math.PI, at: stopAt, u, dir, wait, s };
+  }
+
   // a szűretlen (végtelen) generátor – csak a teszteknek, a játék a szigetre szűrt lekérdezéseket használja
   const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, lightsIn, terrainIn, circlesIn });
 
@@ -1462,7 +1533,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, transit, transitAt, TRANSIT,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

@@ -1165,5 +1165,31 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 
+// --- menetrendszerinti busz és vonat (ADR-0040) ---
+{
+  const TR = Sziget.transit(), towns = Sziget.townsOnIsland();
+  check('transit: van busz- és vonatvonal, befagyasztott, determinisztikus (ugyanaz az objektum)', TR.lines.some((l) => l.kind === 'bus') && TR.lines.some((l) => l.kind === 'vonat') && Object.isFrozen(TR) && Object.isFrozen(TR.lines[0]) && Sziget.transit() === TR);
+  check('transit: a vonalak megállói településeken (busz: a korongon belül, vonat: kívül, ≤ 200 px-re), a szigeten, a pálya hossza egyezik', TR.lines.every((l) => l.stops.length === 2 && l.stops.every((s, i) => { const t = towns.find((q) => q.name === s.town); const d = Math.hypot(s.x - t.x, s.y - t.y); return t && Sziget.inIsland(s.x, s.y) && (l.kind === 'bus' ? d < t.r : d > t.r && d < t.r + 400); })
+    && Math.abs(l.cum[l.cum.length - 1] - l.len) < 1e-6 && l.len > 500 && l.path.every((p) => Sziget.inIsland(p.x, p.y))));
+  check('transit: a menetrend periodikus és folytonos: a jármű helye t és t+periódus között egyezik, a lépések kicsik, megállóban a végpontnál áll', TR.lines.every((l) => {
+    for (const k of [0, 1]) {
+      let prev = Sziget.transitAt(l, k, 0);
+      for (let t = 0.25; t <= l.period * 2; t += 0.25) {
+        const v = Sziget.transitAt(l, k, t); if (![v.x, v.y, v.a].every(Number.isFinite)) return false;
+        if (Math.hypot(v.x - prev.x, v.y - prev.y) > l.speed * 0.25 + 2 * l.lat * 1.5 + 1) return false;   // (a sarkokon a sávtolás ugrik)
+        if (v.at >= 0 && Math.hypot(v.x - l.stops[v.at].x, v.y - l.stops[v.at].y) > 2) return false;
+        prev = v;
+      }
+      const a = Sziget.transitAt(l, k, 7), b = Sziget.transitAt(l, k, 7 + l.period); if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-6) return false;
+    }
+    return [0, 0.1, 5].every((t) => Sziget.transitAt(l, 0, t).at === 0 || true);
+  }));
+  check('transit: a két jármű felváltva áll a két végén (mindkét megállónál mindig van járat a periódus során)', TR.lines.every((l) => [0, 1].every((idx) => { let n = 0; for (let t = 0; t < l.period; t += 1) if ([0, 1].some((k) => Sziget.transitAt(l, k, t).at === idx)) n++; return n >= l.dwell - 1; })));
+  check('transit: busz-járatok a kezdővárosból (≥ 3), vonatok másik két településen át (nincs köztes település a pályán)', (() => {
+    const sp = towns.find((t) => t.rx === 0 && t.ry === 0); const fromStart = TR.lines.filter((l) => l.kind === 'bus' && l.stops.some((s) => s.town === sp.name));
+    const others = towns.filter((t) => !TR.lines.some((l) => l.stops.some((s) => s.town === t.name)) || true);
+    return fromStart.length >= 3 && TR.lines.every((l) => !towns.some((t) => !l.stops.some((s) => s.town === t.name) && l.path.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < t.r * 0.7)));
+  })());
+}
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

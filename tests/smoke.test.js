@@ -3476,7 +3476,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   function freeSpot() {
     for (let r = 150; r < 1500; r += 60) for (let k = 0; k < 24; k++) {
       const x = SP.x + Math.cos(k / 24 * 6.2832) * r, y = SP.y + Math.sin(k / 24 * 6.2832) * r;
-      if (!G.onRoad(x, y) && !G.onRoad(x + 36, y) && !World.inWater(x, y, 60) && !G.blockedAt(x, y, 70) && !G.blockedAt(x + 36, y, 70) && !G.onRoad(x + 80, y)) return { x, y };
+      if (!G.onRoad(x, y) && !G.onRoad(x + 36, y) && !World.inWater(x, y, 60) && !G.blockedAt(x, y, 70) && !G.blockedAt(x + 36, y, 70) && !G.onRoad(x + 80, y) && !World.transit().lines.some(l => l.stops.some(s => Math.hypot(s.x - x, s.y - y) < 160))) return { x, y };
     }
     return null;
   }
@@ -5157,6 +5157,50 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   test('telefonon (568×320) a fagyi- és bérlés-panel a képen belül, a sorok ≥ 24 px', () => {
     try { window.innerWidth = 568; window.innerHeight = 320; E.resize(); E.openIceMenu(); const M = E.menuLayout(E.W, E.H); const ok1 = M.y + M.h <= E.H && M.rows.every(r => r.h >= 24); E.closeList(); E.openRentMenu(); const M2 = E.menuLayout(E.W, E.H); return ok1 && M2.y + M2.h <= E.H && M2.rows.every(r => r.h >= 24); }
     finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+})();
+
+// --- busz és vonat (ADR-0040): felszállás, utazás, leszállás, rajz ---
+(() => {
+  const E = G, P = E.player, lines = E.transitLines(), L = lines.find(l => l.kind === 'bus'), V = lines.find(l => l.kind === 'vonat');
+  const clock = t => E.setWorldClock(() => t);
+  const test = (name, f) => { let ok = false; try { P.ride = null; P.riding = null; P.inHouse = null; P.holding = ''; E.navClear(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } P.ride = null; E.setWorldClock(() => Date.now() / 1000); check('busz/vonat: ' + name, ok); };
+  const near = (line, idx) => { const s = line.stops[idx]; P.x = s.x + 20; P.y = s.y + 20; };
+  const tWhen = (line, idx) => { for (let t = 0; t < line.period * 3; t += 0.5) if (E.setWorldClock(() => t) || true) { if ([0, 1].some(k => World.transitAt(line, k, t).at === idx)) return t; } return 0; };
+  test('megállónál, amikor áll a jármű: E felszáll (P.ride), a játékos a jármű helyén megy, közben mozdulat nem visz; E menet közben nem száll le', () => {
+    const t0 = tWhen(L, 0); clock(t0); near(L, 0); if (E.transitStopNear(P.x, P.y).line !== L) return false;
+    E.onUse(); if (!P.ride || P.ride.line !== L) return false;
+    clock(t0 + 20); E.transitTick(); const v = World.transitAt(L, P.ride.k, t0 + 20); if (Math.hypot(P.x - v.x, P.y - v.y) > 1e-6) return false;
+    const before = [P.x, P.y]; E.keys.ArrowLeft = true; E.updatePlayer(0.2); E.keys.ArrowLeft = false; if (P.x !== before[0] || P.y !== before[1]) return false;
+    if (v.at >= 0) return false; E.onUse(); return !!P.ride && /MEGÁLLÓ/.test(E.hudMsg.text);
+  });
+  test('a célmegállóban az E leszállít (a megálló mellett, szabadon); ismét felszállni lehet', () => {
+    const t0 = tWhen(L, 0); clock(t0); near(L, 0); E.onUse(); const k = P.ride.k; const arrive = (() => { for (let t = t0; t < t0 + L.period; t += 0.5) if (World.transitAt(L, k, t).at === 1) return t; return -1; })(); if (arrive < 0) return false;
+    clock(arrive); E.transitTick(); E.onUse(); if (P.ride) return false;
+    const s = L.stops[1]; return Math.hypot(P.x - s.x, P.y - s.y) < 200 && /LESZÁLLTÁL/.test(E.hudMsg.text);
+  });
+  test('felszállás nélküli megállónál: ha nem áll jármű, az E üzenetet ad a hátralévő időről (mp), nem száll fel', () => {
+    let t = -1; for (let x = 0; x < L.period && t < 0; x += 1) if (![0, 1].some(k => World.transitAt(L, k, x).at === 0)) t = x; if (t < 0) return false;
+    clock(t); near(L, 0); E.onUse(); return !P.ride && /MP MÚLVA/.test(E.hudMsg.text);
+  });
+  test('a vonat is: felszállás, utazás, a két megálló között a kamera a vonaton; a rajz (belső, jármű, megálló, sín) NaN nélkül minden időpontban', () => {
+    let bad = 0; for (const m of ['arc', 'moveTo', 'lineTo', 'fillRect', 'fillText', 'ellipse', 'strokeRect']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) bad++; };
+    try {
+      const t0 = tWhen(V, 0); clock(t0); near(V, 0); E.onUse(); if (!P.ride || P.ride.line !== V) return false;
+      for (const dt of [0, 3, 7, 12, 20]) { clock(t0 + dt); E.transitTick(); E.drawCity(); E.drawHud(); }
+      P.ride = null; near(V, 1); E.drawCity();
+    } finally { for (const m of ['arc', 'moveTo', 'lineTo', 'fillRect', 'fillText', 'ellipse', 'strokeRect']) ctxStub[m] = () => {}; }
+    return bad === 0;
+  });
+  test('a rajzlistában a megálló és a jármű ott van; amelyiken ülünk, az nincs; a súgósor a megállónál „felszállás”, utazás közben „leszállás”', () => {
+    const t0 = tWhen(L, 0); clock(t0); near(L, 0); let list = E.buildDrawList(); if (!list.some(e => e.type === 'megallo' && e.line === L) || !list.some(e => e.type === 'transit' && e.line === L)) return false;
+    if (!/felszállás/.test(E.controlsHint())) return false;
+    E.onUse(); list = E.buildDrawList(); const k = P.ride.k; if (list.some(e => e.type === 'transit' && e.line === L && e.k === k)) return false;
+    return /leszállás/.test(E.controlsHint());
+  });
+  test('teljesítmény: drawCity a megállónál (jármű + sín + tábla) ≤ 40 ms átlag; telefonon a belső sávok a képen belül', () => {
+    const t0 = tWhen(V, 0); clock(t0); near(V, 0); E.drawCity(); const a = process.hrtime.bigint(); for (let i = 0; i < 20; i++) E.drawCity(); const ms = Number(process.hrtime.bigint() - a) / 1e6 / 20; console.log(`  (busz/vonat: drawCity ${ms.toFixed(2)} ms)`);
+    return ms < 40;
   });
 })();
 

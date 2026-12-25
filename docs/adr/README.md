@@ -45,3 +45,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0038](0038-tanya-szoba-kezek.md) | A szoba-tanya visszatér (a kinti udvar kikapcsolva); a játékos kezei látszanak és munka közben mozognak | Elfogadva | 2026-12-25 |
 
 | [0039](0039-nyul-barany.md) | Valódibb tyúk, nyulak és bárányok a tanyán (csokinyuszi, vattacukor) | Elfogadva | 2026-12-25 |
+| [0040](0040-busz-vonat.md) | Menetrendszerinti busz és vonat, felszállás és ablakból nézhető táj | Elfogadva | 2026-12-25 |

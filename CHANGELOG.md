@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.39.0 – 2026-12-25
+
+- Új: menetrendszerinti busz (5 vonal, az országúton) és vonat (2 vonal, saját sínen). A megállónál tábla mutatja, mikor érkezik a következő (mp); ha áll ott jármű, az `E` felszáll.
+- Új: utazás közben a jármű visz, a kamera követi, a táj az „ablakban” látszik (plafon, ülések, vonal és következő megálló); leszállni a megállónál az `E`-vel lehet.
+- Megjegyzés: a menetrend az idő tiszta függvénye, a mentés és a szerver változatlan (ADR-0040).
+
 ## 0.38.1 – 2026-12-25
 
 - Javítás: kidolgozott karok és kezek – váll, könyök, ujjas felkar, bőrszínű alkar, tenyér hüvelykujjal. A gyárban, az irodában, az iskolában és az étteremben ülő NPC-k keze nem hosszú pálca többé, hanem a szövőszéken / asztalon nyugszik, szövés közben felváltva jár; ugyanez a leülő játékosra is igaz (szövés: váltakozó kezek, iroda: kopogó kezek).
