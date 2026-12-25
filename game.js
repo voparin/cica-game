@@ -37,7 +37,8 @@ function controlsHint() {
   const snow = World.seasonInfo(cycleClock()).id === 3 && !player.inHouse && !player.riding && !player.holding;
   const bt = !player.inHouse && !player.riding && !menuActive() && player.lounge == null && player.bounce == null ? beachTarget(player.x, player.y) : null;   // a strandon az E a napágyat / kocsit / bérlést / fülkét használja
   const tt = !player.inHouse && !player.riding && !player.ride && !menuActive() ? transitStopNear(player.x, player.y) : null;
-  const act = player.ride ? 'leszállás (megállónál)' : tt ? 'felszállás: ' + tt.line.name.toLowerCase() : menuActive() ? 'kiválasztott sor' : player.lounge != null ? 'felkelés' : bt ? ({ agy: 'napozás', fagyi: 'fagyi', berles: 'vízibicikli', fulke: 'átöltözés', var: 'homokvár', ugral: 'ugrálás', bicikli: 'vissza a biciklire' })[bt.kind]
+  if (player.ride) return touchMode ? 'E-gomb: leszállás (megállónál)' : (rideViewOn() ? '◀ ▶: körülnézés   ' : '') + 'E: leszállás (megállónál)   V: nézet';
+  const act = tt ? 'felszállás: ' + tt.line.name.toLowerCase() : menuActive() ? 'kiválasztott sor' : player.lounge != null ? 'felkelés' : bt ? ({ agy: 'napozás', fagyi: 'fagyi', berles: 'vízibicikli', fulke: 'átöltözés', var: 'homokvár', ugral: 'ugrálás', bicikli: 'vissza a biciklire' })[bt.kind]
     : isFood(player.holding) ? 'étel a szatyorba' : player.holding ? 'tárgy letétele' : 'ház/jármű/tárgy' + (snow ? '/hóember' : '');
   return touchMode ? 'Koppints: odamegy   E-gomb: ' + act : 'Nyilak: mozgás/vezetés   E: ' + act + (timeFrozen ? '   T: idő indítása' : '   T: idő megállítása');
 }
@@ -1620,6 +1621,7 @@ window.addEventListener('keydown', e => {
   if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
      menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
+  if ((e.key === 'v' || e.key === 'V') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleRideView();   // utazás közben: belső nézet / felülnézet (ADR-0051)
   keys[e.key] = true;
 });
 function releaseKeys() { for (const k of Object.keys(keys)) delete keys[k]; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
@@ -1663,6 +1665,7 @@ function screenToWorld(sx, sy) {
 // koppintás = rövid, kis mozgású érintés (a húzás/nagyítás/mozgatás nem az)
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
+  if (!mapOpen && rideTap(sx, sy)) return;               // a nézetváltó gomb
   if (player.ride && !mapOpen) return;                  // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
@@ -1718,10 +1721,11 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
   canvas.addEventListener('pointercancel', () => tracker.cancel());
+  rideBind(canvas, pos);                                // húzás: körülnézés a járműből
 }
 
 function updatePlayer(dt) {
-  if (player.ride) { if (anyArrow()) showMsg('UTAZOL – LESZÁLLNI A MEGÁLLÓNÁL LEHET (E)', 1.5); return; }   // utazás közben a jármű visz (ADR-0040)
+  if (player.ride) { if (rideViewOn() ? keys.ArrowUp || keys.ArrowDown : anyArrow()) showMsg('UTAZOL – LESZÁLLNI A MEGÁLLÓNÁL LEHET (E)', 1.5); return; }   // utazás közben a jármű visz (ADR-0040)
   if (player.riding || player.inHouse) return;        // vezetés közben / házban nem gyalogos
   if (player.lounge != null) { if (anyArrow() || nav.goal) getUp(); else return; }   // napozás: mozdulatra felkel
   if (player.bounce != null) { if (anyArrow() || nav.goal) endBounce(); else return; }   // ugrálóvár: mozdulatra leszáll

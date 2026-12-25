@@ -352,8 +352,8 @@ function drawBoatSprite(sx, sy, a, color, name, flags) {
 function draw() {
   if (mapOpen) { drawFullMap(); return; }              // a teljes térkép mindent elfed
   if (player.inHouse) { drawInterior(); return; }
-  drawCity();                                          // a talaj az egész képet kitölti
-  drawNavMark();
+  if (rideViewSync()) drawRideView();                  // utazás: a táj a jármű ablakából (ADR-0051)
+  else { drawCity(); drawNavMark(); }                  // a talaj az egész képet kitölti
   drawHud();
 }
 // HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
@@ -378,6 +378,7 @@ function drawHud() {
   drawMiniMap(); drawHouseMapButton();
   drawEconomyHud();
   if (menuActive()) drawMenuPanel();                      // kint: a vetőmag-menü (tanyaudvar)
+  if (player.ride) drawRideButton();                      // utazás: nézetváltó gomb (jobb felül)
 }
 // napszak- és évszak-jelző (bal alul): nap/hold + a játékbeli óra, 10 perces lépésekben + az évszak ikonja és neve
 function skyHudText(t) {

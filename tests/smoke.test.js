@@ -5431,5 +5431,97 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
 })();
 
+// --- belső nézet utazás közben (ADR-0051): vetítés, vágás, minden napszak / évszak, elemek, váltás, körülnézés, teljesítmény ---
+(() => {
+  const E = G, P = E.player, lines = E.transitLines(), L = lines.find(l => l.kind === 'bus'), V = lines.find(l => l.kind === 'vonat');
+  const NUM = ['arc', 'moveTo', 'lineTo', 'fillRect', 'strokeRect', 'rect', 'fillText', 'ellipse', 'quadraticCurveTo', 'bezierCurveTo', 'translate', 'scale', 'rotate', 'clearRect', 'createLinearGradient'];
+  const reset = () => { P.ride = null; P.riding = null; P.inHouse = null; P.holding = ''; E.rideView.on = true; E.rideView.drag = null; E.rideView.yaw = 0; for (const k of Object.keys(E.keys)) E.keys[k] = false; E.navClear(); };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); E.draw(); E.setWorldClock(() => Date.now() / 1000); check('belső nézet: ' + name, ok); };
+  // a kamu vászon számolja a hívásokat, a nem véges / óriási számokat, a rossz színeket, a save / restore egyensúlyát; és gyűjti a feliratokat
+  const spy = (f) => {
+    const r = { bad: 0, n: 0, huge: 0, depth: 0, texts: [] };
+    for (const m of NUM) ctxStub[m] = (...a) => { r.n++; for (const v of a) if (typeof v === 'number') { if (!Number.isFinite(v)) r.bad++; else if (Math.abs(v) > 1e6) r.huge++; } if ((m === 'arc' && a[2] < 0) || (m === 'ellipse' && (a[2] < 0 || a[3] < 0))) r.bad++; if (m === 'fillText') r.texts.push(String(a[0])); if (/NaN|undefined/.test(String(ctxStub.fillStyle) + ctxStub.strokeStyle + ctxStub.font) && m !== 'createLinearGradient') r.bad++; };
+    ctxStub.save = () => { r.depth++; }; ctxStub.restore = () => { r.depth--; };
+    try { f(); } finally { for (const m of [...NUM, 'save', 'restore']) delete ctxStub[m]; } return r;
+  };
+  const board = (line, k, t) => { E.setWorldClock(() => t); P.ride = { line, k }; E.transitTick(); };
+  test('vetítés: az előttem lévő pont középen, a jobbra lévő jobbra, a magasabb feljebb; a kétszer távolabbi fele akkora; a kamera mögötti null', () => {
+    for (const a of [0, 0.7, Math.PI / 2, -2.4, Math.PI]) {
+      E.rvSetCam(100, -50, 40, a); const at = (f, r, z) => E.rvPt(100 + Math.cos(a) * f - Math.sin(a) * r, -50 + Math.sin(a) * f + Math.cos(a) * r, z);
+      const m = at(300, 0, 40), j = at(300, 80, 40), b = at(300, -80, 40), hi = at(300, 0, 90), lo = at(300, 0, 0), far = at(600, 80, 40);
+      if (Math.abs(m.x - E.W / 2) > 1e-6 || !(j.x > m.x && b.x < m.x) || !(hi.y < m.y && lo.y > m.y) || Math.abs((far.x - m.x) * 2 - (j.x - m.x)) > 1e-6 || at(-50, 0, 0) !== null || at(2, 0, 0) !== null) return false;
+    }
+    return true;
+  });
+  test('a távolabbi ház kisebb a képen (ugyanaz a doboz 300 és 900 px-re)', () => {
+    E.rvSetCam(0, 0, 40, 0); const size = (x) => { let x0 = 1e9, x1 = -1e9; ctxStub.moveTo = ctxStub.lineTo = (X) => { x0 = Math.min(x0, X); x1 = Math.max(x1, X); }; E.rvBox(x, 0, 0, -50, 50, -50, 50, 0, 60, '#aa8866', x); delete ctxStub.moveTo; delete ctxStub.lineTo; return x1 - x0; };
+    const a = size(300), b = size(900); return a > 0 && b > 0 && a > 2.5 * b;
+  });
+  test('vágás: a kamera mögé lógó sokszög a közeli síkra vágódik (véges, korlátos pontok), a teljesen mögötte lévő kimarad', () => {
+    E.rvSetCam(0, 0, 40, 0); const pts = []; ctxStub.moveTo = ctxStub.lineTo = (x, y) => pts.push([x, y]);
+    const hit = E.rvPath([-5000, -60, 0, 5000, -60, 0, 5000, 60, 0, -5000, 60, 0]), n = pts.length, back = E.rvPath([-100, -60, 0, -20, -60, 0, -20, 60, 0]), m = pts.length;
+    E.rvSeg(-300, 10, 0, 300, 10, 0); E.rvSeg(-300, 10, 0, -30, 10, 0); delete ctxStub.moveTo; delete ctxStub.lineTo;
+    return hit === true && n >= 4 && back === false && m === n && pts.length === n + 2 && pts.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) < 1e5 && Math.abs(y) < 1e5) && pts.slice(0, n).every(([, y]) => y > E.RV.hy);
+  });
+  test('a teljes kép minden vonalon, minden évszakban, éjjel-nappal-alkonyatkor hibátlan (véges számok, érvényes színek, save = restore)', () => {
+    let n = 0;
+    for (const line of lines) for (let s = 0; s < 4; s++) for (const h of [2, 60, 120, 205]) { board(line, s % line.fleet, s * 480 + 240 * ((s + 1) % 2) + h); const r = spy(() => E.draw()); if (r.bad || r.huge || r.depth || r.n < 200) { console.log('   ', line.id, s, h, r.bad, r.huge, r.depth, r.n); return false; } n++; }
+    return n === lines.length * 16;
+  });
+  test('végig a körön, körülnézve is (minden 3. mp, ±100°) nincs hibás szám', () => {
+    for (const line of [L, V]) for (let t = 0; t < line.period; t += 3) { board(line, 0, t); E.draw(); E.rideView.yaw = [0, E.RIDE_LOOK, -E.RIDE_LOOK][(t / 3) % 3]; const r = spy(() => E.drawRideView()); if (r.bad || r.huge || r.depth) { console.log('   ', line.id, t, r.bad, r.huge, r.depth); return false; } }
+    return true;
+  });
+  test('minden rajzlista-típusnak van rajza (a buildDrawList típusai a sziget több pontján), az ismeretlen típus csendben kimarad', () => {
+    const seen = new Set(); for (const t of World.townsOnIsland()) { P.x = t.x; P.y = t.y; for (const e of E.buildDrawList()) seen.add(e.type); } const b = World.beach(); if (b) { P.x = b.spawn.x; P.y = b.spawn.y; for (const e of E.buildDrawList()) seen.add(e.type); }
+    const miss = [...seen].filter(t => t !== 'sorompo' && typeof E.RIDE_DRAW[t] !== 'function'); if (miss.length) console.log('    hiányzik:', miss.join()); return seen.size > 8 && miss.length === 0;
+  });
+  test('minden típus és változat rajza hibátlan közelről, távolról, minden irányból (autómodellek, állatok, ember, jármű-kocsik, strand, táblák, hóember)', () => {
+    E.setWorldClock(() => 100); E.rvSky(100); const h = World.housesIn(0, 0, 9000), types = [...new Set(h.map(q => q.type + q.roofType))].map(k => h.find(q => q.type + q.roofType === k)), items = [];
+    for (const m of [...World.CAR_MODELS, undefined, 'constructor']) items.push({ type: 'car', color: '#ff7eb6', model: m, traffic: true }, { type: 'car', color: 'rossz', model: m, alpha: 0.4 });
+    for (const k of ['tehen', 'oz', 'nyul', 'roka', 'kutya', 'macska', 'sarkany']) items.push({ type: 'allat', kind: k, moving: true, hop: 4 }, { type: 'allat', kind: k, color: 'rgb(10, 20, 30)', onTree: true });
+    items.push({ type: 'horse', color: '#c08a4a' }, { type: 'boat', color: '#aa7744' }, { type: 'boat', ped: true }, { type: 'person', name: 'Anna', color: '#ff0000' }, { type: 'player', self: true }, { type: 'person', rider: true, boat: true }, { type: 'hoember', s: 3, melt: 0.2, grow: 1 }, { type: 'hoember', s: 1 });
+    for (const st of ['piros', 'sarga', 'zold']) items.push({ type: 'lampa', state: st }); for (const k of ['telepules', 'seb', 'vege', 'vad', 'tehen', 'iskola', 'stop', 'fout', 'kanyar']) items.push({ type: 'tabla', kind: k, text: 'L' });
+    for (const line of [L, V]) { items.push({ type: 'transit', line, k: 0 }, { type: 'transit', line, k: 0, part: 1 }); line.stops.forEach((s, idx) => items.push({ type: 'megallo', line, idx, pa: s.a })); }
+    for (const [s, d] of [['fa', 1], ['fa', 0]]) items.push({ type: s, big: !!d, seed: 12345 }); items.push({ type: 'hegy', r: 120, h: 220 }, { type: 'hegy', r: 80, h: 130 }, { type: 'targy', name: 'alma' });
+    for (const dist of [10, 45, 130, 700, 1600]) for (const a of [0, 1.1, 2.6, -1.9]) {
+      E.rvSetCam(0, 0, 42, 0); const parts = []; for (const it of items) { const e = { a, ...it, wx: dist, wy: dist * 0.2 }; if (E.RIDE_SPLIT[e.type]) E.RIDE_SPLIT[e.type](e, (q) => parts.push(q)); else parts.push(e); }
+      const r = spy(() => { for (const e of parts) E.RIDE_DRAW[e.type](e, Math.hypot(e.wx, e.wy)); for (const q of types) { E.rvSetCam(q.x + Math.cos(a) * (dist + 90), q.y + Math.sin(a) * (dist + 90), 42, a + Math.PI); E.RIDE_DRAW.house({ type: 'house', h: q }, dist + 90); } }); if (r.bad || r.depth) { console.log('   ', dist, a, r.bad, r.depth); return false; }
+    }
+    return types.length > 6;
+  });
+  test('a sorrend hátulról előre megy, korlátos (≤ RIDE_MAX), a saját jármű nincs benne', () => {
+    for (const line of lines) for (let t = 0; t < 120; t += 20) { board(line, 0, t); E.draw(); const it = E.rideItems(); if (it.length > E.RIDE_MAX || it.some((q, i) => i && it[i - 1].key < q.key) || it.some(q => q.e.type === 'transit' && q.e.line === line && q.e.k === 0)) return false; } return true;
+  });
+  test('a kamera a pályán, a jármű mögött ül és a menetirányba néz; két egymást követő képkocka között nem ugrik', () => {
+    for (const line of lines) { let p = null; for (let t = 0; t < line.period; t += 1 / 30) { const v = World.transitAt(line, 0, t), c = E.rideCamera({ line, k: 0 }, t); if (!Number.isFinite(c.x + c.y + c.a) || Math.hypot(c.x - v.x, c.y - v.y) > 140) return false; if (p && Math.hypot(c.x - p.x, c.y - p.y) > line.speed / 30 * 1.3 + 1) return false; p = c; } } return true;
+  });
+  test('utazás nélkül (és felülnézetben) nem fut: a kép az izometrikus; a V és a gomb oda-vissza vált, leszálláskor azonnal vissza', () => {
+    let sky = 0; const count = (f) => { sky = 0; ctxStub.createLinearGradient = () => { sky++; }; f(); delete ctxStub.createLinearGradient; return sky; };
+    P.x = SP.x; P.y = SP.y; E.setWorldClock(() => 100); if (E.rideViewOn() || E.toggleRideView() || count(() => E.draw()) !== 0) return false;
+    board(V, 0, 100); if (!E.rideViewOn() || count(() => E.draw()) === 0) return false;
+    listeners.keydown({ key: 'v' }); if (E.rideViewOn() || count(() => E.draw()) !== 0) return false; listeners.keydown({ key: 'V', ctrlKey: true }); if (E.rideViewOn()) return false;
+    const b = E.rideViewButton(); E.handleTap(b.x + b.w / 2, b.y + b.h / 2); if (!E.rideViewOn()) return false; E.handleTap(E.W / 2, E.H / 2); if (!E.rideViewOn()) return false;
+    P.ride = null; return !E.rideViewOn() && count(() => E.draw()) === 0;
+  });
+  test('körülnézés: nyíllal és húzással legfeljebb ±100°, elengedve visszaáll előre; a húzás nem koppintás', () => {
+    board(V, 0, 100); const run = (s) => { for (let i = 0; i < s * 30; i++) { E.setTime(E.time + 1 / 30); E.drawRideView(); } return E.rideView.yaw; };
+    E.keys.ArrowRight = true; if (Math.abs(run(3) - E.RIDE_LOOK) > 1e-6) return false; E.keys.ArrowRight = false; if (run(3) !== 0) return false;
+    E.keys.ArrowLeft = true; if (Math.abs(run(3) + E.RIDE_LOOK) > 1e-6) return false; E.keys.ArrowLeft = false; run(3);
+    E.rideDragStart(7, 600); E.rideDragMove(8, 0); E.rideDragMove(7, 400); if (!(run(0.1) > 0.1)) return false; E.rideDragMove(7, -9000); if (run(0.1) > E.RIDE_LOOK) return false;
+    return E.rideDragEnd(8) === false && E.rideDragEnd(7) === true && run(3) === 0;
+  });
+  test('a feliratok a belső nézetben is: a vonal és a következő megálló, alul a megálló / hátralévő idő; telefonon (568×320) is a képen belül', () => {
+    try {
+      window.innerWidth = 568; window.innerHeight = 320; E.resize(); board(V, 0, 100); const v = World.transitAt(V, 0, 100), r = spy(() => E.draw()), b = E.rideViewButton();
+      return r.bad === 0 && r.texts.some(x => x.includes('→ ' + V.stops[v.next].town.toUpperCase())) && r.texts.some(x => /^(MEGÁLLÓ|KÖVETKEZŐ): /.test(x)) && b.x >= 0 && b.x + b.w <= E.W && b.y + b.h < E.H - 100;
+    } finally { window.innerWidth = 1280; window.innerHeight = 720; E.resize(); }
+  });
+  test('teljesítmény: egy képkocka ≤ 12 ms átlag (menet közben, városban és éjjel is)', () => {
+    let worst = 0; for (const [line, t0] of [[L, 64], [V, 50], [lines[1], 60], [V, 1560]]) { board(line, 0, t0); E.draw(); const a = process.hrtime.bigint(); for (let i = 0; i < 40; i++) { board(line, 0, t0 + i / 30); E.drawRideView(); } worst = Math.max(worst, Number(process.hrtime.bigint() - a) / 1e6 / 40); }
+    console.log(`  (belső nézet: ${worst.toFixed(2)} ms / képkocka)`); return worst <= 12;
+  });
+})();
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);

@@ -38,6 +38,8 @@ if (typeof global !== 'undefined') {
     snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
+    RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideCamera,
+    ridePathAt, rvSetCam, rvPt, rvPath, rvFill, rvSeg, rvBox, rvCol, rvSky, rideItems, drawRideView,
     trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE, drawCity, get W() { return W; }, get H() { return H; }
   };
 }

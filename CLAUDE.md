@@ -17,6 +17,7 @@ követi.
 | `server.js` | többjátékos szerver (ADR-0002): kiszolgálja a játékot (a `FILES` whitelist **minden** kliens-scriptet felsorol: `index.html`, `world.js`, `traffic.js`, `game.js` – új kliens-script esetén ide, a `Dockerfile` COPY-jába és a `deploy.yml` cp/`?v=` lépéseibe is be kell venni), `/ws` – a játékosok helyzete; fiókok, Google-belépés, PvP; függőség nélkül |
 | `Dockerfile`, `.gcloudignore` | a szerver a Google Cloud Runra (külön `cica-game` projekt) |
 | `transit.js` | a menetrendszerinti busz és vonat (ADR-0040) kliens-oldala: megálló, fel-/leszállás, utazás, rajz (`drawBusSprite`/`drawTrainSprite`/`drawStop`/`drawRails`, `pushTransitItems`, `drawRideHud`); a game.js előtt töltődik (kivágva: refaktor 4/…) |
+| `rideview.js` | belső nézet utazás közben (ADR-0051): perspektivikus kép a busz / vonat elejéből a 2D vásznon (`drawRideView`, `rvBox`/`rvSprite`/`rvCol`, `RIDE_DRAW`, a fülke: `drawRideCab`); a sprites.js után, a game.js előtt töltődik |
 | `sprites.js` | a szereplő-rajzok: a kezek / mozdulatok (ADR-0038: `ACT_T`, `armsFor`, `playerPose`) és a lányos autómodellek (`CAR_DRAW`); a game.js előtt töltődik |
 | `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`; ADR-0020): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság, gyalogos), determinisztikus. A `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
 | `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
@@ -47,6 +48,7 @@ követi.
   szabály), gyalogosan, szabadban, üres kézzel az `E` hóembert épít/folytat (a legalacsonyabb prioritás). **Ülve (ADR-0024):** az étteremben és a gyárban az `E` a menü kijelölt sorát
   erősíti meg (rendel / szövést indít / „Felállok” = áll fel), a fel/le nyíl a menüben lép (ülve nem mozgat);
   az iskolában, irodában és otthon az `E` feláll. Koppintás: a menüsorra = kijelöl + megerősít.
+- **V:** utazás közben belső nézet / felülnézet (érintésen a jobb felső gomb); ◀ ▶ vagy húzás = körülnézés (ADR-0051).
 - **M:** a teljes térkép nyitása/zárása (házban is, nézni); `Esc` és a ✕ zár; a kis térkép (bal felül, szabadban) koppintásra nyitja. Nyitva a játék áll; településre koppintva a játékos odamegy (ADR-0029).
 - **T:** a napszak- és évszakváltás megállítása / elindítása (házban is); érintős módban a bal alsó
   HUD-gomb (`timeButton`, csak szabadban). Helyi, mentett (`cica.idofagy`). A napszaktól vagy évszaktól
@@ -180,6 +182,7 @@ követi.
   (12 hiábavaló próba után feladja). Házban érintős módban nincs térkép-gomb. Új, a szigetre kerülő elemet a szigetszűrt
   lekérdezésekből olvasd. Tesztek: `tests/world.test.js`, `tests/smoke.test.js`.
 - Busz és vonat (ADR-0040, körjáratok: ADR-0049): `World.transit()` zárt körjáratok (`loop`, `kind` `'bus'`/`'vonat'`, `stops` ≥ 3 `hub` jelzővel, `path`/`cum`/`len`, `fleet`, `period`, `tStart`/`legT`) és a tiszta `World.transitAt(line, k, t)` (`at` = megálló-index vagy −1 menet közben, `next` a következő megálló) / `transitNext`; busz: a jobb szélső buszsávban (`drawBusLanes`), vonat: saját sínen az utaktól távol (`drawRails`); átszálló pontok (`hub`). A sziget pereme körút (`roadWidth` `ring`). A `game.js`/`transit.js`-ben `transitStopNear`/`transitWait`/`useTransit` (E: fel-/leszállás, `player.ride = { line, k }`), `transitTick`, `drawBusSprite`/`drawTrainSprite`/`drawStop`, `pushTransitItems` (`'transit'`, `'megallo'`), `drawRideHud`. Nem mentett, nem hálózati, nem akadály. **Új vonal a `World.transit` `busLine`/`trainLine` hívásába kerül; új, a világban álló elem a rajzlistába.**
+- Belső nézet (ADR-0051): `player.ride` alatt a `draw()` a `drawRideView()`-t hívja (`rideViewSync`/`rideViewOn`; `V` / `rideViewButton` vált felülnézetre), a `drawRideHud` a fülkét és a feliratokat rajzolja. Kamera: `rideCamera` + `rvSetCam`; vetítés `rvPt`, vágott sokszög `rvPath`/`rvFill`, doboz `rvBox`/`rvFrus`/`rvBoxes`, kamera felé forduló rajz `rvSprite`, szín mindig `rvCol(hex, fény, távolság, önfényű)`. Körülnézés: nyíl / húzás (`rideView.yaw`, ±`RIDE_LOOK`). **Új rajzlista-típushoz `RIDE_DRAW[típus] = (e, d) => …` is kell** (hosszú dolognál `RIDE_SPLIT`), a füstteszt jelzi, ha hiányzik.
 - Átöltöző (ADR-0041): a strandi fülke `E`-je `changeClothes()` – `swim`, `stash` (a ruhák a fülkében), `outfitCode()` fürdőruhában `'f'`; a `packClothes`/`applyClothes` `swim` jelzővel menti. Fürdőruhában a `buyCloth` a `stash`-re dolgozik.
 - Sebességkorlát, forgalom, parkoló járművek (ADR-0042): `World.speedLimit(road)` (utca 30, országút 60/70), az országúti korlát-tábla `t_…_orszag` (`kind 'seb'`); a `traffic.js` `KMH`, `uTurn` (zsákutca / hosszú állás látótéren belül: megfordul, nem tűnik el), `CROWD_R/N`, `TOWN_MAX`, `APPROACH`; a `vehicleSlotsIn` járművei az úton kívül (`VEH_GAP`), városi utcán is (`v_u_…`). **Új forgalmi szabály a `traffic.js`-be + teszt.**
 - Táblák, zebra (ADR-0043): `World` `buildExtras` → `signsIn` (`t_x_…`: `iskola`, `kanyar` (`text` L/R), `stop`, `fout`) és `World.zebrasIn`; a `game.js` `drawRoadRuleSign`/`drawWarnSign` (`iskola`), `drawZebras` (a `drawCity`-ben a `drawRoads` után). **Új tábla-fajtát a `buildExtras`-ba, a `drawSign`-ba és a tesztek fajta-listáiba is vegyél fel.**
@@ -263,7 +266,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check server.js
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/smoke.test.js

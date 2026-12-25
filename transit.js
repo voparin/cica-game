@@ -155,19 +155,16 @@ function pushTransitItems(list, R) {
     }
   }
 }
-// utazás: a „belső”: plafon, ablakoszlopok, ülések; fent a vonal és a következő megálló, lent az E-szöveg
+// utazás: a járműből (ADR-0051: rideview.js) szélvédő-keret és műszerfal, felülnézetben két keskeny sáv; fent a vonal és a következő megálló, lent az E-szöveg
 function drawRideHud() {
   const r = player.ride; if (!r) return;
-  const L = r.line, st = World.transitAt(L, r.k, worldClock()), next = L.stops[st.next], bus = L.kind === 'bus';
-  const top = Math.min(46, H * 0.09), bot = Math.min(96, H * 0.2);
-  ctx.fillStyle = bus ? '#2c3a4a' : '#3a2f2f'; ctx.fillRect(0, 0, W, top); ctx.fillRect(0, H - bot, W, bot);                 // plafon + padló/ülések sávja
-  ctx.fillStyle = shade(bus ? '#2c3a4a' : '#3a2f2f', 0.15); for (const f of [0.02, 0.5, 0.98]) ctx.fillRect(W * f - 8, top, 16, H - top - bot);   // ablakoszlopok
-  ctx.fillStyle = L.color; ctx.fillRect(0, top - 5, W, 5); ctx.fillRect(0, H - bot, W, 5);
-  const n = Math.max(3, Math.floor(W / 120));                                                                              // ülések: háttámla + ülőlap
-  for (let i = 0; i < n; i++) { const x = (i + 0.5) * W / n; ctx.fillStyle = shade(L.color, -0.25); ctx.fillRect(x - 38, H - bot + 14, 76, 44); ctx.fillStyle = L.color; ctx.fillRect(x - 38, H - bot + 8, 76, 14); ctx.fillStyle = shade(L.color, -0.4); ctx.fillRect(x - 38, H - bot + 58, 76, 12); }
+  const L = r.line, st = World.transitAt(L, r.k, worldClock()), next = L.stops[st.next], bus = L.kind === 'bus', { top, bot } = rideHudBox();
+  if (rideViewOn()) drawRideCab(L, st.at < 0);
+  else { ctx.fillStyle = bus ? '#2c3a4a' : '#3a2f33'; ctx.fillRect(0, 0, W, top); ctx.fillRect(0, H - bot, W, bot); ctx.fillStyle = L.color; ctx.fillRect(0, top - 4, W, 4); ctx.fillRect(0, H - bot, W, 4); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(Math.min(20, top * 0.5))}px sans-serif`;
-  ctx.fillText(`${bus ? '🚌' : '🚆'} ${L.name} → ${next.town.toUpperCase()}`, W / 2, top / 2);
+  ctx.fillText(`${bus ? '🚌' : '🚆'} ${L.name} → ${next.town.toUpperCase()}`, W / 2, top / 2 - 1);
   const msg = st.at >= 0 ? `MEGÁLLÓ: ${L.stops[st.at].town.toUpperCase()} – E: LESZÁLLSZ` : `KÖVETKEZŐ: ${next.town.toUpperCase()} – ${Math.ceil(st.wait)} MP`;
-  ctx.font = `bold ${Math.round(Math.min(18, bot * 0.2))}px sans-serif`; ctx.fillStyle = st.at >= 0 ? '#9fe6a8' : '#ffd36a'; ctx.fillText(msg, W / 2, H - bot / 2 + 20);
+  ctx.font = `bold ${Math.round(Math.min(18, bot * 0.26))}px sans-serif`; const w = ctx.measureText(msg).width + 24, h = Math.min(26, bot * 0.4), y = H - bot + 4 + h / 2;
+  ctx.fillStyle = 'rgba(12,18,28,0.85)'; ctx.fillRect(W / 2 - w / 2, y - h / 2, w, h); ctx.fillStyle = st.at >= 0 ? '#9fe6a8' : '#ffd36a'; ctx.fillText(msg, W / 2, y + 1);   // kijelző
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }

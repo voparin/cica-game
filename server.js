@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = __dirname;
-const FILES = { '/': 'index.html', '/index.html': 'index.html', '/world.js': 'world.js', '/traffic.js': 'traffic.js', '/transit.js': 'transit.js', '/sprites.js': 'sprites.js', '/game.js': 'game.js' };
+const FILES = { '/': 'index.html', '/index.html': 'index.html', '/world.js': 'world.js', '/traffic.js': 'traffic.js', '/transit.js': 'transit.js', '/sprites.js': 'sprites.js', '/rideview.js': 'rideview.js', '/game.js': 'game.js' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
 const TICK_MS = 100;                 // ennyi időnként küldi szét mindenki helyzetét
 // ezekről a weboldalakról is lehet csatlakozni (a saját címén túl): a GitHub Pages-en futó játék

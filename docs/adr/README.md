@@ -55,3 +55,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0047](0047-csaladok-a-hazakban.md) | Családok a lakóházakban: díszítés, társasjáték, étkezés, alvás – a játékos csatlakozhat | Elfogadva | 2026-12-25 |
 | [0048](0048-tobb-etterem.md) | Sűrűbb éttermek: minden városban (átalakítással vagy új házzal), a települések ~60%-ában | Elfogadva | 2026-12-25 |
 | [0049](0049-korjaratok.md) | Körút, körjárati busz (buszsáv) és vonat (saját sín), átszálló pontok | Elfogadva | 2026-12-25 |
+| [0051](0051-belso-nezet.md) | Belső nézet a buszból és a vonatból: perspektivikus kép a 2D vásznon | Elfogadva | 2026-12-25 |
