@@ -11,6 +11,12 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.38.0 – 2026-12-25
+
+- Új: nyulak és bárányok a tanyán (2–2); a nyúl CSOKINYUSZIT, a bárány VATTACUKROT ad (eladható).
+- Változás: a tyúk jobban hasonlít egy tyúkra (szárny, farktollak, taréj, toklyó, csőr, láb); a nyúl és a bárány is új rajz.
+- Megjegyzés: a régi tanya-mentés betöltődik; nincs szerverváltozás (ADR-0039).
+
 ## 0.37.0 – 2026-12-25
 
 - Változás: a tanya újra a tanya-házban van – teljes képernyős szoba 6 ágyással, két tyúkkal, tehénnel és etetővel (a kinti udvar megszűnt). A mentett tanya változatlan.
