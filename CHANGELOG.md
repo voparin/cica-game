@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.42.0 – 2026-12-25
+
+- Új: állatkert (ZOO tábla, zsiráf-ikon) a városokban, ahol jut hely: kapibara és 10 egzotikus állat (zsiráf, elefánt, oroszlán, zebra, majom, pingvin, flamingó, teknős, kenguru, panda). Üres kézzel `E` = simogatás (szívek, hang), a ládából kapott gyümölccsel `E` = etetés (ADR-0045).
+
 ## 0.41.1 – 2026-12-25
 
 - Takarítás: a kikapcsolt kinti tanyaudvar kódja törölve (ADR-0044); a játék viselkedése nem változik.

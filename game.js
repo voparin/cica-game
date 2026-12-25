@@ -2024,7 +2024,7 @@ function nearestDoor(x, y, range) {
 }
 // a szoba leírása a ház típusa szerint: a lakóház berendezett (felirat nélkül),
 // a többi egyszerű szoba a típus magyar nevével
-const TYPE_LABEL = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'Tanya', szalon: 'Szalon' };
+const TYPE_LABEL = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'Tanya', szalon: 'Szalon', allatkert: 'Állatkert' };
 function roomFor(type, seed) {                            // a gyár felirata a fajtája (a seedből); seed nélkül általános
   if (type === 'lakohaz') return { furnished: true, label: '', type };
   if (type === 'iskola') return { furnished: false, label: 'Iskola', school: true, type };
@@ -2033,6 +2033,7 @@ function roomFor(type, seed) {                            // a gyár felirata a 
   if (type === 'iroda') return { furnished: false, label: 'Iroda', work: 'iroda', type };
   if (type === 'gyar') return { furnished: false, label: houseSign(type, seed).label, work: 'gyar', type };
   if (type === 'szalon') return { furnished: false, label: 'Járműszalon', salon: true, type };
+  if (type === 'allatkert') return { furnished: false, label: 'Állatkert', zoo: true, type };
   if (type === 'tanya') return { furnished: false, label: 'Tanya', farm: true, type };   // a tanya belseje a teljes képernyős gazdaság (ADR-0038: a szoba-tanya visszatért)
   return { furnished: false, label: TYPE_LABEL[type] || 'Ház', type };
 }
@@ -2040,7 +2041,7 @@ function roomFor(type, seed) {                            // a gyár felirata a 
 function enterHouse(h) {
   navClear();                                            // a koppintásos cél nem él át belépést
   const home = (h.type || 'lakohaz') === 'lakohaz';      // a lakóház nagyobb: konyha is van benne
-  const shopRoom = (h.type || 'lakohaz') === 'bolt';     // a bolt nagy áruház (ADR-0036): részlegek, kiállítótér
+  const shopRoom = (h.type || 'lakohaz') === 'bolt' || h.type === 'allatkert';     // a bolt nagy áruház (ADR-0036): részlegek, kiállítótér
   const rw = home ? 620 + ((h.seed >>> 3) % 101) : shopRoom ? 720 + ((h.seed >>> 3) % 101) : 520 + ((h.seed >>> 3) % 121);   // előjeltelen eltolás; elég nagy a berendezéshez
   const rh = home ? 440 + ((h.seed >>> 11) % 81) : shopRoom ? 520 + ((h.seed >>> 11) % 81) : 380 + ((h.seed >>> 11) % 101);
   player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz', h.seed), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
@@ -2145,6 +2146,12 @@ function onUse() {
         else player.holding = (player.holding === best.name) ? '' : best.name;
         return;
       }
+      if (near(L.exit, 60)) leaveHouse();
+      return;
+    }
+    if (r.room && r.room.zoo) {                          // állatkert: kijárat / kifutó (simogat / etet) / eledel-láda
+      if (near(L.exit, 40)) { leaveHouse(); return; }
+      if (zooAct(r)) return;
       if (near(L.exit, 60)) leaveHouse();
       return;
     }
@@ -2413,6 +2420,125 @@ function drawSalonPanel() {
     if (v) { ctx.textAlign = 'right'; ctx.fillStyle = player.money >= v.price ? '#9fe6a8' : '#f0a0a0'; ctx.fillText(`${v.price} Ft`, q.x + q.w - 10, cy); }
   }
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+}
+// ===== Állatkert (ADR-0045): kapibara és 10 egzotikus állat – etethető, simogatható =====
+// A szoba egy elrendezés-forrásból él (`zooLayout`: a rajz, az `E` és a koppintás ugyanazt olvassa). Az állapot (`zooMood`) csak futásidejű:
+// az utolsó simogatás / etetés ideje; nincs mentés, nincs hálózat, nincs büntetés (az állat sosem éhezik, nem lesz mérges).
+const ZOO = [
+  { id: 'kapibara', s: 1.3, label: 'KAPIBARA', sound: 'Prrr!' }, { id: 'zsiraf', s: 0.95, label: 'ZSIRÁF', sound: 'Nyam!' }, { id: 'elefant', s: 1.1, label: 'ELEFÁNT', sound: 'Tütü!' },
+  { id: 'oroszlan', s: 1.2, label: 'OROSZLÁN', sound: 'Rrrr!' }, { id: 'zebra', s: 1.1, label: 'ZEBRA', sound: 'Nyihaha!' }, { id: 'majom', s: 1.4, label: 'MAJOM', sound: 'Uh-uh!' },
+  { id: 'pingvin', s: 1.3, label: 'PINGVIN', sound: 'Pip-pip!' }, { id: 'flamingo', s: 1.0, label: 'FLAMINGÓ', sound: 'Tyű!' }, { id: 'teknos', s: 1.5, label: 'TEKNŐS', sound: 'Lassan…' },
+  { id: 'kenguru', s: 1.1, label: 'KENGURU', sound: 'Hopp!' }, { id: 'panda', s: 1.2, label: 'PANDA', sound: 'Mmm!' },
+];
+const ZOO_FOODS = ['alma', 'banan', 'szolo'];   // nem eladható fajták (nincs a SELL_PRICE-ban): a ládából kapott étel nem pénzforrás;   // az eledel-ládából kapott kézbeli étel (ugyanaz a FOODS-kulcs, mint máshol)
+const ZOO_REACH = 44, ZOO_FX = 2.4;                      // az E hatótávja a kifutó szélétől; a szívek / rágás ideje (mp)
+const zooMood = {};                                      // id → { petT, fedT } (a `time` órán)
+function zooLayout(rw, rh) {
+  const pens = ZOO.map((a, i) => ({ id: a.id, i, x: rw * (1 + 2 * (i % 4)) / 8, y: rh * (0.2 + 0.25 * Math.floor(i / 4)), w: 150, h: 96 }));
+  return { pens, crate: { x: rw * 7 / 8, y: rh * 0.7, w: 70, h: 54 }, exit: { x: rw / 2, y: rh - 10 } };
+}
+function zooTarget(r, px, py) {                          // a legközelebbi kifutó / láda: { kind: 'pen'|'crate', i, d } vagy null
+  const L = zooLayout(r.rw, r.rh); let best = null;
+  L.pens.forEach((z, i) => { const d = edgeDist(z, px, py); if (d <= ZOO_REACH && (!best || d < best.d)) best = { kind: 'pen', i, d }; });
+  const dc = edgeDist(L.crate, px, py); if (dc <= ZOO_REACH && (!best || dc < best.d)) best = { kind: 'crate', i: -1, d: dc };
+  return best;
+}
+function zooAct(r) {                                     // E az állatkertben (a kijáratot az `onUse` előbb kezeli); igaz, ha történt valami
+  const t = zooTarget(r, player.ix, player.iy); if (!t) return false;
+  if (t.kind === 'crate') {
+    if (player.holding) showMsg(isFood(player.holding) ? 'Már van eledel a kezedben!' : 'Tedd le, amit fogsz!');
+    else { player.holding = ZOO_FOODS[((Math.floor(time * 1.7) % ZOO_FOODS.length) + ZOO_FOODS.length) % ZOO_FOODS.length]; showMsg('ELEDEL! Add az állatoknak!'); }
+    return true;
+  }
+  const a = ZOO[t.i], m = zooMood[a.id] || (zooMood[a.id] = { petT: -Infinity, fedT: -Infinity });
+  if (isFood(player.holding)) { player.holding = ''; m.fedT = time; showMsg(`${a.label}: NYAM-NYAM!`); }   // etetés: az étel elfogy, az állat örül
+  else if (!player.holding) { m.petT = time; showMsg(`${a.label}: ${a.sound}`); }                         // simogatás: üres kézzel
+  else showMsg('Etesd ételt, vagy simogasd üres kézzel!');
+  return true;
+}
+function drawZooAnimal(id, x, y, s, flip, bob, fx) {     // lábtól (x,y); s: méret; flip: balra néz; bob: lélegzés; fx: 'fed' | 'pet' | null
+  ctx.save(); ctx.translate(x, y); ctx.scale(flip ? -s : s, s);
+  const el = (cx, cy, rx, ry, c, rot = 0) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); ctx.fill(); };
+  const ln = (x0, y0, x1, y1, w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+  const eye = (ex, ey) => { if (fx === 'pet') { ln(ex - 2, ey, ex + 2, ey, 1.2, '#222'); } else el(ex, ey, 1.6, 1.6, '#222'); };
+  const jaw = fx === 'fed' ? Math.sin(time * 22) * 1.2 : 0;   // rágás
+  const b = bob;
+  switch (id) {
+    case 'kapibara':
+      for (const lx of [-14, -6, 8, 15]) ln(lx, -8 + b, lx, 0, 4, '#7c5a38');
+      el(0, -16 + b, 24, 13, '#9a7048'); el(23, -19 + b, 11, 9, '#a87a4e'); el(31, -16 + b + jaw, 5, 6, '#7a553a');   // test, fej, orr
+      el(17, -26 + b, 3, 3, '#8a6240'); eye(24, -22 + b); el(34, -17 + b, 1.4, 1.2, '#2a1a10'); break;
+    case 'zsiraf':
+      for (const lx of [-12, -6, 8, 14]) ln(lx, -22 + b, lx, 0, 3.2, '#d9a43a');
+      el(0, -28 + b, 18, 10, '#e8b84a'); ln(12, -32 + b, 23, -64 + b, 8, '#e8b84a'); el(27, -66 + b, 9, 5.5, '#e8b84a', -0.25);
+      ln(24, -72 + b, 24, -78 + b, 2, '#8a5a2a'); ln(29, -72 + b, 30, -78 + b, 2, '#8a5a2a'); eye(28, -68 + b);
+      for (const [px, py] of [[-6, -30], [4, -26], [10, -34], [16, -48], [19, -58], [-12, -24]]) el(px, py + b, 3, 2.5, '#a8702a');
+      ln(-17, -30 + b, -22, -20 + b, 2, '#d9a43a'); break;
+    case 'elefant':
+      for (const lx of [-14, -4, 10, 18]) ln(lx, -14 + b, lx, 0, 7, '#8d949b');
+      el(0, -26 + b, 24, 16, '#9aa2aa'); el(25, -30 + b, 12, 11, '#9aa2aa'); el(15, -30 + b, 9, 12, '#b4bbc2'); eye(30, -34 + b);
+      ctx.strokeStyle = '#9aa2aa'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(34, -28 + b); ctx.quadraticCurveTo(42 + jaw * 2, -12, 36, -4 + b); ctx.stroke();
+      ln(32, -23 + b, 40, -20 + b, 2.4, '#fff'); ln(-24, -28 + b, -28, -14 + b, 2, '#8d949b'); break;
+    case 'oroszlan':
+      for (const lx of [-12, -6, 8, 13]) ln(lx, -10 + b, lx, 0, 4, '#c98c3a');
+      el(0, -18 + b, 20, 10, '#d9a14a'); ln(-19, -20 + b, -30, -10 + b, 2.4, '#c98c3a'); el(-31, -9 + b, 3.5, 3.5, '#8a4a1a');
+      el(20, -26 + b, 14, 14, '#a8662a'); el(22, -25 + b, 9, 9, '#ecc070'); eye(24, -28 + b); el(27, -24 + b, 2, 1.6, '#5a2a1a'); ln(22, -20 + b + jaw, 28, -20 + b + jaw, 1.2, '#5a2a1a'); break;
+    case 'zebra':
+      for (const lx of [-13, -7, 9, 14]) ln(lx, -16 + b, lx, 0, 3.4, '#f4f4f4');
+      el(0, -24 + b, 20, 11, '#f6f6f6'); ln(14, -28 + b, 22, -42 + b, 8, '#f6f6f6'); el(26, -44 + b, 9, 5, '#f6f6f6', -0.4);
+      ctx.strokeStyle = '#222'; ctx.lineWidth = 2.2; for (let i = -14; i <= 12; i += 6) { ctx.beginPath(); ctx.moveTo(i, -33 + b); ctx.lineTo(i + 2, -15 + b); ctx.stroke(); }
+      ln(16, -40 + b, 20, -30 + b, 2, '#222'); ln(19, -46 + b, 23, -36 + b, 2, '#222'); el(31, -43 + b + jaw, 3, 2.4, '#222'); eye(26, -46 + b);
+      ln(-19, -28 + b, -24, -14 + b, 3, '#222'); break;
+    case 'majom':
+      ctx.strokeStyle = '#7a4a22'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-8, -10 + b); ctx.quadraticCurveTo(-26, -6, -22, -26 + b); ctx.stroke();
+      el(-5, -6, 6, 5, '#8a5a2c'); el(6, -6, 6, 5, '#8a5a2c'); el(0, -18 + b, 10, 12, '#8a5a2c'); el(0, -16 + b, 6, 8, '#d8b080');
+      ln(-9, -20 + b, -15, -8 + b, 3.2, '#8a5a2c'); ln(9, -20 + b, 15, -10 + b, 3.2, '#8a5a2c');
+      el(0, -36 + b, 8, 8, '#8a5a2c'); el(0, -34 + b, 5.5, 5, '#e0c090'); el(-8, -36 + b, 3, 3, '#e0c090'); el(8, -36 + b, 3, 3, '#e0c090'); eye(-2.4, -37 + b); eye(2.4, -37 + b); ln(-2, -32 + b + jaw, 2, -32 + b + jaw, 1.2, '#5a2a1a'); break;
+    case 'pingvin':
+      el(-4, 0, 4, 2, '#f0a030'); el(5, 0, 4, 2, '#f0a030'); el(0, -20 + b, 11, 18, '#1f2630'); el(0, -17 + b, 7, 13, '#f4f4f4');
+      ln(-10, -22 + b, -15, -12 + b, 3, '#1f2630'); ln(10, -22 + b, 15, -12 + b, 3, '#1f2630'); el(0, -34 + b, 7, 7, '#1f2630'); eye(-3, -35 + b); eye(3, -35 + b);
+      ctx.fillStyle = '#f0a030'; ctx.beginPath(); ctx.moveTo(-3, -32 + b); ctx.lineTo(3, -32 + b); ctx.lineTo(0, -28 + b + jaw); ctx.closePath(); ctx.fill(); break;
+    case 'flamingo':
+      ln(-2, -26 + b, -2, 0, 1.6, '#e07a98'); ln(5, -26 + b, 7, -12, 1.6, '#e07a98'); ln(7, -12, 3, -12, 1.6, '#e07a98');
+      el(0, -32 + b, 13, 8, '#f08ab0'); ln(-10, -32 + b, -18, -26 + b, 4, '#f6a0c0');
+      ctx.strokeStyle = '#f08ab0'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(9, -36 + b); ctx.bezierCurveTo(18, -50, 2, -56, 12, -66 + b); ctx.stroke();
+      el(14, -68 + b, 4.5, 4, '#f08ab0'); ctx.fillStyle = '#2a2a2a'; ctx.beginPath(); ctx.moveTo(17, -69 + b); ctx.lineTo(25, -64 + b + jaw); ctx.lineTo(17, -65 + b); ctx.closePath(); ctx.fill(); eye(14, -69 + b); break;
+    case 'teknos':
+      for (const lx of [-12, -4, 6, 13]) ln(lx, -5, lx, 0, 4.5, '#6a9a4a');
+      el(0, -12 + b, 19, 11, '#4f7a38'); ctx.fillStyle = '#4f7a38'; ctx.fillRect(-19, -12 + b, 38, 3); el(0, -14 + b, 15, 7, '#6a9a4a');
+      ctx.strokeStyle = '#3a5a28'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-8, -20 + b); ctx.lineTo(-4, -8 + b); ctx.moveTo(2, -21 + b); ctx.lineTo(2, -8 + b); ctx.moveTo(10, -20 + b); ctx.lineTo(6, -8 + b); ctx.stroke();
+      ln(18, -9 + b, 25, -13 + b, 5, '#6a9a4a'); el(27, -14 + b + jaw, 5, 4, '#7aaa5a'); eye(29, -15 + b); break;
+    case 'kenguru':
+      ln(-14, -16 + b, -34, -2, 4, '#b8763a'); el(-8, -12, 9, 5, '#b8763a'); el(-6, -22 + b, 11, 15, '#c8864a', 0.25); el(-4, -20 + b, 6, 8, '#e8c898', 0.25);
+      el(4, -40 + b, 6, 9, '#c8864a', 0.2); el(10, -50 + b, 6, 5.5, '#c8864a'); el(14, -50 + b + jaw, 3, 2.6, '#9a5a28'); ln(6, -55 + b, 3, -64 + b, 2.4, '#c8864a'); ln(9, -55 + b, 9, -65 + b, 2.4, '#c8864a'); eye(11, -52 + b);
+      ln(6, -36 + b, 12, -30 + b, 2.4, '#c8864a'); break;
+    case 'panda':
+      el(-8, -4, 6, 5, '#262626'); el(8, -4, 6, 5, '#262626'); el(0, -16 + b, 14, 13, '#f4f4f4'); ln(-12, -22 + b, -18, -10 + b, 5, '#262626'); ln(12, -22 + b, 18, -10 + b, 5, '#262626');
+      el(0, -38 + b, 11, 10, '#f8f8f8'); el(-9, -46 + b, 4, 4, '#262626'); el(9, -46 + b, 4, 4, '#262626'); el(-4.5, -39 + b, 3, 4, '#262626', 0.4); el(4.5, -39 + b, 3, 4, '#262626', -0.4);
+      eye(-4.5, -39 + b); eye(4.5, -39 + b); el(0, -34 + b + jaw, 2.4, 1.8, '#262626'); break;
+  }
+  ctx.restore();
+}
+function drawZoo(ox, oy, rw, rh) {
+  const L = zooLayout(rw, rh), t = player.inHouse ? zooTarget(player.inHouse, player.ix, player.iy) : null;
+  ctx.fillStyle = '#6f8f58'; ctx.fillRect(ox + 8, oy + 8, rw - 16, rh - 16);                                  // fű a padló
+  ctx.fillStyle = 'rgba(0,0,0,0.06)'; for (let i = 0; i < 40; i++) ctx.fillRect(ox + 20 + (i * 53) % (rw - 40), oy + 20 + (i * 97) % (rh - 60), 3, 7);   // fűszálak
+  ctx.fillStyle = '#d9c9a0'; ctx.fillRect(ox + 8, oy + rh * 0.88 - 20, rw - 16, 26);                           // ösvény a kijárathoz
+  L.pens.forEach((z, i) => {
+    const a = ZOO[i], x = ox + z.x, y = oy + z.y, m = zooMood[a.id] || null, near = t && t.kind === 'pen' && t.i === i;
+    ctx.fillStyle = near ? '#b89a5a' : '#a58a54'; ctx.fillRect(x - z.w / 2, y - z.h / 2 + 8, z.w, z.h);        // kifutó (föld)
+    ctx.strokeStyle = near ? '#fff' : '#6a4a28'; ctx.lineWidth = near ? 3 : 2; ctx.strokeRect(x - z.w / 2, y - z.h / 2 + 8, z.w, z.h);   // kerítés
+    for (let k = 0; k <= 6; k++) { const fx = x - z.w / 2 + k * z.w / 6; ctx.fillStyle = '#6a4a28'; ctx.fillRect(fx - 1.5, y - z.h / 2 + 2, 3, 10); }
+    const fed = m && time - m.fedT < ZOO_FX, pet = m && time - m.petT < ZOO_FX;
+    drawZooAnimal(a.id, x, y + z.h / 2 - 12, a.s, i % 2 === 1, Math.sin(time * 2.2 + i * 1.7) * 1.4, fed ? 'fed' : pet ? 'pet' : null);
+    if (pet || fed) { const u = (time - Math.max(m.petT, m.fedT)) / ZOO_FX; ctx.fillStyle = `rgba(255,90,140,${1 - u})`; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'; for (let k = 0; k < 3; k++) ctx.fillText('♥', x - 22 + k * 22, y - 20 - u * 26 - k * 5); }
+    ctx.textAlign = 'center'; ctx.font = 'bold 12px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(a.label, x, y + z.h / 2 + 22);
+  });
+  const c = L.crate, cx = ox + c.x, cy = oy + c.y, nearC = t && t.kind === 'crate';                           // eledel-láda
+  ctx.fillStyle = '#b07a3a'; ctx.fillRect(cx - c.w / 2, cy - c.h / 2, c.w, c.h); ctx.strokeStyle = nearC ? '#fff' : '#6a4620'; ctx.lineWidth = nearC ? 3 : 2; ctx.strokeRect(cx - c.w / 2, cy - c.h / 2, c.w, c.h);
+  ctx.fillStyle = '#d83a3a'; ctx.beginPath(); ctx.arc(cx - 14, cy - 8, 7, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#f0c030'; ctx.beginPath(); ctx.arc(cx + 2, cy - 6, 7, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#e8842a'; ctx.beginPath(); ctx.arc(cx + 16, cy - 8, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ELEDEL', cx, cy + c.h / 2 + 14);
+  ctx.textAlign = 'left';
 }
 function shopLayout(rw, rh) {
   const big = rw >= 640 && rh >= 480;                    // áruház-méret: 5 polc + 5 részleg-állvány (a kis szoba a régi 3 polcos)
@@ -3401,6 +3527,7 @@ function drawInterior() {
   else if (r.room && r.room.school) drawSchool(ox, oy, r.rw, r.rh);         // iskolaterem: padok + tábla
   else if (r.room && r.room.dining) drawRestaurant(ox, oy, r.rw, r.rh, npcs);     // étterem: asztalok
   else if (r.room && r.room.shop) drawShop(ox, oy, r.rw, r.rh);            // bolt: polcok + áru
+  else if (r.room && r.room.zoo) drawZoo(ox, oy, r.rw, r.rh);              // állatkert: kifutók az állatokkal + eledel-láda
   else if (r.room && r.room.salon) drawSalon(ox, oy, r.rw, r.rh);           // járműszalon: talapzatok a járművekkel
   else if (r.room && r.room.work) drawWork(ox, oy, r.rw, r.rh, r.room.work, npcs);   // iroda/gyár: asztalok
   else if (r.room && r.room.farm) drawFarm(ox, oy, r.rw, r.rh, r.house.seed);   // tanya: ágyások, ól, istálló
@@ -3437,7 +3564,7 @@ function drawInterior() {
   }
   if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
+  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat') : r.room && r.room.shop ? 'áru / pult / ruha / bútor / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.zoo ? 'állat (simogat / etet) / eledel / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }
@@ -3995,6 +4122,7 @@ function houseSign(type, seed) {                          // a gyár neve a fajt
     case 'etterem': return { label: 'Étterem', color: '#c7563f', icon: 'etterem' };
     case 'tanya': return { label: 'TANYA', color: '#d98a3a', icon: 'tanya' };
     case 'szalon': return { label: 'SZALON', color: '#2f8f9a', icon: 'szalon' };
+    case 'allatkert': return { label: 'ZOO', color: '#5aa84a', icon: 'allatkert' };
     default: return null;                            // lakóház: nincs jel
   }
 }
@@ -4015,6 +4143,9 @@ function drawHouseIcon(sx, sy, r, icon) {
     ctx.strokeStyle = '#2f7d4a'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(-r, -r * 0.4); ctx.lineTo(-r * 0.6, -r * 0.4); ctx.lineTo(-r * 0.3, r * 0.5); ctx.lineTo(r * 0.7, r * 0.5); ctx.lineTo(r, -r * 0.2); ctx.lineTo(-r * 0.4, -r * 0.2); ctx.stroke();   // kosár
     ctx.fillStyle = '#2f7d4a'; ctx.beginPath(); ctx.arc(-r * 0.1, r * 0.8, 1.6, 0, Math.PI * 2); ctx.arc(r * 0.5, r * 0.8, 1.6, 0, Math.PI * 2); ctx.fill();   // kerekek
+  } else if (icon === 'allatkert') {                   // állatkert: zsiráf-nyak és fej
+    ctx.fillStyle = '#f0c040'; ctx.fillRect(-r * 0.15, -r, r * 0.4, r * 1.7); ctx.beginPath(); ctx.ellipse(r * 0.35, -r * 0.85, r * 0.55, r * 0.3, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9a6a1a'; ctx.fillRect(-r * 0.05, -r * 0.2, r * 0.18, r * 0.18); ctx.fillRect(r * 0.05, r * 0.3, r * 0.15, r * 0.15); ctx.fillStyle = '#222'; ctx.fillRect(r * 0.45, -r * 0.9, 2, 2);
   } else if (icon === 'szalon') {                      // járműszalon: autó oldalnézetben
     ctx.fillStyle = '#2f8f9a'; ctx.fillRect(-r, 0, 2 * r, r * 0.6); ctx.fillRect(-r * 0.55, -r * 0.5, r * 1.1, r * 0.55);
     ctx.fillStyle = '#e8f6f8'; ctx.fillRect(-r * 0.4, -r * 0.35, r * 0.35, r * 0.3); ctx.fillRect(r * 0.05, -r * 0.35, r * 0.35, r * 0.3);
@@ -4226,8 +4357,9 @@ const WALL_STYLE = {
   tanya:   { py: { w: 14, wh: 20, pitch: 40, zb: 20, rows: 1, rowGap: 0, edge: 6, dg: 6, top: 14, minWh: 12, max: 1 },
              px: { w: 18, wh: 20, pitch: 44, zb: 20, rows: 1, rowGap: 0, edge: 10, dg: 0, top: 14, minWh: 12, max: 2 } },
 };
+WALL_STYLE.allatkert = WALL_STYLE.bolt;
 WALL_STYLE.szalon = WALL_STYLE.bolt;                    // a szalon nagy kirakatai a boltéval azonosak (a tábla és az ikon különbözteti meg)
-const WALL_GLASS = { lakohaz: GLASS, iskola: GLASS, iroda: '#5f8fbd', gyar: '#8fb0c0', bolt: '#cfe8f2', etterem: '#f2d38a', tanya: '#f4dfa6', szalon: '#bfe6ee' };
+const WALL_GLASS = { lakohaz: GLASS, iskola: GLASS, iroda: '#5f8fbd', gyar: '#8fb0c0', bolt: '#cfe8f2', etterem: '#f2d38a', tanya: '#f4dfa6', szalon: '#bfe6ee', allatkert: '#c8ecc0' };
 const NO_SLOTS = [];
 function computeSlots(h, side) {
   const st = WALL_STYLE[h.type];
@@ -5959,7 +6091,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, drawZebras, drawSign, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, drawZebras, drawSign, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, ZOO, zooMood, zooLayout, zooTarget, zooAct, drawZoo, drawZooAnimal, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

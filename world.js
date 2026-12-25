@@ -317,7 +317,7 @@
   const HOUSE_ROOFS = ['#8a3b2e', '#5a4632', '#394a5a', '#6b5641', '#3f5e46'];
   const SPECIAL_WALLS = ['#8a8f98', '#9aa6b2', '#7f93a8', '#86a0a6', '#9c9aa8'];   // hűvös/semleges: a speciális épületeknek
   const ROOF_TYPES = ['nyereg', 'sator', 'lapos'];
-  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'];   // a tanya csak faluban van, a szalon csak városban (városonként egy, ADR-0032)
+  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'];   // az állatkert (ADR-0045) városonként legfeljebb egy, mint a szalon; a tanya csak faluban van, a szalon csak városban (városonként egy, ADR-0032)
   // determinisztikus városi típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
   function houseType(seed) {
     const r = (seed >>> 12) % 10;
@@ -369,6 +369,7 @@
       feat({ kind: 'kemeny', fx: 0.6, fy: -0.6, top: 30, r: 6, up: 22, rw: 12 }),   // 2 füstpöff: 7 + 9 + 5,6 = 21,6 px
     ]),
     szalon: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),   // lapos, peremes tető (mint a bolt; a tábla és a nagy kirakat különbözteti meg)
+    allatkert: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),   // lapos, peremes tető; a tábla (ZOO) és az ikon különbözteti meg
     tanya: Object.freeze([feat({ kind: 'silo', fx: 0.5, fy: -0.5, top: 34, r: 11, up: 0, rw: 11 })]),   // gabonasiló; a kupola teteje = top
   });
   const NO_FEATURES = Object.freeze([]);
@@ -536,7 +537,7 @@
   // wall/roofType/height változik). Az átsorsolás ELŐTT dől el a takarás: egy jelölt csak akkor kap felépítményeket, ha a város
   // többi házával és a szomszéd városok (még át nem sorsolt) házaival mindkét irányban takarásmentes – a magasabb (70+) magasság
   // sért, a legkisebbet (70) próbáljuk, ha az is, a jelölt kimarad. Determinisztikus: a sorrend (központtól való távolság, seed) rögzített.
-  const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya' && t !== 'szalon');   // a városi speciálisok (a szalont külön osztjuk ki)
+  const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya' && t !== 'szalon' && t !== 'allatkert');   // a városi speciálisok (a szalont és az állatkertet külön osztjuk ki)
   const MIN_SPECIAL = 3;
   // --- ipari negyed: a város gyárai csoportosan, a csomóponttól nyugatra ('w') vagy keletre ('e') állnak; az oldal a régió hash-éből jön ---
   const industrialSide = (rx, ry) => (rand01(rx, ry, 8) < 0.5 ? 'w' : 'e');
@@ -621,12 +622,14 @@
     industrialize(out, swap, N, industrialSide(rx, ry));
     // járműszalon (ADR-0032): városonként egy. Jelöltek, sorrendben: fölös lakóház, ismétlődő (nem gyár) speciális, végül az egyedi iroda / étterem
     // (a bolt, iskola, gyár és az utolsó lakóház marad). A központhoz legközelebbi jelölt kapja; a speciális típusok száma nem csökken.
-    if (!out.some((h) => h.type === 'szalon')) {
+    // állatkert (ADR-0045): ugyanígy, a maradék jelöltekből (ahol nincs szabad jelölt, ott nincs: a gyárak, a lakóház és az egyedi speciálisok előnyben)
+    for (const extra of ['szalon', 'allatkert']) {
+      if (out.some((h) => h.type === extra)) continue;
       const cnt = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0);
       const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y);
       const rank = (h) => (h.type === 'gyar' ? -1 : cnt(h.type) > 1 ? (h.type === 'lakohaz' ? 0 : 1) : h.type === 'iroda' || h.type === 'etterem' ? 2 : -1);
       const order = out.map((h, i) => i).filter((i) => rank(out[i]) >= 0).sort((a, b) => rank(out[a]) - rank(out[b]) || dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed);
-      order.some((i) => swap(i, 'szalon'));
+      order.some((i) => swap(i, extra));
     }
     return out;
   }

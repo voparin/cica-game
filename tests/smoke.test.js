@@ -254,7 +254,7 @@ check('a lakóház a leggyakoribb típus', (() => {
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
 check('minden háznak van type mezője (a hat városi típus vagy a falusi tanya)', (() => {
-  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'].includes(h.type));
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
   const hs = G.housesIn(SP.x, SP.y, 4000);
@@ -271,7 +271,7 @@ check('houseSign a típushoz címkét és színt ad', (() => {
   return s && typeof s.label === 'string' && s.label.length >= 1 && typeof s.color === 'string';
 })());
 check('minden speciális típushoz van jel, a lakóházhoz nincs', (() => {
-  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'];
+  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'];
   return special.every(t => { const s = G.houseSign(t); return s && s.label && s.color; }) && G.houseSign('lakohaz') === null;
 })());
 check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad', (() => {
@@ -280,7 +280,7 @@ check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad'
 })());
 check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   if (typeof G.drawHouseIcon !== 'function') return false;
-  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
+  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
 // --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
@@ -299,7 +299,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   }
   const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
     wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
-  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon'];
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'];
   check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
   check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
     if (typeof G.drawRoofFeatures !== 'function') return false;
@@ -750,7 +750,7 @@ check('a belső szoba mérete mindig elég nagy (a seed előjeles eltolása nem 
   return G.housesIn(SP.x, SP.y, 4000).every(h => {
     G.enterHouse(h); const r = G.player.inHouse; G.leaveHouse();
     return r.type === 'lakohaz' ? r.rw >= 620 && r.rw <= 720 && r.rh >= 440 && r.rh <= 520
-      : r.type === 'bolt' ? r.rw >= 720 && r.rw <= 820 && r.rh >= 520 && r.rh <= 600 : r.rw >= 520 && r.rw <= 640 && r.rh >= 380 && r.rh <= 480;
+      : r.type === 'bolt' || r.type === 'allatkert' ? r.rw >= 720 && r.rw <= 820 && r.rh >= 520 && r.rh <= 600 : r.rw >= 520 && r.rw <= 640 && r.rh >= 380 && r.rh <= 480;
   });
 })());
 check('egyetlen háztípus berendezése sem lóg ki a szobából', (() => {
@@ -894,7 +894,7 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
 })());
 check('a speciális típusok belseje sem dob hibát (mind a 6)', (() => {
   let ok = true;
-  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon']) {
+  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert']) {
     const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
@@ -4691,6 +4691,40 @@ check('egy képkocka lerajzolása nem dob hibát', drewOk);
 check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() => {
   G.player.inHouse = null; try { rafCb && rafCb(32); return true; } catch (e) { console.error(e); return false; }
 })());
+
+
+// --- állatkert (ADR-0045): kapibara + 10 egzotikus állat, simogatás / etetés ---
+{
+  const E = G, P = G.player, zh = World.townsOnIsland().flatMap((t) => World.housesIn(t.x, t.y, t.r + 300)).find((h) => h.type === 'allatkert');
+  const reset = () => { if (P.inHouse) E.leaveHouse(); P.holding = ''; P.x = SP.x; P.y = SP.y; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check(name, ok); };
+  const enter = () => { E.enterHouse(zh); return P.inHouse; };
+  const at = (z) => { P.ix = z.x; P.iy = z.y + z.h / 2 + 6; };   // a kifutó alatti szélén
+  test('van állatkert a szigeten: a jele ZOO, a szoba állatkert (nem sima felirat), a szoba áruház-méretű', () => { const r = enter(); return !!zh && E.houseSign('allatkert').label === 'ZOO' && !!r.room.zoo && r.rw >= 720 && r.rh >= 520; });
+  test('11 állat (kapibara + 10), minden kifutó a szobán belül, nem fedik egymást, a kijárat szabad', () => {
+    const r = enter(), L = E.zooLayout(r.rw, r.rh), ids = new Set(E.ZOO.map((a) => a.id));
+    const inside = (z) => z.x - z.w / 2 >= 0 && z.x + z.w / 2 <= r.rw && z.y - z.h / 2 >= 0 && z.y + z.h / 2 <= r.rh;
+    const ovl = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    const all = [...L.pens, L.crate];
+    return E.ZOO.length === 11 && ids.size === 11 && ids.has('kapibara') && L.pens.length === 11 && all.every(inside) && all.every((a, i) => all.every((b, j) => i === j || !ovl(a, b))) && all.every((z) => Math.abs(z.x - L.exit.x) > z.w / 2 || Math.abs(z.y - L.exit.y) > z.h / 2 + 20);
+  });
+  test('simogatás: üres kézzel E a kifutónál → hangulat és üzenet, nincs étel-fogyás; távol nem történik semmi', () => {
+    const r = enter(), L = E.zooLayout(r.rw, r.rh); P.ix = L.exit.x; P.iy = L.exit.y; const far = E.zooTarget(r, P.ix, P.iy) === null;
+    at(L.pens[0]); const tg = E.zooTarget(r, P.ix, P.iy); E.onUse(); const m = E.zooMood.kapibara;
+    return far && !!m && m.petT > -Infinity && m.fedT === -Infinity && P.holding === '';
+  });
+  test('etetés: a ládából étel a kézbe, a kifutónál E-re az étel elfogy és az állat evett; kézben nem-étel: nem eszik', () => {
+    const r = enter(), L = E.zooLayout(r.rw, r.rh); at(L.crate); E.onUse(); const got = ['alma', 'banan', 'szolo'].includes(P.holding) && !E.SELL_PRICE[P.holding];
+    at(L.pens[3]); E.onUse(); const m = E.zooMood.oroszlan, ate = !P.holding && !!m && m.fedT > -Infinity;
+    P.holding = 'kosar'; E.onUse(); return got && ate && P.holding === 'kosar' && E.zooMood.oroszlan.petT === -Infinity;
+  });
+  test('minden állat rajza hibátlanul lefut (mind a három hangulatban), és a drawInterior az állatkertre gyors', () => {
+    const r = enter(); for (const a of E.ZOO) for (const fx of [null, 'fed', 'pet']) E.drawZooAnimal(a.id, 100, 100, 0.9, false, 1, fx);
+    const t0 = process.hrtime.bigint(); for (let i = 0; i < 20; i++) E.drawZoo(0, 0, r.rw, r.rh); const ms = Number(process.hrtime.bigint() - t0) / 1e6 / 20;
+    return ms < 6 * (process.env.CI ? 4 : 1);
+  });
+  test('a kijárat: E a kijáratnál kilép, a láda- és kifutó-zónán kívül', () => { const r = enter(); P.ix = r.exit.x; P.iy = r.exit.y - 5; E.onUse(); return !P.inHouse; });
+}
 
 // --- ruhák (ADR-0031): vásárlás, viselés, mentés, hálózat, rajz ---
 (() => {
