@@ -47,3 +47,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0039](0039-nyul-barany.md) | Valódibb tyúk, nyulak és bárányok a tanyán (csokinyuszi, vattacukor) | Elfogadva | 2026-12-25 |
 | [0040](0040-busz-vonat.md) | Menetrendszerinti busz és vonat, felszállás és ablakból nézhető táj | Elfogadva | 2026-12-25 |
 | [0041](0041-atoltozo.md) | Valódi átöltöző: fürdőruha, a ruha a fülkében marad | Elfogadva | 2026-12-25 |
+| [0042](0042-forgalom-tablak.md) | Sebességkorlát-táblák (30 / 60–70), nem eltűnő és nyugodtabb forgalom, az úton kívül parkoló járművek | Elfogadva | 2026-12-25 |

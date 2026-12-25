@@ -94,7 +94,7 @@ function collideHouses(p, pad) {
   for (const h of housesIn(p.x, p.y, pad + 40)) pushOutOfRect(p, h.x, h.y, h.w, h.h, pad);   // a World a ház felméretével is bővít
 }
 
-// Elérhető (parkoló) járművek az országutak padkáján (World.vehicleSlotsIn), determinisztikusan.
+// Elérhető (parkoló) járművek az utak mellett, az úton kívül – országúton és városi utcán is (World.vehicleSlotsIn), determinisztikusan.
 // Ezek be-/felszállható, álló járművek (ADR-0004); a forgalomnak (traffic.js) akadályok (trafficObstacles, ADR-0020).
 // Kivétel a determinisztikus világ alól (ADR-0009): a mozgatott járművek az új helyükön
 // maradnak, és localStorage-ba mentődnek. A kulcs a jármű formula-ID-je.

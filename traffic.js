@@ -35,7 +35,12 @@
     SWERVE_RIGHT: 10,           // a túloldali padkán parkoló miatt legfeljebb ennyit húzódik jobbra
     SWERVE_OVER: 10,            // a kikerülés legfeljebb a szemközti sáv közepén túl ennyire húzódik (a keskeny úton kicsit le az útról)
     SWERVE_RATE: 3,             // az oldalirányú eltolás közelítése (1/mp, exponenciális)
-    BLOCK_FADE: 6,              // ennyi mp álló jármű mögött (vagy csatlakozásra várva) állás után eltűnik
+    BLOCK_FADE: 6,              // ennyi mp álló jármű mögött (vagy csatlakozásra várva) állás után: a látótéren BELÜL megfordul (nem tűnik el), azon kívül eltűnik
+    KMH: 5,                     // px/mp egy km/h-nak megfelelő sebességhez (30 km/h → 150 px/mp, 60 → 300, 70 → 350)
+    APPROACH: 170,              // az út vége / csatlakozás előtt ennyin belül lassabb
+    APPROACH_FACTOR: 0.6,
+    CROWD_R: 650, CROWD_N: 2,   // spawn: ennyi sugarú körben legfeljebb ennyi másik autó (nincs sűrű fürt, kevesebb dugó)
+    TOWN_MAX: 5,                // egy városkorongon belül legfeljebb ennyi autó (spawn)
     HEAD_LAT: 62,               // a szemből jövő (kikerülő) autó ennyi oldaltávolságon belül a mi sávunkban van
     STOP_LINE: 70,              // a megállóvonal a kereszteződés közepétől ennyire (az utca fél szélessége 52 + 18)
     FOLLOW_GAP: 40,             // álló helyzetben ennyi rés (lökhárító–lökhárító) az előtte lévő jármű mögött
@@ -110,7 +115,16 @@
       c.x = p.x - dy * off + c._ox; c.y = p.y + dx * off + c._oy; c.a = Math.atan2(dy, dx);
       c._dx = dx; c._dy = dy;
     }
-    const vmaxAt = (c) => (c._g.road.kind === 'utca' || W.townAt(c.x, c.y) ? C.TOWN_SPEED : C.ROAD_SPEED);
+    const vmaxAt = (c) => {   // a sebességkorlát (W.speedLimit, ha van) szerint: város 30, országút 60/70; az út vége / csatlakozás előtt lassabb
+      const base = c._g.road.kind === 'utca' || W.townAt(c.x, c.y) ? C.TOWN_SPEED : (W.speedLimit ? W.speedLimit(c._g.road) * C.KMH : C.ROAD_SPEED);
+      const toEnd = c.dir > 0 ? c._g.L - c._s : c._s;
+      return toEnd < C.APPROACH ? Math.min(base, Math.max(C.TOWN_SPEED * 0.7, base * C.APPROACH_FACTOR)) : base;
+    };
+    function uTurn(c) {   // megfordul a helyén: a sáv-váltás ugrását egy elhaló eltolás simítja (mint a lökésé)
+      const x0 = c.x, y0 = c.y;
+      c.dir = -c.dir; c._lat = 0; c._latT = 0; c._ox = 0; c._oy = 0; c._blocked = 0; c._leader = null; c.speed = 0;
+      place(c); c._ox = x0 - c.x; c._oy = y0 - c.y; place(c);
+    }
 
     function addCar(g, s, dir, speed) {
       const n = ++serial;
@@ -186,6 +200,9 @@
       const pl = view.player;
       if (pl && !pl.inHouse && Math.hypot(pl.x - k.x, pl.y - k.y) < clear) return;
       if (view.obstacles && view.obstacles.some((o) => Math.hypot(o.x - k.x, o.y - k.y) < clear + (o.hl || C.HL) - C.HL)) return;   // álló jármű mellé sem
+      if (cars.filter((c) => Math.hypot(c.x - k.x, c.y - k.y) < C.CROWD_R).length >= C.CROWD_N) return;   // ne legyen sűrű fürt
+      const tw = W.townAt(k.x, k.y);
+      if (tw && cars.filter((c) => { const o = W.townAt(c.x, c.y); return o && o.name === tw.name; }).length >= C.TOWN_MAX) return;
       addCar(k.g, k.s, k.dir);
     }
 
@@ -212,8 +229,13 @@
         }
       }
       if (!cands.length) return blocked ? 'wait' : false;
-      const k = cands[Math.floor(W.rand01(c._n, Math.floor(t * 8), 9) * cands.length)], win = 2 * C.HL + C.FOLLOW_GAP;
-      if (cars.some((o) => o !== c && o._g === k.g && o.dir === k.dir && Math.abs(o._s - k.s) < win)) return 'wait';
+      let pool = cands;   // inkább tovább (egyenesen / enyhe kanyarral), mint éles kanyar: körbejárható, kevésbé cikkcakkos útvonal
+      const fwd = cands.filter((q) => { const p = at(q.g, q.s); return p.tx * q.dir * c._dx + p.ty * q.dir * c._dy > 0.3; });
+      if (fwd.length) pool = fwd;
+      const win = 2 * C.HL + C.FOLLOW_GAP, free = (q) => !cars.some((o) => o !== c && o._g === q.g && o.dir === q.dir && Math.abs(o._s - q.s) < win);
+      let freePool = pool.filter(free); if (!freePool.length) freePool = cands.filter(free);   // ha az előre-ág foglalt, egy szabad másik ág is jó (nem áll sorba feleslegesen)
+      if (!freePool.length) return 'wait';
+      const k = freePool[Math.floor(W.rand01(c._n, Math.floor(t * 8), 9) * freePool.length)];
       c._g = k.g; c._s = k.s; c.dir = k.dir; c.road = k.g.id;
       c._lat = 0; c._latT = 0;                             // a kikerülés eltolása útonként értelmes: az új úton a saját sávban kezd
       return true;
@@ -413,14 +435,17 @@
         let waiting = false;
         if (c._s > c._g.L || c._s < 0) {
           const over = c.dir > 0 ? c._s - c._g.L : -c._s, j = joinNext(c, t, view);
-          if (!j) return;                                  // az út vége: eltűnik
+          if (!j) { c._s = Math.max(0, Math.min(c._g.L, c._s)); uTurn(c); keep.push(c); return; }   // zsákutca: megfordul (nem tűnik el)
           if (j === 'wait') { c._s = Math.max(0, Math.min(c._g.L, c._s)); c.speed = 0; waiting = true; }   // a célszakasz foglalt: vár
           else c._s = Math.max(0, Math.min(c._g.L, c._s + over * c.dir));
         }
         // álló jármű mögött / szemből kikerülőként / csatlakozásra várva álló: BLOCK_FADE mp után eltűnik (nincs holtpont)
         const blockedNow = c.speed < 1 && (waiting || lim[i].head || (lim[i].obs < Infinity && lim[i].obs <= d + 1e-9));
         c._blocked = blockedNow ? c._blocked + dt : 0;
-        if (c._blocked > C.BLOCK_FADE) return;
+        if (c._blocked > C.BLOCK_FADE) {
+          if (Math.hypot(c.x - view.x, c.y - view.y) > view.r * 0.95) return;   // a látótéren kívül: eltűnik
+          uTurn(c);                                         // a látótéren belül: megfordul, nem tűnik el a szem előtt
+        }
         place(c);
         if (Math.hypot(c.x - view.x, c.y - view.y) > view.r * C.DESPAWN_R_FACTOR) return;   // a látótéren túl: eltűnik
         keep.push(c);

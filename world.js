@@ -976,27 +976,27 @@
     return out;
   }
 
-  // --- járműhelyek: országút-élenként 0–2 parkoló jármű az útpadkán, az út érintője irányába ---
-  // Az `i`-edik jármű helye az út egy szakaszának közepe (hash-ből), az út szélességének ~55%-ára a középvonaltól oldalra.
-  // Érvényes, ha az saját útja a legközelebbi, és nem esik házba, tóba/hegybe vagy fa mellé; ha nem, a hely kimarad (az id marad).
-  const VEH_OFF = 0.55, VEH_PAD = 40, VEH_APART = 120;
+  // --- járműhelyek: országút-élenként 0–2, városi utcánként 0–1 parkoló jármű az ÚTON KÍVÜL (a padkán, az út szélétől VEH_GAP px-re), az út érintője irányába ---
+  // Az `i`-edik jármű helye az út egy szakaszának közepe (hash-ből), az út fél szélességénél VEH_GAP px-szel kijjebb (nem akadályozza a forgalmat).
+  // Érvényes, ha nem esik útra, házba, tóba/hegybe vagy fa mellé; ha nem, a hely kimarad (az id marad).
+  const VEH_GAP = 46, VEH_PAD = 40, VEH_APART = 120;
   // Autómodellek és lányos (pasztell / rózsaszín) színek; a parkoló autó modellje és színe a seedből jön.
   const CAR_MODELS = ['kabrio', 'bogar', 'kupe', 'busz', 'limuzin'];
   const CAR_COLORS = ['#f4a6c8', '#ff7eb6', '#c9a7f0', '#a8d8f0', '#b8e6c8', '#ffd1a8', '#fff0a0', '#f7b5b5'];
   function buildVehicles(road) {
-    const [kind, rx, ry] = road.id.split('_'), kx = Number(rx), ky = Number(ry), out = [];
-    const salt = kind === 'e' ? 51 : 61, nSeg = road.pts.length - 1;
-    const want = Math.floor(rand01(kx, ky, salt) * 3);                 // 0, 1 vagy 2
+    const [kind, rx, ry, un] = road.id.split('_'), town = kind === 'u', kx = Number(rx), ky = Number(ry) + (town ? 1000 * (1 + Number(un)) : 0), out = [];
+    const salt = kind === 'e' ? 51 : town ? 71 : 61, nSeg = road.pts.length - 1;
+    const want = town ? (rand01(kx, ky, salt) < 0.55 ? 1 : 0) : Math.floor(rand01(kx, ky, salt) * 3);   // országút: 0, 1 vagy 2; városi utca: 0 vagy 1
     for (let i = 0; i < want; i++) {
       for (let k = 0; k < 8; k++) {
         const j = 1 + Math.floor(rand01(kx * 131 + i * 17 + k, ky, salt + 1) * nSeg);
         const p = road.pts[j - 1], q = road.pts[j], len = Math.hypot(q.x - p.x, q.y - p.y);
         if (!len) continue;
-        const side = rand01(kx * 131 + i * 17 + k, ky, salt + 2) < 0.5 ? 1 : -1, off = side * VEH_OFF * road.w / 2;
+        const side = rand01(kx * 131 + i * 17 + k, ky, salt + 2) < 0.5 ? 1 : -1, off = side * (road.w / 2 + VEH_GAP);
         const x = (p.x + q.x) / 2 - (q.y - p.y) / len * off, y = (p.y + q.y) / 2 + (q.x - p.x) / len * off;
         if (out.some((o) => Math.hypot(o.x - x, o.y - y) < VEH_APART)) continue;
         const rd = roadDist(x, y);
-        if (!rd.road || rd.road.id !== road.id || rd.d > road.w / 2) continue;
+        if (rd.road && rd.d < rd.road.w / 2 + 30) continue;   // egyik úttest mellett sem: a jármű nem áll az úton, és a lökhárítója sem lóg rá
         if (housesIn(x, y, 80).some((h) => Math.abs(x - h.x) <= h.w / 2 + VEH_PAD && Math.abs(y - h.y) <= h.h / 2 + VEH_PAD)) continue;
         if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + VEH_PAD)) continue;
         if (treesIn(x, y, VEH_PAD + C.TREE_R).length) continue;
@@ -1021,7 +1021,7 @@
   function vehicleSlotsIn(cx, cy, r, roads = roadsNear) {   // a (cx,cy) körüli r sugarú körben parkoló járművek (megosztott objektumok – ne módosítsd)
     const out = [];
     for (const road of roads(cx, cy, r + 60)) {
-      if (road.kind !== 'ut') continue;
+      if (road.kind !== 'ut' && road.kind !== 'utca') continue;
       for (const v of vehiclesOf(road)) if (Math.hypot(v.x - cx, v.y - cy) <= r) out.push(v);
     }
     return out;
@@ -1177,12 +1177,18 @@
     };
   }
 
-  // --- táblák: minden városbejáratnál (a város korongját metsző út) telepules + seb + vege ---
+  // --- sebességkorlát (km/h): városi utcán 30, az országúton útonként 60 vagy 70 (az azonosítóból); a forgalom px/mp-ben 5×-ösen használja ---
+  const TOWN_LIMIT = 30;
+  function speedLimit(road) {
+    if (!road || road.kind === 'utca') return TOWN_LIMIT;
+    return rand01(strHash(String(road.id)), 3, 98) < 0.5 ? 60 : 70;
+  }
+  // --- táblák: minden városbejáratnál (a város korongját metsző út) telepules + seb (30) + (kifelé) országúti korlát (60/70); „Vége” tábla nincs ---
   // A metszéspont az út és a város-sugarú kör találkozása (a bevezető vége). A táblák a városon KÍVÜL állnak (a város házai
   // mind a korongon belül vannak), az út mentén kifelé tolva; a telepules + seb a bejövő forgalom jobb oldalán, a vege a másikon.
   const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
   const SIGN_FAR = [54, 70, 86, 102];            // a névtábla tartalék-helyei, ha a közeliek mind úttestre esnek
-  const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
+  const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110], orszag: [150, 180, 210, 240, 280, 330, 120] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
   function signFree(x, y) {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa (városi és átkelő-táblákhoz)
     const rd = roadDist(x, y);
     if (!rd.road || rd.d - rd.road.w / 2 < 8 || rd.d - rd.road.w / 2 > 30) return false;
@@ -1221,12 +1227,12 @@
         };
         // a névtábla ~100 px széles, 20 px magas, a többi korong 22 px: a képernyőn nem fedik egymást, ha vízszintesen ≥ 70 vagy függőlegesen ≥ 26 px a távolság
         const clear = (x, y, o) => !o || Math.abs((x - y) - (o.x - o.y)) * ISO_X >= 70 || Math.abs((x + y) - (o.x + o.y)) * ISO_Y >= 26;
-        const place = (kind, text, side, avoid, alongs = SIGN_ALONG[kind]) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
+        const place = (kind, text, side, avoid, alongs = SIGN_ALONG[kind], tag = kind) => {   // az első érvényes (along, gap) jelölt; a bejövő forgalom jobb keze = +side
           for (const along of alongs) {
             const w = walk(along);
             for (const gap of SIGN_GAPS) {
               const x = w.x + w.uy * side * (road.w / 2 + gap), y = w.y - w.ux * side * (road.w / 2 + gap);
-              if (clear(x, y, avoid) && free(x, y)) return { id: `t_${road.id}_${rx}_${ry}_${kind}`, kind, x, y, text, a: Math.atan2(w.uy, w.ux) };
+              if (clear(x, y, avoid) && free(x, y)) return { id: `t_${road.id}_${rx}_${ry}_${tag}`, kind, x, y, text, a: Math.atan2(w.uy, w.ux) };
             }
           }
           return null;
@@ -1235,9 +1241,11 @@
         if (!tp) { side = -1; tp = place('telepules', reg.town.name, -1); }   // a jobb oldal nem jó: a bal oldalra
         for (const sd of [1, -1]) if (!tp) { side = sd; tp = place('telepules', reg.town.name, sd, null, SIGN_FAR); }   // falu: a déli utca a korong szélén fut, a tábla mögé kerül
         if (tp) out.push(tp);
-        const sb = place('seb', '30', side, tp), vg = place('vege', 'Vége', -side, tp) || place('vege', 'Vége', side, tp);   // a másik oldal nem jó: ugyanarra
+        const sb = place('seb', '30', side, tp);   // a „30” tábla nincs feloldva „Vége” táblával: az országúti korlát-tábla (lent) átveszi
         if (sb) out.push(sb);
-        if (vg) out.push(vg);
+        // a város elhagyása után az országúti korlát (60 vagy 70), a kifelé haladók jobb keze felől (a „Vége” táblával azonos oldal), a „Vége” mögött
+        const ol = place('seb', String(speedLimit(road)), -side, tp, SIGN_ALONG.orszag, 'orszag') || place('seb', String(speedLimit(road)), side, tp, SIGN_ALONG.orszag, 'orszag');
+        if (ol) out.push(ol);
       }
     }
     return out;
@@ -1544,7 +1552,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, transit, transitAt, transitNext, TRANSIT,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, transit, transitAt, transitNext, TRANSIT,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

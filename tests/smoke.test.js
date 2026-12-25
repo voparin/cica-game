@@ -110,9 +110,9 @@ check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két o
   }
   return false;                                           // kell lennie a tavon átvágó, két szabad végpontú szakasznak
 })());
-check('a világjárművek az úton állnak (a csónak a vízben), és van köztük ló és autó is (a kezdőpont körül)', (() => {
+check('a világjárművek az úton kívül állnak (a csónak a vízben), és van köztük ló és autó is (a kezdőpont körül)', (() => {
   const v = G.vehiclesIn(SP.x, SP.y, 3000);
-  return v.length > 0 && v.every(x => x.kind === 'csonak' ? World.inWater(x.x, x.y) : G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
+  return v.length > 0 && v.every(x => x.kind === 'csonak' ? World.inWater(x.x, x.y) : !G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
 })());
 check('a vehiclesIn a World.vehicleSlotsIn és boatSlotsIn helyeit adja (azonos id, hely, irány)', (() => {
   const a = G.vehiclesIn(SP.x, SP.y, 2500), b = [...World.vehicleSlotsIn(SP.x, SP.y, 2500), ...World.boatSlotsIn(SP.x, SP.y, 2500)];
@@ -643,7 +643,8 @@ check('a közeli járműbe beszáll, majd kiszáll', (() => {
 check('a ló/autó testének bármelyik oldalánál (fej, nyak, far) fel lehet szállni, a távolabbról nem', (() => {
   const place = (v, lx, ly) => { const c = Math.cos(v.a), sn = Math.sin(v.a); G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
     G.player.x = v.x + lx * c - ly * sn; G.player.y = v.y + lx * sn + ly * c; G.toggleVehicle(); const r = !!G.player.riding; G.player.riding = null; return r; };
-  const horse = G.vehiclesIn(SP.x, SP.y, 4000).find(q => q.kind === 'lo'), car = G.vehiclesIn(SP.x, SP.y, 4000).find(q => q.kind === 'auto');
+  const all = G.vehiclesIn(SP.x, SP.y, 4000), alone = q => all.every(o => o === q || Math.hypot(o.x - q.x, o.y - q.y) > 400);   // magányos jármű: a távoli próbák ne egy szomszédot érjenek el
+  const horse = all.find(q => q.kind === 'lo' && alone(q)), car = all.find(q => q.kind === 'auto' && alone(q));
   const okHorse = place(horse, 0, 30) && place(horse, 60, 28) && place(horse, 95, 0) && place(horse, -70, 0) && place(horse, 50, 25);   // közép, fej, a fej előtt, far, nyak
   const okCar = place(car, 0, 50) && place(car, 85, 0) && place(car, -85, 0) && place(car, 55, 45);
   const farHorse = place(horse, 0, 90) || place(horse, 140, 0) || place(horse, -130, 0);       // túl messze: nem száll fel

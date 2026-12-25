@@ -171,13 +171,14 @@ const withObs = (v, obstacles) => Object.assign({}, v, { obstacles });
   check('(e) az átkelés után továbbmegy', byId(sim, car.id).x > crossing.x + 100);
 }
 
-// --- (f) az út végén eltűnik ---
+// --- (f) az út végén (zsákutca) megfordul, nem tűnik el ---
 {
   const sim = Traffic.create(fakeWorld(), { autoSpawn: false });
   const car = sim.spawn('e_0_0', 3700, 1), back = sim.spawn('e_0_0', 300, -1);
-  run(sim, 0, 4, view(3500, 0, 2000));
-  check('(f) az út végén (+x) eltűnik', !byId(sim, car.id));
-  check('(f) az út elején (−x irányban) is eltűnik', !byId(sim, back.id) && sim.cars.length === 0);
+  run(sim, 0, 4, view(2000, 0, 3000));
+  const c1 = byId(sim, car.id), c2 = byId(sim, back.id);
+  check('(f) az út végén (+x) megfordul (nem tűnik el): visszafelé (−x) halad', !!c1 && Math.cos(c1.a) < -0.9 && c1.x < 3990);
+  check('(f) az út elején (−x irányban) is megfordul, és +x felé halad', !!c2 && Math.cos(c2.a) > 0.9 && sim.cars.length === 2);
   const s2 = Traffic.create(fakeWorld(), { autoSpawn: false }), far = s2.spawn('e_0_0', 2000, 1);
   s2.step(DT, 0, view(2000 - 2000, 0, 1000));
   check('(f) a nézettől DESPAWN_R_FACTOR·r-en túl eltűnik', !byId(s2, far.id));
@@ -240,15 +241,19 @@ const withObs = (v, obstacles) => Object.assign({}, v, { obstacles });
   const wall = { id: 'p2', x: 2000, y: 0, a: Math.PI / 2, hl: 60, hw: 30 };
   const s3 = Traffic.create(fakeWorld({ w }), { autoSpawn: false }), d = s3.spawn('e_0_0', 1000, 1);
   let ov3 = 0, stopT = null, goneT = null;
+  let turned3 = false;
   run(s3, 0, 20, withObs(view(2000, 0, 2500), [wall]), (t) => {
     const c = byId(s3, d.id);
     if (!c) { if (goneT == null) goneT = t; return; }
+    if (Math.cos(c.a) < -0.5) turned3 = true;
     ov3 = Math.max(ov3, obbDepth(c, wall));
     if (c.speed < 1 && stopT == null) stopT = t;
   });
   check(`(k) a nem kikerülhető jármű előtt megáll (mélység ${ov3.toFixed(1)})`, stopT != null && ov3 === 0);
-  check(`(k) álló helyzetben ~6 s után eltűnik (állt ${stopT != null ? stopT.toFixed(1) : '-'} s-tól, eltűnt ${goneT != null ? goneT.toFixed(1) : '-'} s-kor)`,
-    goneT != null && goneT - stopT > 5 && goneT - stopT < 8);
+  check(`(k) álló helyzetben ~6 s után a látótéren belül megfordul, nem tűnik el (állt ${stopT != null ? stopT.toFixed(1) : '-'} s-tól)`, goneT == null && turned3);
+  const s4 = Traffic.create(fakeWorld({ w }), { autoSpawn: false }), d4 = s4.spawn('e_0_0', 1000, 1);
+  let gone4 = null; run(s4, 0, 20, withObs(view(4500, 0, 2800), [wall]), (tt) => { if (!byId(s4, d4.id) && gone4 == null) gone4 = tt; });
+  check(`(k) a látótér pereme közelében (>0,95·r) állva ~6 s után eltűnik (eltűnt ${gone4 != null ? gone4.toFixed(1) : '-'} s-kor)`, gone4 != null && gone4 > 6 && gone4 < 14);
   // a játékos (álló) járműve az út keresztben, a sáv szélén (lat 55/70/85): nem fut bele
   for (const lat of [55, 70, 85]) {
     const s4 = Traffic.create(fakeWorld({ w }), { autoSpawn: false }), e = s4.spawn('e_0_0', 1000, 1);
@@ -376,6 +381,32 @@ const withObs = (v, obstacles) => Object.assign({}, v, { obstacles });
   check(`(i) sok autó eltűnik / halad tovább (${gone})`, gone >= 40);
   check(`(i) egyik sem áll egyfolytában 40 mp-nél tovább (leghosszabb ${maxStill.toFixed(1)} s)`, maxStill < 40);
   check(`(i) gyors: 36 000 lépés ${ms} ms (< 15 s)`, ms < 15000);
+}
+
+// --- (l) sebességkorlát: városban ≤ 30 km/h (150 px/mp), országúton az út korlátja (60/70 → 300/350 px/mp) ---
+{
+  const roads = World.roadsNear(1500, 1500, 9000).filter((r) => { if (r.kind !== 'ut') return false; let l = 0; for (let i = 1; i < r.pts.length; i++) l += Math.hypot(r.pts[i].x - r.pts[i - 1].x, r.pts[i].y - r.pts[i - 1].y); return l > 2000; });
+  const r60 = roads.find((r) => World.speedLimit(r) === 60), r70 = roads.find((r) => World.speedLimit(r) === 70);
+  const top = (road) => { const sim = Traffic.create(World, { autoSpawn: false }), m = road.pts[Math.floor(road.pts.length / 2)]; const car = sim.spawn(road, 200, 1, { speed: 0 }); let mx = 0; run(sim, 0, 4.2, view(car.x, car.y, 3000), () => { const c = byId(sim, car.id); if (c) mx = Math.max(mx, c.speed); }); return mx; };
+  const a = top(r60), b = top(r70);
+  check(`(l) országúton a sebesség az út korlátja szerint: 60 → ${Math.round(a)} px/mp, 70 → ${Math.round(b)} px/mp`, a > 280 && a <= 300 + 1 && b > 330 && b <= 350 + 1);
+  const st = World.townAt(World.spawnPoint().x, World.spawnPoint().y), ur = World.roadsNear(st.x, st.y, 300).find((r) => r.kind === 'utca' && r.pts.length > 1);
+  const sim = Traffic.create(World, { autoSpawn: false }), car = sim.spawn(ur, 100, 1, { speed: 0 }); let mxT = 0;
+  run(sim, 0, 6, view(car.x, car.y, 3000), () => { const c = byId(sim, car.id); if (c) mxT = Math.max(mxT, c.speed); });
+  check(`(l) városi utcán legfeljebb 30 km/h (150 px/mp): ${Math.round(mxT)}`, mxT <= 151);
+}
+
+// --- (m) a látótéren belül nem tűnik el autó (csak zsákutcánál megfordul), a spawn nem fürtöz ---
+{
+  const sp = World.spawnPoint(), R = 900, sim = Traffic.create(World), seen = new Map(), born = new Set(); let vanishedIn = 0, maxClose = 0;
+  run(sim, 0, 300, view(sp.x, sp.y, R), (t) => {
+    const now = new Set(sim.cars.map((c) => c.id));
+    for (const [id, c] of seen) if (!now.has(id) && Math.hypot(c.x - sp.x, c.y - sp.y) < 0.9 * R) vanishedIn++;
+    seen.clear(); for (const c of sim.cars) seen.set(c.id, { x: c.x, y: c.y });
+    for (const c of sim.cars) if (!born.has(c.id)) { born.add(c.id); if (t > 1) maxClose = Math.max(maxClose, sim.cars.filter((o) => o !== c && Math.hypot(o.x - c.x, o.y - c.y) < C.CROWD_R).length); }
+  });
+  check(`(m) 5 perc alatt a látótér 0,9·r-én belül egy autó sem tűnik el (${vanishedIn})`, vanishedIn === 0);
+  check(`(m) a spawn nem fürtöz: születéskor ${C.CROWD_R} px-en belül legfeljebb ${C.CROWD_N} másik autó (${maxClose})`, maxClose <= C.CROWD_N);
 }
 
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden forgalom-teszt rendben');

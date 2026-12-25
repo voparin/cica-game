@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.40.0 – 2026-12-25
+
+- Változás: a „Vége” (áthúzott 30) tábla megszűnt.
+- Új: sebességkorlát – városban 30, az országúton útonként 60 vagy 70 km/h; a város elhagyása után 60/70-es tábla áll, és az autók is ennek megfelelően mennek.
+- Változás: az autók nem tűnnek el a szemed előtt: zsákutcában és hosszú állás után megfordulnak; csak a látótéren kívül szűnnek meg. Kevesebb a fürtös forgalom és a dugó, a csatlakozások előtt lassabban mennek.
+- Változás: a felvehető járművek az úton kívül állnak (nem akadályozzák a forgalmat), és már a városi utcák mellett is vannak (ADR-0042). A még nem mozgatott parkoló járművek helye ezért eltolódott (néhány hely kimaradhat); a már mozgatott, mentett járművek a helyükön maradnak.
+
 ## 0.39.3 – 2026-12-25
 
 - Folyamat: `scripts/release.sh` (kiadás), `scripts/screenshots.sh` (képernyőképek), mentés-kompatibilitási tesztek régi mentésekkel (`tests/fixtures`), `tests/docs.test.js` (dokumentáció-összhang; ez egy rossz helyre került 0.29.0-s változásnapló-bejegyzést is megtalált), CI-ráhagyás az időmérő tesztekhez, `docs/nyitott.md`. Játékváltozás nincs.

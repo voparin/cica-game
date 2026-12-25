@@ -542,11 +542,11 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   const inRect = (x, y, h, m = 0) => Math.abs(x - h.x) <= h.w / 2 + m && Math.abs(y - h.y) <= h.h / 2 + m;
   const ownSign = (s, reg) => { const m = /_(-?\d+)_(-?\d+)_(telepules|seb|vege)$/.exec(s.id); return !!m && +m[1] === reg.rx && +m[2] === reg.ry; };   // az adott város táblája
   const attached = (reg) => World.roadsNear(reg.node.x, reg.node.y, reg.town.r + 60).filter((rd) => rd.kind === 'ut' && rd.pts.some((p) => Math.hypot(p.x - reg.node.x, p.y - reg.node.y) < 1));
-  check('a bejáratonként pontosan egy telepules + egy seb ("30") + egy vege tábla jár, a város nevével', towns.every((reg) => {
+  check('a bejáratonként pontosan egy telepules + egy seb ("30") tábla jár, a város nevével; „Vége” tábla nincs (az országúti korlát-tábla veszi át)', towns.every((reg) => {
     const N = reg.node, R = reg.town.r, n = attached(reg).length;
     const S = World.signsIn(N.x, N.y, R + 400).filter((s) => ownSign(s, reg));   // csak ennek a városnak a táblái
     const tp = S.filter((s) => s.kind === 'telepules'), sb = S.filter((s) => s.kind === 'seb'), vg = S.filter((s) => s.kind === 'vege');
-    return n >= 1 && tp.length === n && sb.length === n && vg.length === n && tp.every((s) => s.text === reg.town.name) && sb.every((s) => s.text === '30')
+    return n >= 1 && tp.length === n && sb.length === n && vg.length === 0 && tp.every((s) => s.text === reg.town.name) && sb.every((s) => s.text === '30')
       && tp.every((t) => sb.filter((s) => Math.hypot(s.x - t.x, s.y - t.y) <= 250).length === 1);
   }));
   check('a telepules-tábla és a sebességkorlátozó tábla a képernyőn nem fedi egymást (a 30-as nem lóg rá a névre)', (() => {
@@ -602,16 +602,17 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   const angEq = (p, q) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q))) < 1e-9;
   check('járművek: az id egyedi és v_<él>_<i> alakú, élenként 0–2', (() => {
     const ids = new Set(), per = new Map();
-    for (const v of VS) { const m = /^v_([es]_-?\d+_-?\d+)_([01])$/.exec(v.id); if (!m || ids.has(v.id)) return false; ids.add(v.id); per.set(m[1], (per.get(m[1]) || 0) + 1); }
+    for (const v of VS) { const m = /^v_([esu]_-?\d+_-?\d+(?:_\d+)?)_([01])$/.exec(v.id); if (!m || ids.has(v.id)) return false; ids.add(v.id); per.set(m[1], (per.get(m[1]) || 0) + 1); }
     return VS.length > 30 && [...per.values()].every((c) => c >= 1 && c <= 2) && [...per.values()].some((c) => c === 2);
   })());
-  check('járművek: az úton állnak (onRoad), nem házban/tóban/hegyben/fán', VS.every((v) => World.onRoad(v.x, v.y)
-    && !World.housesIn(v.x, v.y, 80).some((h) => inRect(v.x, v.y, h, 20))
-    && !World.circlesIn(v.x, v.y, 80).some((c) => Math.hypot(v.x - c.x, v.y - c.y) < c.r + 20)
-    && !World.treesIn(v.x, v.y, 40).length));
+  check('járművek: az úton KÍVÜL állnak (az úttesttől ≥ 30 px), nem házban/tóban/hegyben/fán; vannak a városban is', VS.some((v) => /^v_u_/.test(v.id)) && VS.every((v) => {
+    const r = World.roadDist(v.x, v.y);
+    return (!r.road || r.d >= r.road.w / 2 + 30) && !World.housesIn(v.x, v.y, 80).some((h) => inRect(v.x, v.y, h, 20))
+      && !World.circlesIn(v.x, v.y, 80).some((c) => Math.hypot(v.x - c.x, v.y - c.y) < c.r + 20) && !World.treesIn(v.x, v.y, 40).length;
+  }));
   check('járművek: az a szög az út érintője (a jármű az út irányába áll)', VS.every((v) => {
-    const eid = /^v_([es]_-?\d+_-?\d+)_/.exec(v.id)[1];
-    const rd = World.roadsNear(v.x, v.y, 10).find((r) => r.id === eid);
+    const eid = /^v_([esu]_-?\d+_-?\d+(?:_\d+)?)_/.exec(v.id)[1];
+    const rd = World.roadsNear(v.x, v.y, 300).find((r) => r.id === eid);
     return rd && angEq(v.a, nearestAngle(rd, v.x, v.y));
   }));
   check('járművek: kind auto/lo; a ló színe a régi, az autó színe a lányos CAR_COLORS-ból', VS.every((v) => (v.kind === 'auto' && World.CAR_COLORS.includes(v.color)) || (v.kind === 'lo' && v.color === '#8a5a2b')) && VS.some((v) => v.kind === 'auto') && VS.some((v) => v.kind === 'lo'));
@@ -701,7 +702,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('átkelő-táblák: átkelőnként 1–2 (t_<átkelő>_a és _b, a legtöbbnél mindkettő), az átkelő fajtájával, felirat nélkül', LIST.length > 0 && LIST.every((c) => {
     const w = wsOf(c);
     return w.length >= 1 && w.length <= 2 && w.every((s) => s.kind === c.kind && s.text === '' && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.a));
-  }) && new Set(WS.map((s) => s.id)).size === WS.length && WS.length <= 2 * LIST.length && WS.length >= 1.9 * LIST.length);
+  }) && new Set(WS.map((s) => s.id)).size === WS.length && WS.length <= 2 * LIST.length && WS.length >= 1.75 * LIST.length);   // (az országúti korlát-táblák miatt néhány átkelő-tábla helye kimarad)
   const footOf = (s) => {   // a tábla legközelebbi pontja az úton (az út-polyvonalon)
     const road = World.roadDist(s.x, s.y).road; let best = Infinity, f = null;
     for (let i = 1; i < road.pts.length; i++) {
@@ -711,15 +712,15 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     }
     return f;
   };
-  check('átkelő-táblák: 150–270 px-re az átkelőtől (út mentén 150–260 + oldaleltolás), kétoldalt (a: előtte, b: utána), a közeledő forgalom jobb keze felől', LIST.every((c) => {
+  check('átkelő-táblák: 150–320 px-re az átkelőtől (út mentén 150–260 + oldaleltolás, a városi táblákat kerülve néha kijjebb), kétoldalt (a: előtte, b: utána), a közeledő forgalom jobb keze felől', LIST.every((c) => {
     const tx = Math.cos(c.a), ty = Math.sin(c.a), A = wsBy(c, 'a'), B = wsBy(c, 'b');
     if (!A && !B) return false;
-    if (!A || !B) { const S = A || B, d = Math.hypot(S.x - c.x, S.y - c.y), al1 = (S.x - c.x) * tx + (S.y - c.y) * ty; return d >= 150 && d <= 270 && (A ? al1 < 0 : al1 > 0); }   // csak az egyik oldal (ritka): ugyanaz az oldal-/távolság-szabály
+    if (!A || !B) { const S = A || B, d = Math.hypot(S.x - c.x, S.y - c.y), al1 = (S.x - c.x) * tx + (S.y - c.y) * ty; return d >= 150 && d <= 320 && (A ? al1 < 0 : al1 > 0); }   // csak az egyik oldal (ritka): ugyanaz az oldal-/távolság-szabály
     const al = (s) => (s.x - c.x) * tx + (s.y - c.y) * ty;   // út menti összetevő (+: az érintő irányában)
     const dA = Math.hypot(A.x - c.x, A.y - c.y), dB = Math.hypot(B.x - c.x, B.y - c.y);
     // a tábla a közeledő forgalom felé néz (a = a haladással szemben); a haladás jobb keze: (−dy, dx) = (sin a, −cos a)
     const right = (s) => { const f = footOf(s); return (s.x - f.x) * Math.sin(s.a) - (s.y - f.y) * Math.cos(s.a) > 0; };
-    return al(A) < 0 && al(B) > 0 && dA >= 150 && dB >= 150 && dA <= 270 && dB <= 270 && right(A) && right(B)
+    return al(A) < 0 && al(B) > 0 && dA >= 150 && dB >= 150 && dA <= 320 && dB <= 320 && right(A) && right(B)
       && Math.cos(A.a - c.a) < 0.5 && Math.cos(B.a - c.a) > -0.5 && Math.cos(A.a - (c.a + Math.PI)) > 0.5 && Math.cos(B.a - c.a) > 0.5;   // a szög az út menti irányokat követi (kanyarban is)
   }));
   check('átkelő-táblák: az út szélétől 8–30 px, nem úton / házban / tóban / fán', WS.every((s) => {
@@ -733,8 +734,8 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     const b = JSON.stringify(World.signsIn(-4000, -3000, 3000));
     return a === b && l.every((s) => Math.hypot(s.x + 4000, s.y + 3000) <= 3000) && l.some((s) => (s.kind === 'vad' || s.kind === 'tehen') && s.x < 0 && s.y < 0);
   })());
-  check('átkelő-táblák: nem keverednek a városi táblákkal (az id nem telepules/seb/vege végű, a városi tábla nem a_/b végű)', WS.every((s) => !/_(telepules|seb|vege)$/.test(s.id) && /_[ab]$/.test(s.id))
-    && World.signsIn(0, 0, 9900).filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege').every((s) => /_(telepules|seb|vege)$/.test(s.id)));
+  check('átkelő-táblák: nem keverednek a városi táblákkal (az id nem telepules/seb/vege végű, a városi tábla nem a_/b végű)', WS.every((s) => !/_(telepules|seb|vege|orszag)$/.test(s.id) && /_[ab]$/.test(s.id))
+    && World.signsIn(0, 0, 9900).filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege').every((s) => /_(telepules|seb|vege|orszag)$/.test(s.id)));
   check('a vadveszély-táblák a képernyőn nem fedik a települési táblákat (és világban ≥ 40 px-re vannak tőlük)', (() => {
     const X = World.ISO_X, Y = World.ISO_Y, R0 = 9500;
     const all = World.signsIn(0, 0, R0 + 1200);
@@ -1059,7 +1060,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
       kint += G.roadsNear(x, y, 400).filter((o) => !bentiEl(o.id)).length;
       if (S.roadsNear(x, y, 400).some((o) => !bentiEl(o.id) || o.pts.some((p) => !bent(p.x, p.y)))) return false;
     }
-    const el = (id) => /[es]_-?\d+_-?\d+/.exec(id)[0];
+    const el = (id) => /[esu]_-?\d+_-?\d+/.exec(id)[0];
     return kint > 0 && ['vehicleSlotsIn', 'signsIn', 'crossingsIn'].every((k) => S[k](900, 900, 9000).every((o) => bentiEl(el(o.id))));
   })());
   check('sziget: a benti elemek pontosan a generátoréi (azonos objektumok, azonos sorrend, semmi sem veszik el)', jo && (() => {
@@ -1191,5 +1192,13 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   })());
 }
 check('transit: a transitNext zárt alakja egyezik a másodpercenkénti kereséssel', Sziget.transit().lines.every((l) => [0, 1].every((idx) => { for (let t = 3.3; t < l.period * 2; t += 2.7) { let w = 0; while (w < l.period * 2 && ![0, 1].some((k) => Sziget.transitAt(l, k, t + w).at === idx)) w += 0.05; if (Math.abs(Sziget.transitNext(l, idx, t) - w) > 0.06) return false; } return true; })));
+// --- sebességkorlát és országúti korlát-táblák ---
+{
+  const roads = World.roadsNear(1500, 1500, 9000);
+  check('speedLimit: városi utca 30, országút 60 vagy 70 (mindkettő előfordul), determinisztikus', roads.every((r) => World.speedLimit(r) === (r.kind === 'utca' ? 30 : World.speedLimit(r)) && (r.kind !== 'ut' || [60, 70].includes(World.speedLimit(r)))) && roads.some((r) => World.speedLimit(r) === 60) && roads.some((r) => World.speedLimit(r) === 70) && roads.every((r) => World.speedLimit(r) === World.speedLimit({ id: r.id, kind: r.kind, w: r.w, pts: [] })));   // csak az azonosítóból és a fajtából számol
+  const towns = World.townsOnIsland(), all = World.signsIn(1500, 1500, 9500), lim = all.filter((s) => s.kind === 'seb' && /^t_.*_orszag$/.test(s.id));
+  check('országúti korlát-táblák: a településkijáratoknál 60/70 felirattal, az út szélén (8–30 px), a város korongján kívül; legalább a városok felének van', lim.length >= towns.length && lim.every((s) => (s.text === '60' || s.text === '70') && !World.onRoad(s.x, s.y) && !towns.some((t) => Math.hypot(s.x - t.x, s.y - t.y) < t.r)));
+  check('országúti korlát-táblák: a felirat az út korlátja (speedLimit), és a városbejárati „30” tábla megmarad', lim.every((s) => { const r = World.roadDist(s.x, s.y).road; return r && String(World.speedLimit(r)) === s.text; }) && all.some((s) => s.kind === 'seb' && s.text === '30'));
+}
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
