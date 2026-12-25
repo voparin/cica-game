@@ -5885,10 +5885,7 @@ function transitStopNear(x, y, r = TRANSIT_BOARD_R) {
   for (const line of transitLines()) line.stops.forEach((st, idx) => { const d = Math.hypot(st.x - x, st.y - y); if (d < bd) { bd = d; best = { line, idx, stop: st, d }; } });
   return best;
 }
-function transitWait(line, idx, t) {                    // hány mp múlva áll ott jármű (0 = most)
-  for (let w = 0; w <= line.period; w++) for (const k of [0, 1]) if (World.transitAt(line, k, t + w).at === idx) return w;
-  return Math.ceil(line.period);
-}
+function transitWait(line, idx, t) { return Math.ceil(World.transitNext(line, idx, t)); }   // hány mp múlva áll ott jármű (0 = most)
 const transitVeh = (line, k) => World.transitAt(line, k, worldClock());
 function useTransit() {                                  // E: felszállás / leszállás; igaz, ha kezelte
   const t0 = worldClock();

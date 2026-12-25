@@ -1511,6 +1511,17 @@
     });
     return (transitCache = Object.freeze({ lines: Object.freeze(lines) }));
   }
+  // hány mp múlva áll a vonal valamelyik járműve a idx-edik megállónál (0 = most áll ott); zárt alakban, gyors
+  function transitNext(line, idx, t) {
+    const P = line.period, D = line.dwell, M = line.move, start = idx === 0 ? 0 : D + M;
+    let best = Infinity;
+    for (const k of [0, 1]) {
+      const ph = (((t + line.phase + k * P / 2) % P) + P) % P;
+      if (ph >= start && ph < start + D) return 0;
+      best = Math.min(best, ((start - ph) % P + P) % P);
+    }
+    return best;
+  }
   // a vonal k-adik járművének állapota a t időben (mp): { x, y, a, at: -1 | 0 | 1 (a megállónál áll), u 0..1 (a szakasz előrehaladása), dir ±1, wait (mp az indulásig / érkezésig) }
   function transitAt(line, k, t) {
     const P = line.period, ph = (((t + line.phase + k * P / 2) % P) + P) % P, D = line.dwell, M = line.move;
@@ -1533,7 +1544,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, transit, transitAt, TRANSIT,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, transit, transitAt, transitNext, TRANSIT,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

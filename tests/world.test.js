@@ -1191,5 +1191,6 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     return fromStart.length >= 3 && TR.lines.every((l) => !towns.some((t) => !l.stops.some((s) => s.town === t.name) && l.path.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < t.r * 0.7)));
   })());
 }
+check('transit: a transitNext zárt alakja egyezik a másodpercenkénti kereséssel', Sziget.transit().lines.every((l) => [0, 1].every((idx) => { for (let t = 3.3; t < l.period * 2; t += 2.7) { let w = 0; while (w < l.period * 2 && ![0, 1].some((k) => Sziget.transitAt(l, k, t + w).at === idx)) w += 0.05; if (Math.abs(Sziget.transitNext(l, idx, t) - w) > 0.06) return false; } return true; })));
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');
