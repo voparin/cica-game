@@ -3745,7 +3745,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const reset = () => {
     T0 += 1e6; at(T0);                                     // tesztenként későbbi idő (az óra nem ugrik vissza)
     P.holding = ''; P.sitting = null; P.seat = null; P.eating = null; P.inBed = false; P.inHouse = null; P.riding = null; P.money = 500; P.seedPlot = null; P.seedSel = 0;
-    clr(P.bag); if (E.farm) clr(E.farm); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false;
+    clr(P.bag); P.feedSack = 0; clr(P.prodSack); if (E.farm) clr(E.farm); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false;
   };
   const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(String(e)); } reset(); check('tanya: ' + name, ok); };
   const base = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz'), S = base.seed;
@@ -3793,7 +3793,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const { L } = enter(); const hs = [[L.hutch[0], 3], [L.hutch[1], 4], [L.sheep[0], 5], [L.sheep[1], 6]];
     for (const [z, i] of hs) {
       at(T0 + 1000 * i); P.holding = 'takarmany'; stand(z); E.onUse(); if (!(E.farm[S].animals[i].fed > 0)) return false;
-      at(T0 + 1000 * i + 200); E.onUse(); const w = E.ANIMALS[i].makes; if (!(P.bag[w] >= 1)) return false;
+      at(T0 + 1000 * i + 200); E.onUse(); const w = E.ANIMALS[i].makes; if (!(P.prodSack[w] >= 1)) return false;
     }
     return true;
   });
@@ -3908,7 +3908,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const animalZone = (L, i) => i < 2 ? L.coop[i] : L.stall;
   test('ANIMALS: 2 tyúk (tojás, 45 mp) + 1 tehén (tej, 90 mp) + 2 nyúl (csokinyuszi) + 2 bárány (vattacukor)', () => {
     const A = E.ANIMALS; return A.length === 7 && A[3].kind === 'nyul' && A[4].makes === 'csokinyuszi' && A[5].kind === 'juh' && A[6].makes === 'vattacukor' && A.slice(3).every(a => E.FOODS[a.makes]) && A[0].kind === 'tyuk' && A[1].kind === 'tyuk' && A[2].kind === 'tehen'
-      && A[0].makes === 'tojas' && A[0].every === 45 && A[1].every === 45 && A[2].makes === 'tej' && A[2].every === 90;
+      && A[0].makes === 'himtojas' && A[0].every === 45 && A[1].every === 45 && A[2].makes === 'tej' && A[2].every === 90;
   });
   test('animalState: ehes → termel → kesz a határon; óraugrásnál / NaN-nál nem dob hibát', () => {
     if (E.animalState({ fed: 0, ready: 0 }, T0) !== 'ehes' || E.animalState(null, T0) !== 'ehes') return false;
@@ -3930,18 +3930,18 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     if (E.collectAnimal(S, 0)) return false;
     P.holding = 'takarmany'; E.feedAnimal(S, 0); P.holding = 'takarmany'; E.feedAnimal(S, 2);
     at(T0 + 44); if (E.collectAnimal(S, 0)) return false;
-    at(T0 + 45); if (E.collectAnimal(S, 0) !== true || P.bag.tojas !== 1 || E.collectAnimal(S, 0) !== false || P.bag.tojas !== 1) return false;
+    at(T0 + 45); if (E.collectAnimal(S, 0) !== true || P.prodSack.himtojas !== 1 || E.collectAnimal(S, 0) !== false || P.prodSack.himtojas !== 1) return false;
     if (E.animalState(E.farm[S].animals[0], T0 + 45) !== 'ehes' || E.collectAnimal(S, 2)) return false;
-    at(T0 + 90); return E.collectAnimal(S, 2) === true && P.bag.tej === 1 && E.animalState(E.farm[S].animals[2], T0 + 90) === 'ehes' && JSON.parse(localStorage.getItem('cica.bag')).tej === 1;
+    at(T0 + 90); return E.collectAnimal(S, 2) === true && P.prodSack.tej === 1 && E.animalState(E.farm[S].animals[2], T0 + 90) === 'ehes' && JSON.parse(localStorage.getItem('cica.sacks')).prod.tej === 1;
   });
   test('tele szatyor (99): a termék nem vész el, az állat „kész” marad', () => {
-    P.holding = 'takarmany'; E.feedAnimal(S, 1); at(T0 + 50); P.bag.tojas = 99;
+    P.holding = 'takarmany'; E.feedAnimal(S, 1); at(T0 + 50); P.prodSack.himtojas = 12;
     if (E.collectAnimal(S, 1) || E.animalState(E.farm[S].animals[1], T0 + 50) !== 'kesz') return false;
-    P.bag.tojas = 98; return E.collectAnimal(S, 1) === true && P.bag.tojas === 99;
+    P.prodSack.himtojas = 11; return E.collectAnimal(S, 1) === true && P.prodSack.himtojas === 12;
   });
   test('nincs büntetés: hosszú várakozás után is megetethető és gyűjthető', () => {
     at(T0 + 1e6); P.holding = 'takarmany'; if (!E.feedAnimal(S, 2)) return false;
-    at(T0 + 1e7); return E.collectAnimal(S, 2) === true && P.bag.tej === 1 && E.farm[S].animals.length === 7;
+    at(T0 + 1e7); return E.collectAnimal(S, 2) === true && P.prodSack.tej === 1 && E.farm[S].animals.length === 7;
   });
   test('óraugrás visszafelé: az állat időbélyegei vele tolódnak (nem termel előre, nem negatív)', () => {
     P.holding = 'takarmany'; E.feedAnimal(S, 0); at(T0 + 10); E.drawInterior ? enter() : 0; E.drawInterior();
@@ -3950,28 +3950,43 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     at(T0 - 5000 + 34.9); if (E.animalState(a, T0 - 5000 + 34.9) !== 'termel') return false;
     at(T0 - 5000 + 35); return E.animalState(a, T0 - 5000 + 35) === 'kesz' && E.farm[S].animals[1].fed === 0 && E.farm[S].animals[1].ready === 0;
   });
-  test('E a ládánál: üres kézzel takarmányt vesz, megint E leteszi', () => {
-    const { L } = enter(); stand(L.feed); E.onUse(); if (P.holding !== 'takarmany') return false;
-    E.onUse(); return P.holding === '' && !!P.inHouse;
+  test('E a ládánál: üres kézzel egy adag takarmány a zsákba (nem a kézbe), egész a zsák-határig; tele zsáknál üzenet', () => {
+    const { L } = enter(); stand(L.feed); E.onUse(); if (P.feedSack !== 1 || P.holding !== '') return false;
+    for (let i = 0; i < 20; i++) E.onUse(); return P.feedSack === E.FEED_SACK_MAX && /TELE/.test(E.hudMsg.text) && !!P.inHouse;
   });
-  test('E a ládánál teli kézzel nem zsákutca: a polc-tárgy visszakerül, az étel a szatyorba, a takarmány a kézben; rövid NAGYBETŰS üzenet', () => {
+  test('E a ládánál étellel a kézben: az étel a szatyorba, a takarmány a zsákba; tele szatyornál az étel nem vész el; a régi kézbeli takarmány a zsákba kerül', () => {
     const { L } = enter(); stand(L.feed);
-    P.holding = 'maci'; E.onUse(); if (P.holding !== 'takarmany' || E.hudMsg.text !== 'TAKARMÁNY') return false;
-    P.holding = 'repa'; E.onUse(); if (P.holding !== 'takarmany' || P.bag.repa !== 1 || E.hudMsg.text !== 'TAKARMÁNY') return false;
-    P.holding = 'repa'; P.bag.repa = 99; E.onUse();         // tele szatyor: az étel nem vész el
-    return P.holding === 'repa' && P.bag.repa === 99 && E.hudMsg.text === 'TELE A SZATYOR';
+    P.holding = 'repa'; E.onUse(); if (P.feedSack !== 1 || P.bag.repa !== 1 || P.holding !== '') return false;
+    P.holding = 'repa'; P.bag.repa = 99; E.onUse(); if (!(P.holding === 'repa' && P.bag.repa === 99 && E.hudMsg.text === 'TELE A SZATYOR' && P.feedSack === 1)) return false;
+    P.holding = 'takarmany'; E.onUse(); return P.holding === '' && P.feedSack === 2;
+  });
+  test('zsákok: egy zsák takarmány több állatot etet egyesével; a termék-zsákba gyűlik a termék; a tehén felváltva tejet, vajat, smoothie-t ad; a tyúk hímzett tojást', () => {
+    P.feedSack = 3; at(T0); if (!E.feedAnimal(S, 0) || !E.feedAnimal(S, 1) || !E.feedAnimal(S, 2) || P.feedSack !== 0 || E.feedAnimal(S, 3)) return false;
+    at(T0 + 100); for (const i of [0, 1, 2]) if (!E.collectAnimal(S, i)) return false;
+    const got = [E.makesOf(S, 2)]; P.feedSack = 1; E.feedAnimal(S, 2); at(T0 + 300); E.collectAnimal(S, 2); got.push(E.makesOf(S, 2)); P.feedSack = 1; E.feedAnimal(S, 2); at(T0 + 500); E.collectAnimal(S, 2); got.push(E.makesOf(S, 2));
+    return P.prodSack.himtojas === 2 && P.prodSack.tej === 1 && P.prodSack.vaj === 1 && P.prodSack.smoothie === 1 && got.join() === 'vaj,smoothie,tej';
+  });
+  test('zsákok: mentés / betöltés körút, sérült adat tisztítva; a termék-zsák egy lakóház asztalánál kirakható (hűtőbe is kerül, az asztalon látszik)', () => {
+    P.feedSack = 5; P.prodSack.vaj = 2; P.prodSack.smoothie = 1; E.saveEconomy(); P.feedSack = 0; for (const k of Object.keys(P.prodSack)) delete P.prodSack[k]; E.loadEconomy();
+    if (P.feedSack !== 5 || P.prodSack.vaj !== 2 || P.prodSack.smoothie !== 1) return false;
+    E.applySacks({ feed: 1e9, prod: { vaj: -3, __proto__: 5, repa: 1e9, nincs: 2 } }); if (P.feedSack !== E.FEED_SACK_MAX || P.prodSack.vaj || P.prodSack.repa !== 12 || P.prodSack.nincs) return false;
+    E.applySacks({ feed: 'x', prod: 7 }); if (P.feedSack !== 0 || Object.keys(P.prodSack).length) return false;
+    const h = E.housesIn(SP.x, SP.y, 4000).find(x => x.type === 'lakohaz'); E.enterHouse(h); const L = E.bedroomLayout(P.inHouse.rw, P.inHouse.rh);
+    P.prodSack.vaj = 2; P.prodSack.himtojas = 1; P.holding = ''; delete E.fridges[h.seed]; stand(L.kitchenTable); E.onUse();
+    const ok = Object.keys(P.prodSack).length === 0 && E.fridges[h.seed].vaj === 2 && E.fridges[h.seed].himtojas === 1 && /KITETTED/.test(E.hudMsg.text);
+    E.drawInterior(); E.leaveHouse(); delete E.fridges[h.seed]; return ok;
   });
   test('E az állatnál: takarmány nélkül üzenet, takarmánnyal etet, kész állatnál gyűjt (takarmány a kézben marad)', () => {
     const { L } = enter(); stand(animalZone(L, 0)); E.onUse(); if (E.farm[S] && E.farm[S].animals[0].fed || !/TAKARMÁNY/.test(E.hudMsg.text)) return false;
     P.holding = 'takarmany'; E.onUse(); if (P.holding !== '' || E.farm[S].animals[0].ready !== T0 + 45) return false;
     E.onUse(); if (!/TERMEL/.test(E.hudMsg.text)) return false;
-    at(T0 + 46); P.holding = 'takarmany'; E.onUse(); return P.bag.tojas === 1 && P.holding === 'takarmany' && /TOJÁS/.test(E.hudMsg.text);
+    at(T0 + 46); P.holding = 'takarmany'; E.onUse(); return P.prodSack.himtojas === 1 && P.holding === 'takarmany' && /TOJÁS/.test(E.hudMsg.text);
   });
   test('minden állat és a láda elérhető: közepén és szélén állva is a saját zónája működik', () => seeds.slice(0, 30).every(s => {
     const { L } = enter(s);
     return [0, 1, 2].every(i => { const z = animalZone(L, i); return [[0, 0], [z.w / 2 - 3, 0], [3 - z.w / 2, 0], [0, z.h / 2 - 3]].every(([dx, dy]) => {
       if (E.farm[s]) E.farm[s].animals[i] = { fed: 0, ready: 0 }; P.holding = 'takarmany'; stand(z, dx, dy); E.onUse(); return E.farm[s].animals[i].fed > 0;
-    }); }) && (() => { P.holding = ''; stand(L.feed, 3, 3); E.onUse(); const ok = P.holding === 'takarmany'; P.holding = ''; return ok; })();
+    }); }) && (() => { P.holding = ''; P.feedSack = 0; stand(L.feed, 3, 3); E.onUse(); const ok = P.feedSack === 1; P.feedSack = 0; return ok; })();
   }));
   test('kilépéskor a takarmány eltűnik a kézből (mint a dísz), az étel marad', () => {
     enter(); P.holding = 'takarmany'; E.leaveHouse(); if (P.holding !== '') return false;
@@ -3992,8 +4007,8 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   })));
   test('koppintás az állatra / a ládára: odamegy (roomScale mellett is), és az E ott működik', () => screen(568, 320, () => {
     const { r, L } = enter(), V = E.roomView(r), px = z => [V.cx + (z.x - r.rw / 2) * V.k, V.cy + (z.y - r.rh / 2) * V.k];
-    E.handleTap(...px(L.feed)); run(8); E.onUse(); if (P.holding !== 'takarmany') return false;
-    E.handleTap(...px(L.stall)); run(8); E.onUse(); return E.farm[S].animals[2].fed > 0 && P.holding === '';
+    E.handleTap(...px(L.feed)); run(8); E.onUse(); if (P.feedSack < 1) return false;
+    E.handleTap(...px(L.stall)); run(8); E.onUse(); return E.farm[S].animals[2].fed > 0;
   }));
   test('teljesítmény: drawInterior kész állatokkal is átlag ≤ 4 ms', () => {
     enter(); for (let i = 0; i < 3; i++) { P.holding = 'takarmany'; E.feedAnimal(S, i); } at(T0 + 100); E.drawInterior();
@@ -4084,7 +4099,8 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     try {
       if (FK.length < 8) return false;
       worst(150); const a = E.buildProgress(), nA = Object.keys(a.farm).length;
-      if (size(a) > 45100 || nA >= 150 || nA < 10 || Object.keys(a.xmas).length !== 150 || Object.keys(a.fridges).length !== 150 || a.snowmen.length !== 40) return false;
+      if (size(a) > 45100 || nA >= 150 || (nA > 0 ? Object.keys(a.xmas).length !== 150 : Object.keys(a.xmas).length < 100) || Object.keys(a.fridges).length !== 150 || a.snowmen.length !== 40) return false;   // 11 fajtás hűtőkkel (ADR-0046) előbb a tanyák esnek ki, majd a fák vége
+      
       if (Object.keys(a.farm).join() !== Object.keys(E.farm).slice(0, nA).join() || JSON.stringify(E.buildProgress()) !== JSON.stringify(a)) return false;   // az eleje marad, determinisztikus
       if (Object.keys(E.farm).length !== 150 || Object.keys(E.fridges).length !== 150) return false;   // a helyi állás érintetlen
       for (const k of Object.keys(E.fridges)) E.fridges[k] = Object.fromEntries(FK.map(f => [f, 'x'.repeat(50)]));   // mesterségesen óriás hűtők

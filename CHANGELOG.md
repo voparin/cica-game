@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.43.0 – 2026-12-25
+
+- Új: a tanyán két zsák – takarmány-zsák (egyszerre több adag, egyesével etethető) és termék-zsák (az állatok termékei; hazavihető, otthon a konyhaasztalnál kirakható a hűtőbe, az asztalon látszik). A tyúk karácsonyi mintás hímzett tojást ad, a tehén felváltva tejet, vajat és smoothie-t pohárban (ADR-0046).
+
 ## 0.42.1 – 2026-12-25
 
 - Refaktor: a busz/vonat (`transit.js`) és a kezek + autómodellek rajza (`sprites.js`) külön fájlba, a `game.js` előtt töltődnek.

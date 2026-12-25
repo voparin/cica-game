@@ -51,3 +51,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0043](0043-tablak-zebra-stop.md) | Iskola-zóna és zebra, kanyar-nyilak, STOP és főút tábla | Elfogadva | 2026-12-25 |
 | [0044](0044-kinti-udvar-kod-torles.md) | A kikapcsolt kinti tanyaudvar kódjának törlése | Elfogadva | 2026-12-25 |
 | [0045](0045-allatkert.md) | Állatkert: kapibara és 10 egzotikus állat, etetés és simogatás | Elfogadva | 2026-12-25 |
+| [0046](0046-tanya-zsakok.md) | Tanya: takarmány-zsák és termék-zsák (hazavihető), hímzett tojás, vaj, smoothie | Elfogadva | 2026-12-25 |

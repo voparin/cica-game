@@ -134,6 +134,7 @@ követi.
     `roomScale` kicsinyíti. `E`: kijárat (≤ 40) → ágy → hűtő (≤ 48, `useFridge`) → asztal (széltől ≤ 44, `SIT_RANGE`: étellel a
     kézben a közeli oldalra leül és eszik, `player.eating`, `EAT_TIME` 3 mp, `eatPose`/`drawEating`) → szekrény-tárgy (≤ 42).
 - **Tanya-szoba és kezek (ADR-0038, felváltja a kinti udvart):** a tanya-házba belépve a teljes képernyős gazdaság-szoba (`farmLayout`, `drawFarm`) látszik; a kinti udvar kikapcsolva (`yardsOn = false`, a lenti udvar-leírás csak a megmaradt kódra vonatkozik). Kezek: `drawPerson` záró `pose` argumentuma, `startAct(k)`/`ACT_T`/`armsFor`/`playerPose`/`npcPose`. **Új mozdulat:** `ACT_T` + `armsFor` ág + `startAct` a cselekvésnél.
+- Tanya-zsákok (ADR-0046): `player.feedSack` (≤ `FEED_SACK_MAX`) és `player.prodSack` (≤ `PROD_SACK_MAX`), `useFeedBox`/`feedAnimal`/`collectAnimal`/`unloadProd`, `COW_CYCLE`/`makesOf(seed, i)` (a tehén tej → vaj → smoothie; `animals[i].n`), `cica.sacks` (`packSacks`/`cleanSacks`/`applySacks`, `buildProgress().sacks`). Új állati termék: `FOODS` + `drawGood` + `ANIMALS`/`makesOf`.
 - Falu, tanya, eladás (ADR-0027): a `world.js`-ben a település típusa `'varos' | 'falu'` (`townKindAt(x, y)`, `C.VILLAGE_PROB` 40%,
   `VILLAGE_R_MIN/MAX` 220–300; a (0,0) kezdő település mindig város). A falu alaprajza `villagePlan(rx, ry)` (főutca + kereszt-utca +
   rövid déli utca, két házsor, ~4 ház; a sugár a csatlakozó utakhoz igazodik), a házak `buildVillageHouses`, a típus `villageType(seed)`

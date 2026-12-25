@@ -569,7 +569,7 @@ const player = { x: SPAWN.x, y: SPAWN.y, a: 0, name: 'Szofi', color: '#2f6fd0', 
 const FOODS = {
   kifli: { price: 40, label: 'kifli' }, tojas: { price: 60, label: 'tojás' }, croissant: { price: 90, label: 'croissant' },
   repa: { price: 50, label: 'répa' }, paradicsom: { price: 70, label: 'paradicsom' }, virsli: { price: 120, label: 'virsli' }, uborka: { price: 60, label: 'uborka' },
-  tej: { price: 80, label: 'tej' }, csokinyuszi: { price: 90, label: 'csokinyuszi' }, vattacukor: { price: 80, label: 'vattacukor' },
+  tej: { price: 80, label: 'tej' }, himtojas: { price: 120, label: 'hímzett tojás' }, vaj: { price: 100, label: 'vaj' }, smoothie: { price: 130, label: 'smoothie' }, csokinyuszi: { price: 90, label: 'csokinyuszi' }, vattacukor: { price: 80, label: 'vattacukor' },
   banan: { price: 60, label: 'banán' }, alma: { price: 50, label: 'alma' }, eper: { price: 90, label: 'eper' }, gorogdinnye: { price: 110, label: 'görögdinnye' },
   szolo: { price: 80, label: 'szőlő' }, narancs: { price: 70, label: 'narancs' }, kenyer: { price: 70, label: 'kenyér' }, sajt: { price: 100, label: 'sajt' }, sutemeny: { price: 90, label: 'sütemény' },
 };
@@ -1122,7 +1122,7 @@ const ACCT_KEY = 'cica.acct', ACCT_GAP = 5, ACCT_SYNC_MAX = 150, ACCT_SYNC_CHARS
 const acct = { name: '', token: '', rev: 0, dirty: false, msg: '', pending: null, inflight: false, since: 99, seq: 0, sentSeq: 0, applying: false, pull: false };
 let acctUiHook = null;
 const xmas = {};   // házseed → a fára akasztott díszek azonosítói (0..2), helyi, mentett
-const SCHOOL_KEY = 'cica.school', HOME_KEY = 'cica.home', DECOR_KEY = 'cica.decor', CLOTHES_KEY = 'cica.clothes', WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand', FARM_KEY = 'cica.farm';
+const SCHOOL_KEY = 'cica.school', HOME_KEY = 'cica.home', DECOR_KEY = 'cica.decor', CLOTHES_KEY = 'cica.clothes', WALLET_KEY = 'cica.wallet', BAG_KEY = 'cica.bag', FRIDGE_KEY = 'cica.fridge', HAND_KEY = 'cica.hand', FARM_KEY = 'cica.farm';   // a zsákok kulcsa: SACKS_KEY (lent)
 const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött értékek korlátai (sérült/kézzel írt mentés ellen)
 const fridges = {};                                  // houseSeed → { fajta: db }
 let earnAcc = 0;
@@ -1293,7 +1293,7 @@ function farmNow() {
   return now;
 }
 function farmOf(seed) {                              // a tanya állapota; az első használat hozza létre
-  return farm[seed] || (farm[seed] = { plots: Array(PLOT_COUNT).fill(null), animals: Array.from({ length: ANIMAL_COUNT }, () => ({ fed: 0, ready: 0 })) });
+  return farm[seed] || (farm[seed] = { plots: Array(PLOT_COUNT).fill(null), animals: Array.from({ length: ANIMAL_COUNT }, () => ({ fed: 0, ready: 0, n: 0 })) });
 }
 function plotAt(seed, i) { return (farm[seed] && farm[seed].plots[i]) || null; }   // olvasás: nem hoz létre állapotot
 function plotAge(p, now) { const d = now - p.t0; return d > 0 ? d : 0; }   // sosem negatív / NaN
@@ -1325,42 +1325,61 @@ function harvestPlot(seed, i) {                      // +1 a szatyorba; tele sza
 // az állat a farm[seed].animals[i]-ben él ({ fed, ready }: az etetés és a kész idő, 0 = éhes); indexre egyezik az ANIMALS-szal és a farmLayout
 // coop[0], coop[1], stall zónáival. Nincs büntetés: az éhes állat örökké vár, a kész termék is megvár.
 // ADR-0039: 0–1 tyúk, 2 tehén, 3–4 nyúl (csokinyuszi), 5–6 bárány (vattacukor); az első 3 a régi mentés / a kinti udvar sorrendje
-const ANIMALS = [{ kind: 'tyuk', makes: 'tojas', every: 45 }, { kind: 'tyuk', makes: 'tojas', every: 45 }, { kind: 'tehen', makes: 'tej', every: 90 },
+const ANIMALS = [{ kind: 'tyuk', makes: 'himtojas', every: 45 }, { kind: 'tyuk', makes: 'himtojas', every: 45 }, { kind: 'tehen', makes: 'tej', every: 90 },
   { kind: 'nyul', makes: 'csokinyuszi', every: 50 }, { kind: 'nyul', makes: 'csokinyuszi', every: 50 }, { kind: 'juh', makes: 'vattacukor', every: 70 }, { kind: 'juh', makes: 'vattacukor', every: 70 }];
 const FEED = 'takarmany';
+const COW_CYCLE = ['tej', 'vaj', 'smoothie'];          // a tehén felváltva ezt adja (animals[i].n számolja a gyűjtéseket)
+const makesOf = (seed, i) => i === 2 ? COW_CYCLE[(((animalAt(seed, 2) || {}).n || 0) % 3 + 3) % 3] : ANIMALS[i].makes;
+// ===== Két zsák: a takarmány-zsák (több adag, egyesével etetni) és a termék-zsák (az állatoktól gyűjtött holmi; hazavihető és otthon kirakható) =====
+const FEED_SACK_MAX = 8, PROD_SACK_MAX = 12, SACKS_KEY = 'cica.sacks';
+player.feedSack = 0; player.prodSack = {};
+const prodCount = () => countSum(player.prodSack);
+function cleanSacks(o) {                              // tisztított betöltés: korlátos, csak ismert étel
+  const feed = o && Number.isSafeInteger(o.feed) && o.feed > 0 ? Math.min(o.feed, FEED_SACK_MAX) : 0;
+  return { feed, prod: cleanCounts(o && o.prod, PROD_SACK_MAX, PROD_SACK_MAX) };
+}
+function applySacks(o) { const c = cleanSacks(o); player.feedSack = c.feed; for (const k of Object.keys(player.prodSack)) delete player.prodSack[k]; Object.assign(player.prodSack, c.prod); }
+const packSacks = () => ({ feed: player.feedSack, prod: { ...player.prodSack } });
 const isAnimalIdx = i => Number.isInteger(i) && i >= 0 && i < ANIMALS.length;
 function animalState(a, now) {                       // 'ehes' | 'termel' | 'kesz' (óraugrásnál / NaN-nál „termel”, sosem hiba)
   if (!a || !(a.fed > 0)) return 'ehes';
   return now >= a.ready ? 'kesz' : 'termel';
 }
 function animalAt(seed, i) { return (isAnimalIdx(i) && farm[seed] && farm[seed].animals[i]) || null; }   // olvasás: nem hoz létre állapotot
-function feedAnimal(seed, i) {                       // csak takarmánnyal a kézben és csak éhes állatot; a takarmány elfogy
+function feedAnimal(seed, i) {                       // takarmány-zsákból (vagy a régi módon a kézből) és csak éhes állatot; egy adag elfogy
   const now = farmNow();
-  if (!isAnimalIdx(i) || player.holding !== FEED || animalState(animalAt(seed, i), now) !== 'ehes') return false;
+  if (!isAnimalIdx(i) || !(player.feedSack > 0 || player.holding === FEED) || animalState(animalAt(seed, i), now) !== 'ehes') return false;
   const a = farmOf(seed).animals[i]; a.fed = now; a.ready = now + ANIMALS[i].every;
-  player.holding = ''; startAct('feed'); saveEconomy(); return true;
+  if (player.feedSack > 0) player.feedSack--; else player.holding = ''; startAct('feed'); saveEconomy(); return true;
 }
-function collectAnimal(seed, i) {                    // kész termék: +1 a szatyorba, az állat újra éhes; tele szatyornál megvár
+function collectAnimal(seed, i) {                    // kész termék: +1 a termék-zsákba, az állat újra éhes; tele zsáknál megvár
   const now = farmNow(), a = animalAt(seed, i);
   if (animalState(a, now) !== 'kesz') return false;
-  const what = ANIMALS[i].makes;
-  if ((player.bag[what] || 0) >= BAG_KIND_MAX) return false;
-  player.bag[what] = (player.bag[what] || 0) + 1; a.fed = 0; a.ready = 0;
+  const what = makesOf(seed, i);
+  if (prodCount() >= PROD_SACK_MAX) return false;
+  player.prodSack[what] = (player.prodSack[what] || 0) + 1; a.fed = 0; a.ready = 0; if (i === 2) a.n = ((a.n || 0) + 1) % 3;
   farmFx = { seed, i, kind: 'termek', crop: what, t: time };
   startAct('collect'); saveEconomy(); return true;
 }
 // E az állatnál: éhes → etet (takarmánnyal) / szó; termel → üzenet; kész → gyűjt
 function useAnimal(seed, i) {
-  const st = animalState(animalAt(seed, i), farmNow()), what = FOODS[ANIMALS[i].makes].label.toUpperCase();
-  if (st === 'kesz') showMsg(collectAnimal(seed, i) ? `+1 ${what}` : 'TELE A SZATYOR');
+  const st = animalState(animalAt(seed, i), farmNow()), what = FOODS[makesOf(seed, i)].label.toUpperCase();
+  if (st === 'kesz') showMsg(collectAnimal(seed, i) ? `+1 ${what}` : 'TELE A TERMÉK-ZSÁK');
   else if (st === 'termel') showMsg('MÉG TERMEL');
-  else showMsg(feedAnimal(seed, i) ? 'JÓL LAKOTT!' : 'KELL A TAKARMÁNY');
+  else showMsg(feedAnimal(seed, i) ? `JÓL LAKOTT! (zsák: ${player.feedSack})` : 'ÜRES A TAKARMÁNY-ZSÁK');
 }
-function useFeedBox() {                              // a ládánál: takarmány a kézbe, takarmánnyal letesz; a tanyán nincs hová letenni, ezért a
-  // kézben lévő étel a szatyorba, más tárgy (könyv, maci…) vissza a polcára kerül: eltűnik a kézből, otthon újra elvehető
-  if (player.holding === FEED) { player.holding = ''; showMsg('LETETTED'); }
-  else if (isFood(player.holding) && (player.bag[player.holding] || 0) >= BAG_KIND_MAX) showMsg('TELE A SZATYOR');
-  else { foodToBag(); player.holding = FEED; startAct('collect'); showMsg('TAKARMÁNY'); }
+function unloadProd(seed) {                          // a termék-zsák tartalma az asztalra kerül (látszik) és a hűtőbe is; ami nem fér, a zsákban marad
+  let n = 0;
+  for (const k of Object.keys(player.prodSack)) while (player.prodSack[k] > 0 && !fridgeFull(seed)) { fridgeAdd(seed, k); if (--player.prodSack[k] <= 0) delete player.prodSack[k]; n++; }
+  if (n) { startAct('shelf'); saveEconomy(); }
+  showMsg(n ? (prodCount() ? `KITETTED: ${n} DB (a hűtő megtelt)` : `KITETTED: ${n} DB`) : 'A HŰTŐ TELE VAN');
+}
+function useFeedBox() {   // a ládánál: +1 adag a takarmány-zsákba (több állatnak való; egyesével etethető); a régi kézbeli takarmány is a zsákba kerül
+  if (player.holding === FEED) { player.holding = ''; player.feedSack = Math.min(FEED_SACK_MAX, player.feedSack + 1); saveEconomy(); showMsg(`ZSÁKBA: ${player.feedSack}/${FEED_SACK_MAX}`); return; }
+  if (isFood(player.holding) && (player.bag[player.holding] || 0) >= BAG_KIND_MAX) { showMsg('TELE A SZATYOR'); return; }
+  if (isFood(player.holding)) foodToBag();
+  if (player.feedSack >= FEED_SACK_MAX) { showMsg('TELE A TAKARMÁNY-ZSÁK'); return; }
+  player.feedSack++; startAct('collect'); saveEconomy(); showMsg(`TAKARMÁNY-ZSÁK: ${player.feedSack}/${FEED_SACK_MAX}`);
 }
 // E az ágyásnál: üres → vetőmag-menü, hajtás → öntözés, érett → aratás
 function usePlot(seed, i) {
@@ -1511,8 +1530,8 @@ function packFarm(cap = FRIDGES_MAX) {
   for (const id of Object.keys(farm)) {
     const f = farm[id]; if (n >= cap || !/^\d+$/.test(id) || !f || !Array.isArray(f.plots) || !Array.isArray(f.animals)) continue;
     const plots = f.plots.slice(0, PLOT_COUNT).map(p => p && isPlant(p.crop) && Number.isFinite(p.t0) ? [PLANT_KEYS.indexOf(p.crop), Math.round(p.t0), p.watered ? 1 : 0] : null);
-    const an = f.animals.slice(0, ANIMAL_COUNT).map(a => a && a.fed > 0 && Number.isFinite(a.fed) && Number.isFinite(a.ready) ? [Math.round(a.fed), Math.round(a.ready)] : [0, 0]);
-    if (plots.some(Boolean) || an.some(a => a[0] > 0)) { out[id] = [plots, an]; n++; }
+    const an = f.animals.slice(0, ANIMAL_COUNT).map(a => { const c = a && Number.isInteger(a.n) && a.n > 0 ? a.n % 3 : 0; return a && a.fed > 0 && Number.isFinite(a.fed) && Number.isFinite(a.ready) ? [Math.round(a.fed), Math.round(a.ready), c] : [0, 0, c]; });
+    if (plots.some(Boolean) || an.some(a => a[0] > 0 || a[2] > 0)) { out[id] = [plots, an]; n++; }
   }
   return out;
 }
@@ -1531,8 +1550,8 @@ function unpackFarm(o) {                              // tisztított betöltés:
       return { crop: PLANT_KEYS[p[0]], t0: Math.min(p[1], now), watered: p[2] === 1 };
     });
     const animals = Array.from({ length: ANIMAL_COUNT }, (_, i) => {
-      const a = e[1][i]; if (!Array.isArray(a) || !okT(a[0]) || !(a[0] > 0) || !okT(a[1])) return { fed: 0, ready: 0 };
-      const fed = Math.min(a[0], now); return { fed, ready: Math.max(fed, Math.min(a[1], fed + ANIMALS[i].every)) };
+      const a = e[1][i], n = Array.isArray(a) && Number.isInteger(a[2]) && a[2] > 0 ? a[2] % 3 : 0; if (!Array.isArray(a) || !okT(a[0]) || !(a[0] > 0) || !okT(a[1])) return { fed: 0, ready: 0, n };
+      const fed = Math.min(a[0], now); return { fed, ready: Math.max(fed, Math.min(a[1], fed + ANIMALS[i].every)), n };
     });
     farm[id] = { plots, animals }; n++;
   }
@@ -1555,6 +1574,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
   }
   if (isFood(src.hand)) player.holding = src.hand;
   unpackFarm(src.farm);
+  applySacks(src.sacks);
   applyClothes(src.clothes);
   applyHomeDecor(src.home, src.decor);
   applySchool(src.school);
@@ -1571,7 +1591,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
 function loadEconomy() {
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
-  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY) });
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY) });
 }
 function saveEconomy() {
   try {
@@ -1581,6 +1601,7 @@ function saveEconomy() {
     localStorage.setItem(FRIDGE_KEY, JSON.stringify(fridges));
     localStorage.setItem(XMAS_KEY, JSON.stringify(xmas));
     localStorage.setItem(FARM_KEY, JSON.stringify(packFarm()));
+    localStorage.setItem(SACKS_KEY, JSON.stringify(packSacks()));
     localStorage.setItem(CLOTHES_KEY, JSON.stringify(packClothes()));
     localStorage.setItem(HOME_KEY, JSON.stringify(home.seed));
     localStorage.setItem(SCHOOL_KEY, JSON.stringify(school.stars));
@@ -2120,6 +2141,7 @@ function onUse() {
       if (near(L.exit, 40)) { leaveHouse(); return; }
       if (Math.abs(player.ix - L.bed.x) < L.bed.w / 2 + 16 && Math.abs(player.iy - L.bed.y) < L.bed.h / 2 + 16) { player.inBed = true; player.sleepT = 0; return; }
       if (near(L.fridge, 48)) { openFridge(); return; }   // a hűtő kinyílik: látszik a tartalma (a gyors művelet: useFridge)
+      if (prodCount() && !isFood(player.holding) && edgeDist(L.kitchenTable, player.ix, player.iy) <= SIT_RANGE) { unloadProd(r.house.seed); return; }   // a termék-zsák kirakása az asztalra (a hűtőbe is kerül)
       if (edgeDist(L.kitchenTable, player.ix, player.iy) <= SIT_RANGE) {   // étellel a kézben leül (a közeli oldalra) és megeszi
         if (isFood(player.holding)) { if (trySit(r, [L.kitchenTable]) && player.sitting != null) { player.sitting = 'konyha'; player.eating = { t: 0 }; } }
         else showMsg('Hozz ennivalót a hűtőből');
@@ -2849,6 +2871,8 @@ function drawKitchenTable(ox, oy, L) {
   const p = player.eating && player.seat ? placeAt(t, player.seat.side, 18, 12) : { x: t.x, y: t.y - 6 }, px = ox + p.x, py = oy + p.y;
   ctx.fillStyle = '#f7f5ef'; ctx.beginPath(); ctx.ellipse(px, py, 17, 11, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#c9c3b4'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(px, py, 11, 7, 0, 0, Math.PI * 2); ctx.stroke();
+  const fr = player.inHouse && fridges[player.inHouse.house.seed];   // a hazahozott termékek az asztalon (legfeljebb 6 darab látszik)
+  if (fr) { let k = 0; for (const name of ['himtojas', 'vaj', 'smoothie', 'tej']) for (let c = 0; c < Math.min(fr[name] || 0, 2) && k < 6; c++, k++) drawGood(x - t.w / 2 + 16 + k * ((t.w - 32) / 5), y - t.h / 2 + 11 + (k % 2) * 3, name); }
 }
 function drawSchool(ox, oy, rw, rh) {
   const L = schoolLayout(rw, rh);
@@ -3163,7 +3187,9 @@ function drawPlot(x, y, w, h, p, now) {
   ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.fillText(word, x, y + h / 2 - 15);
 }
 // a tanya: ágyások, ól, istálló, takarmány-láda (az állatok külön feladat)
+let curFarmSeed = 0;                                  // a most rajzolt tanya seedje (a kész termék rajzához)
 function drawFarm(ox, oy, rw, rh, seed) {
+  curFarmSeed = seed;
   const L = farmLayout(rw, rh), now = farmNow();
   ctx.fillStyle = '#6f8f4a'; ctx.fillRect(ox + 4, oy + 4, rw - 8, rh - 26);                             // füves udvar
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3234,13 +3260,24 @@ function drawPenAnimal(x, y, z, kind, st, i) {
   ctx.restore();
   if (st === 'ehes') { ctx.fillStyle = '#8a8a8a'; ctx.beginPath(); ctx.ellipse(x + (cow ? 38 : 0), y + z.h / 2 - 28, 11, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#5a5a5a'; ctx.beginPath(); ctx.ellipse(x + (cow ? 38 : 0), y + z.h / 2 - 29, 8, 2.5, 0, 0, Math.PI * 2); ctx.fill(); }
   if (st === 'termel') { ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.fillText('z', x + z.w / 2 - 16, y - z.h / 2 + 30 + Math.sin(time * 2) * 2); }
-  if (st === 'kesz') drawBigItem(x + (cow ? 44 : 22), y - 6, ANIMALS[i].makes, 2.0);
+  if (st === 'kesz') drawBigItem(x + (cow ? 44 : 22), y - 6, makesOf(curFarmSeed, i), 2.0);
   const word = st === 'ehes' ? 'ÉHES' : st === 'termel' ? 'TERMEL' : 'KÉSZ';
   ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(x - 28, y - z.h / 2 + 5, 56, 18);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.fillText(word, x, y - z.h / 2 + 15);
 }
 // egy bolti áru kis ikonja
 function drawGood(sx, sy, name) {
+  if (name === 'himtojas') {                         // karácsonyi mintás hímzett tojás: piros alap, zöld fenyő-sorok, arany csillag
+    ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.ellipse(sx, sy, 6, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2e8b4a'; for (const [y, w] of [[-3, 2.5], [0, 3.5], [3, 4.5]]) { ctx.beginPath(); ctx.moveTo(sx - w, y + sy + 2); ctx.lineTo(sx, y + sy - 2); ctx.lineTo(sx + w, y + sy + 2); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = '#f5d142'; ctx.fillRect(sx - 1, sy - 6, 2, 2); ctx.fillStyle = '#fff'; for (const x of [-4, 4]) ctx.fillRect(sx + x - 0.5, sy + 4, 1.5, 1.5); return;
+  }
+  if (name === 'vaj') { ctx.fillStyle = '#f7dc6f'; ctx.fillRect(sx - 8, sy - 3, 16, 9); ctx.fillStyle = '#fbe99b'; ctx.fillRect(sx - 8, sy - 6, 16, 4); ctx.fillStyle = '#d4ac0d'; ctx.fillRect(sx - 8, sy + 4, 16, 2); return; }
+  if (name === 'smoothie') {                         // pohár rózsaszín smoothie-val és szívószállal
+    ctx.fillStyle = 'rgba(220,240,255,0.9)'; ctx.beginPath(); ctx.moveTo(sx - 6, sy - 6); ctx.lineTo(sx + 6, sy - 6); ctx.lineTo(sx + 4.5, sy + 8); ctx.lineTo(sx - 4.5, sy + 8); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ee6fa0'; ctx.beginPath(); ctx.moveTo(sx - 5.3, sy - 2); ctx.lineTo(sx + 5.3, sy - 2); ctx.lineTo(sx + 4.4, sy + 7.4); ctx.lineTo(sx - 4.4, sy + 7.4); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#3fa86a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(sx + 1, sy + 3); ctx.lineTo(sx + 4, sy - 10); ctx.stroke(); return;
+  }
   if (name === 'csokinyuszi') { ctx.fillStyle = '#7b4a2c'; ctx.beginPath(); ctx.ellipse(sx, sy + 2, 5, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - 6, 3.6, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.ellipse(sx - 2, sy - 12, 1.4, 4, -0.2, 0, Math.PI * 2); ctx.ellipse(sx + 2, sy - 12, 1.4, 4, 0.2, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#e0453a'; ctx.fillRect(sx - 4, sy - 2, 8, 2); return; }
   if (name === 'vattacukor') { ctx.fillStyle = '#f2b6d0'; for (const [x, y, r] of [[0, -6, 6], [-5, -2, 5], [5, -2, 5], [0, -1, 5]]) { ctx.beginPath(); ctx.arc(sx + x, sy + y, r, 0, Math.PI * 2); ctx.fill(); } ctx.fillStyle = '#c99a6a'; ctx.fillRect(sx - 1, sy + 2, 2, 8); return; }
   const C = (c, x, y, r) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(sx + x, sy + y, r, 0, Math.PI * 2); ctx.fill(); }, R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(sx + x, sy + y, w, h); };
@@ -5260,7 +5297,7 @@ function drawEconomyHud() {
 // házban egyetlen rövid sor (pénz + a szatyor darabszáma) bal alul, a szoba alatti sávban (roomScale: legalább 31 px marad),
 // hogy telefonon se takarja a szobát; nyitott menünél a panel mellé kerül
 function drawIndoorEconomy() {
-  const n = countSum(player.bag), text = `💰 ${player.money} Ft` + (n ? `  🧺 ${n}` : '');
+  const n = countSum(player.bag), text = `💰 ${player.money} Ft` + (n ? `  🧺 ${n}` : '') + (player.feedSack ? `  🌾 ${player.feedSack}` : '') + (prodCount() ? `  🎒 ${prodCount()}` : '');
   ctx.font = 'bold 17px sans-serif'; ctx.textAlign = 'left';
   const M = menuActive() ? menuLayout(W, H) : null;
   ecoBox = { x: M ? M.x + M.w + 8 : 6, y: H - 29, w: ctx.measureText(text).width + 14, h: 25 };
@@ -5278,6 +5315,7 @@ function drawOutdoorEconomy() {
     return t;
   };
   if (countSum(player.bag)) eco.push(fit(`Szatyor: ${listCounts(player.bag)}`, `Szatyor: ${countSum(player.bag)} db`));
+  if (player.feedSack || prodCount()) eco.push(fit(`Zsákok: 🌾 takarmány ${player.feedSack}/${FEED_SACK_MAX}` + (prodCount() ? `, 🎒 ${listCounts(player.prodSack)}` : ''), `Zsákok: 🌾 ${player.feedSack}  🎒 ${prodCount()}`));
   if (countSum(player.basket)) eco.push(fit(`Kosár: ${listCounts(player.basket)} – ${basketTotal()} Ft`, `Kosár: ${countSum(player.basket)} db – ${basketTotal()} Ft`));
   const small = eco.slice(1).map(t => ctx.measureText(t).width);
   ctx.font = MONEY_FONT;                                   // a pénzt a saját (nagyobb) betűjével mérjük
@@ -5368,7 +5406,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, vehicles: packOwned(), castle: castles.slice() };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, vehicles: packOwned(), castle: castles.slice() };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return fitProgress(pr);
 }
