@@ -3,6 +3,7 @@
 // az éles oldal (index.html) nem tartalmazza. Új, tesztelt névnél ide vedd fel (a tests/fixtures/g-keys.json pillanatkép: `G_KEYS=1 node tests/smoke.test.js`).
 if (typeof global !== 'undefined') {
   global.G = {
+    familyAct, familyHere, familyNpcs, setFamilyAct: f => { familyAct = f || familyActBase; }, playBoard, joinDecorate, drawBoardGame, drawSleeper, BOARD_N, FAMILY_ACTS,
     FEED_SACK_MAX, PROD_SACK_MAX, applySacks, makesOf, prodCount, unloadProd, useFeedBox,
     get time() { return time; }, setTime: v => { time = v; }, beach, beachTarget, lieDown, closeList, openIceMenu, openRentMenu, listConfirm, buyIce,
     iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, BEACH_ICE, RENT_TIME, setRental: v => { rental = v; },

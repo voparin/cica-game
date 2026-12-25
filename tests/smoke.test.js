@@ -2710,9 +2710,9 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     return !E.player.eating && E.player.sitting === null && E.player.holding === '' && E.player.ate === 1;
   });
   test('evés: étel nélkül vagy más tárggyal nem ül le; alvás közben nem indul', () => {
-    const L = enter(); useAt(L.kitchenTable); if (E.player.eating || E.player.sitting != null) return false;
+    E.setFamilyAct(() => 'tarsas'); const L = enter(); useAt(L.kitchenTable); if (E.player.eating || E.player.sitting != null) return false;
     E.player.holding = 'maci'; E.onUse(); if (E.player.eating || E.player.holding !== 'maci') return false;
-    E.player.holding = 'kifli'; E.player.inBed = true; E.onUse(); return !E.player.eating;
+    E.player.holding = 'kifli'; E.player.inBed = true; E.onUse(); const ok = !E.player.eating; E.setFamilyAct(null); return ok;
   });
   test('evés: érvénytelen dt nem rontja el; a ki-/belépés törli az állapotot', () => {
     const L = enter(); E.player.holding = 'kifli'; useAt(L.kitchenTable); E.updateInterior(NaN); E.updateInterior(0);
@@ -3373,7 +3373,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       return rooms.every(r => { const b = JSON.stringify(r); return TS.every(t => JSON.stringify(E.roomNpcs(r, t)) === JSON.stringify(E.roomNpcs(r, t))) && JSON.stringify(r) === b; });
     } finally { Math.random = rnd; Date.now = dn; }
   });
-  test('npc: darabszám típusonként (a teljes tartomány előfordul), lakóházban 0', () => {
+  test('npc: darabszám típusonként (a teljes tartomány előfordul), lakóházban 2–4 családtag', () => {
     const seen = {};
     if (!everyRoom((r, type) => {
       const N = E.roomNpcs(r, 5), sit = N.filter(n => n.seat).length, stand = N.length - sit, [lo, hi] = RANGE[type];
@@ -3382,7 +3382,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       return sit >= lo && sit <= hi && stand === (type === 'iskola' || type === 'etterem' ? 1 : 0);   // tanár / pincér
     })) return false;
     if (seen.iskola.size !== 3 || seen.etterem.size !== 3 || seen.bolt.size !== 2 || seen.iroda.size !== 2 || seen.gyar.size !== 2) return false;
-    return seeds.slice(0, 20).every(seed => E.roomNpcs(npcRoom('lakohaz', seed), 5).length === 0 && E.occupiedSeats(P.inHouse).length === 0);
+    return seeds.slice(0, 20).every(seed => { const N = E.roomNpcs(npcRoom('lakohaz', seed), 5); return N.length >= 2 && N.length <= 4 && N.every(n => n.fam) && N.filter(n => n.seat).length <= 3; });   // a lakóházban család él (ADR-0047)
   });
   test('npc: mezők, falakon belül, a kijárattól ≥ 40 px, bútorban nem áll (minden szoba, sok időpont)', () => everyRoom((r, type) => {
     const S = type === 'bolt' ? E.shopLayout(r.rw, r.rh) : null, solid = S ? [...S.shelves, S.counter, S.basketSpot] : E.roomTables(r);
@@ -4243,7 +4243,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   const goTo = z => { E.player.ix = z.x; E.player.iy = z.y; };
   test('SELL_PRICE: répa 25, paradicsom 35, uborka 30, tojás 30, tej 40; a többi nem eladható', () => {
     const P = E.SELL_PRICE;
-    return P.repa === 25 && P.paradicsom === 35 && P.uborka === 30 && P.tojas === 30 && P.tej === 40 && Object.keys(P).length === 7 && P.csokinyuszi === 45 && P.vattacukor === 40 && Object.keys(P).every(k => P[k] === Math.round(E.FOODS[k].price / 2 / 5) * 5);
+    return P.repa === 25 && P.paradicsom === 35 && P.uborka === 30 && P.tojas === 30 && P.tej === 40 && Object.keys(P).length === 10 && P.himtojas === 60 && P.vaj === 50 && P.smoothie === 65 && P.csokinyuszi === 45 && P.vattacukor === 40 && Object.keys(P).every(k => P[k] === Math.round(E.FOODS[k].price / 2 / 5) * 5);
   });
   test('sellable: csak a SELL_PRICE-os, nem üres fajták, a FOODS sorrendjében', () => {
     E.player.bag.kifli = 2; E.player.bag.tej = 1; E.player.bag.repa = 3; E.player.bag.uborka = 0;
@@ -4748,6 +4748,53 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     return ms < 6 * (process.env.CI ? 4 : 1);
   });
   test('a kijárat: E a kijáratnál kilép, a láda- és kifutó-zónán kívül', () => { const r = enter(); P.ix = r.exit.x; P.iy = r.exit.y - 5; E.onUse(); return !P.inHouse; });
+}
+
+
+// --- családok a lakóházakban (ADR-0047): díszítenek, társasoznak, esznek vagy alszanak; a játékos csatlakozhat ---
+{
+  const E = G, P = G.player, house = E.housesIn(SP.x, SP.y, 4000).find((h) => h.type === 'lakohaz' && !E.isHome(h));
+  const reset = () => { E.setFamilyAct(null); if (P.inHouse) E.leaveHouse(); P.holding = ''; P.game = null; P.sitting = null; P.eating = null; P.inBed = false; for (const k of Object.keys(E.xmas)) delete E.xmas[k]; for (const k of Object.keys(E.fridges)) delete E.fridges[k]; P.x = SP.x; P.y = SP.y; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('család: ' + name, ok); };
+  const enter = () => { E.enterHouse(house); return P.inHouse; };
+  const at = (z, dy = 0) => { P.ix = z.x; P.iy = z.y + dy; };
+  test('familyAct: éjjel (21–6) alszik, nappal a három tevékenység váltja egymást 50 mp-enként; determinisztikus; hibás bemenetre nem dob', () => {
+    const night = E.familyAct(5, 100, 21 * 10), day = new Set(); for (let k = 0; k < 6; k++) day.add(E.familyAct(5, k * 50, 12 * 10));
+    return E.familyAct(5, 100, 3 * 10) === 'alszik' && E.familyAct(5, 100, 12 * 10) === E.familyAct(5, 100, 12 * 10) && day.size === 3 && [...day].every((a) => E.FAMILY_ACTS.includes(a)) && E.FAMILY_ACTS.concat('alszik').includes(E.familyAct(NaN, NaN, NaN)) && E.FAMILY_ACTS.includes(E.familyAct(7, -123, 120)) && night === 'alszik';
+  });
+  test('a lakóházban 2–4 családtag él minden tevékenységnél, a szobán belül, a kijárattól ≥ 40 px-re, nem fedik a szőnyeg-szélen kívüli bútort; az asztalnál legfeljebb 3 ül', () => {
+    const r = enter();
+    return E.FAMILY_ACTS.concat('alszik').every((act) => {
+      E.setFamilyAct(() => act); const N = E.roomNpcs(r, 5, 5);
+      return N.length >= 2 && N.length <= 4 && N.every((n) => n.fam && n.x > 10 && n.x < r.rw - 10 && n.y > 10 && n.y < r.rh - 10 && Math.hypot(n.x - r.exit.x, n.y - r.exit.y) >= 40) && N.filter((n) => n.seat).length <= 3 && N.every((n) => n.act === act);
+    });
+  });
+  test('a játékos saját otthonában nincs család', () => { E.claimHome(house); const r = enter(), n = E.roomNpcs(r, 5, 5).length; E.claimHome({ seed: 12345 }); return n === 0; });
+  test('az asztalnál ebédelő családhoz leülhetsz: üres kézzel is (kapsz egy kiflit), a család ülőhelye nem foglalt neked, és eszel', () => {
+    E.setFamilyAct(() => 'eszik'); const r = enter(), L = E.bedroomLayout(r.rw, r.rh); P.holding = '';
+    const used = E.occupiedSeats(r).map((q) => q.side); at(L.kitchenTable, L.kitchenTable.h / 2 + 24); E.onUse();
+    return used.length >= 2 && P.sitting != null && !!P.eating && !used.includes(P.seat.side) && /ÉTVÁGY/.test(E.hudMsg.text);
+  });
+  test('társasjáték: a szőnyegnél E dob és lép (a báb előrehalad), a cél után győzelem és újra az elején; a család megtapsolja; a kéz üres marad', () => {
+    E.setFamilyAct(() => 'tarsas'); const r = enter(), L = E.bedroomLayout(r.rw, r.rh); at(L.rug, L.rug.h / 2 + 10); let moved = 0, won = false;
+    for (let i = 0; i < 40 && !won; i++) { const before = P.game ? P.game.pos : 0; E.onUse(); if (/NYERTÉL/.test(E.hudMsg.text)) won = true; else if (P.game.pos > before) moved++; }
+    return moved >= 1 && won && P.game.pos === 0 && P.holding === '' && E.drawInterior() === undefined;
+  });
+  test('díszítés: a fánál E felakasztja a következő díszt (3-ig), utána „SZÉP A FA”; kézben tárgynál nem; a mentés is viszi', () => {
+    E.setFamilyAct(() => 'disz'); const r = enter(), L = E.bedroomLayout(r.rw, r.rh), seed = house.seed; at(L.tree, L.tree.h / 2 + 8);
+    P.holding = 'maci'; E.onUse(); if ((E.xmas[seed] || []).length) return false; P.holding = '';
+    E.onUse(); E.onUse(); E.onUse(); const full = (E.xmas[seed] || []).length === 3; E.onUse();
+    return full && /SZÉP A FA/.test(E.hudMsg.text) && JSON.parse(localStorage.getItem('cica.xmas'))[seed].length === 3;
+  });
+  test('alvás: éjjel a család a szőnyegen alszik, az ágy szabad: E az ágynál lefekszik és üzenetet kap', () => {
+    E.setFamilyAct(() => 'alszik'); const r = enter(), L = E.bedroomLayout(r.rw, r.rh); at(L.bed); E.onUse();
+    return P.inBed === true && /CSALÁDDAL/.test(E.hudMsg.text);
+  });
+  test('rajz: minden családi tevékenység hibátlan, NaN nélkül, a drawInterior ≤ 4 ms (4× CI-n)', () => {
+    const r = enter(); let worst = 0;
+    for (const act of E.FAMILY_ACTS.concat('alszik')) { E.setFamilyAct(() => act); E.drawInterior(); const t0 = process.hrtime.bigint(); for (let i = 0; i < 30; i++) E.drawInterior(); worst = Math.max(worst, Number(process.hrtime.bigint() - t0) / 1e6 / 30); }
+    return worst <= 4 * (process.env.CI ? 4 : 1);
+  });
 }
 
 // --- ruhák (ADR-0031): vásárlás, viselés, mentés, hálózat, rajz ---

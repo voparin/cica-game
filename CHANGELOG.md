@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.44.0 – 2026-12-25
+
+- Új: a lakóházakban családok élnek – díszítik a fát, társasjátékoznak a szőnyegen, esznek a konyhaasztalnál, éjjel alszanak. Csatlakozhatsz: szőnyegnél `E` = kockadobás és lépés a játéktáblán, a fánál `E` = a következő dísz felakasztása, az asztalnál `E` = leülsz és kapsz egy kiflit, éjjel az ágyban alszol velük (ADR-0047).
+
 ## 0.43.0 – 2026-12-25
 
 - Új: a tanyán két zsák – takarmány-zsák (egyszerre több adag, egyesével etethető) és termék-zsák (az állatok termékei; hazavihető, otthon a konyhaasztalnál kirakható a hűtőbe, az asztalon látszik). A tyúk karácsonyi mintás hímzett tojást ad, a tehén felváltva tejet, vajat és smoothie-t pohárban (ADR-0046).

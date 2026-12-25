@@ -10,7 +10,7 @@ A felhasználó két zsákot kért a tanyára: az egyikbe több állatnak való 
 - **Takarmány-zsák** (`player.feedSack`, ≤ `FEED_SACK_MAX` = 8): a láda `E`-je egy adagot tesz bele (`useFeedBox`); `feedAnimal` egy adagot használ (a régi kézbeli `takarmany` is működik, és a ládánál a zsákba kerül).
 - **Termék-zsák** (`player.prodSack`, ≤ `PROD_SACK_MAX` = 12 darab): a `collectAnimal` ide gyűjt (nem a szatyorba); tele zsáknál a termék az állatnál vár (nincs veszteség, nincs büntetés).
 - **Hazavitel:** a zsák a játékoson marad kilépés után is; lakóházban a konyhaasztalnál `E` (üres kézzel) kirakja (`unloadProd`): a termékek a hűtőbe kerülnek (ami nem fér, a zsákban marad), és az asztalon látszanak (legfeljebb 6 darab, `drawKitchenTable`).
-- Új ételek (`FOODS`): `himtojas` (hímzett tojás: piros, zöld fenyők, arany csillag), `vaj`, `smoothie` (pohár, szívószál). A tyúk `himtojas`-t ad; a tehén `COW_CYCLE` = tej → vaj → smoothie, az állat `n` számlálója (mod 3) viszi a sort; a régi mentés tojásai a szatyorban megmaradnak.
+- Új ételek (`FOODS`): `himtojas` (hímzett tojás: piros, zöld fenyők, arany csillag), `vaj`, `smoothie` (pohár, szívószál). A tyúk `himtojas`-t ad (a `himtojas`, `vaj` és `smoothie` a boltban eladható, a `SELL_PRICE`-ban a bolti ár fele); a tehén `COW_CYCLE` = tej → vaj → smoothie, az állat `n` számlálója (mod 3) viszi a sort; a régi mentés tojásai a szatyorban megmaradnak.
 - Mentés: `cica.sacks` (`packSacks`/`cleanSacks`/`applySacks`, korlátos), a fiók-szinkronban `sacks`; a tanya mentési alakja az állatoknál egy 3. elemmel (`n`) bővült, a régi 2 elemű alak is betölthető.
 
 ## Elvetett alternatívák
