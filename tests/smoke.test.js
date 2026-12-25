@@ -5219,7 +5219,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   const clock = t => E.setWorldClock(() => t);
   const test = (name, f) => { let ok = false; try { P.ride = null; P.riding = null; P.inHouse = null; P.holding = ''; E.navClear(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } P.ride = null; E.setWorldClock(() => Date.now() / 1000); check('busz/vonat: ' + name, ok); };
   const near = (line, idx) => { const s = line.stops[idx]; P.x = s.x + 20; P.y = s.y + 20; };
-  const tWhen = (line, idx) => { for (let t = 0; t < line.period * 3; t += 0.5) if (E.setWorldClock(() => t) || true) { if ([0, 1].some(k => World.transitAt(line, k, t).at === idx)) return t; } return 0; };
+  const tWhen = (line, idx) => { for (let t = 0; t < line.period * 3; t += 0.5) if (E.setWorldClock(() => t) || true) { if ([0, 1, 2].some(k => k < line.fleet && World.transitAt(line, k, t).at === idx)) return t; } return 0; };
   test('megállónál, amikor áll a jármű: E felszáll (P.ride), a játékos a jármű helyén megy, közben mozdulat nem visz; E menet közben nem száll le', () => {
     const t0 = tWhen(L, 0); clock(t0); near(L, 0); if (E.transitStopNear(P.x, P.y).line !== L) return false;
     E.onUse(); if (!P.ride || P.ride.line !== L) return false;
@@ -5228,12 +5228,12 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     if (v.at >= 0) return false; E.onUse(); return !!P.ride && /MEGÁLLÓ/.test(E.hudMsg.text);
   });
   test('a célmegállóban az E leszállít (a megálló mellett, szabadon); ismét felszállni lehet', () => {
-    const t0 = tWhen(L, 0); clock(t0); near(L, 0); E.onUse(); const k = P.ride.k; const arrive = (() => { for (let t = t0; t < t0 + L.period; t += 0.5) if (World.transitAt(L, k, t).at === 1) return t; return -1; })(); if (arrive < 0) return false;
+    const t0 = tWhen(L, 0); clock(t0); near(L, 0); E.onUse(); const k = P.ride.k; const arrive = (() => { for (let t = t0 + 1; t < t0 + L.period; t += 0.5) if (World.transitAt(L, k, t).at === 1) return t; return -1; })(); if (arrive < 0) return false;
     clock(arrive); E.transitTick(); E.onUse(); if (P.ride) return false;
     const s = L.stops[1]; return Math.hypot(P.x - s.x, P.y - s.y) < 200 && /LESZÁLLTÁL/.test(E.hudMsg.text);
   });
   test('felszállás nélküli megállónál: ha nem áll jármű, az E üzenetet ad a hátralévő időről (mp), nem száll fel', () => {
-    let t = -1; for (let x = 0; x < L.period && t < 0; x += 1) if (![0, 1].some(k => World.transitAt(L, k, x).at === 0)) t = x; if (t < 0) return false;
+    let t = -1; for (let x = 0; x < L.period && t < 0; x += 1) if (![0, 1, 2].some(k => k < L.fleet && World.transitAt(L, k, x).at === 0)) t = x; if (t < 0) return false;
     clock(t); near(L, 0); E.onUse(); return !P.ride && /MP MÚLVA/.test(E.hudMsg.text);
   });
   test('a vonat is: felszállás, utazás, a két megálló között a kamera a vonaton; a rajz (belső, jármű, megálló, sín) NaN nélkül minden időpontban', () => {
@@ -5333,13 +5333,13 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     E.navClear(); E.showMsg('SEMMI', 1); P.ride = { line: L, k: 0 }; E.openMap(); E.mapTap(t.x, t.y);
     const ok = !E.nav.goal && !/IRÁNY/.test(E.hudMsg.text); E.closeMap(); return ok;
   });
-  test('drawRideHud: a végállomáson a „következő” a MÁSIK megálló; menet közben a haladás irányáé', () => {
+  test('drawRideHud: a megállóban és menet közben is a KÖVETKEZŐ megálló szerepel a fejlécben', () => {
     const texts = []; const f0 = ctxStub.fillText; ctxStub.fillText = (...a) => { texts.push(String(a[0])); };
     try {
-      for (const idx of [0, 1]) {
-        let t = -1; for (let q = 0; q < L.period * 3; q += 0.5) if ([0, 1].some(k => World.transitAt(L, k, q).at === idx)) { t = q; break; }
-        const k = [0, 1].find(k => World.transitAt(L, k, t).at === idx); E.setWorldClock(() => t); P.ride = { line: L, k };
-        texts.length = 0; E.drawRideHud(); if (!texts.some(x => x.includes('→ ' + L.stops[1 - idx].town.toUpperCase()))) return false;
+      for (const idx of [0, 1, 2]) {
+        let t = -1; for (let q = 0; q < L.period * 3; q += 0.5) if ([0, 1, 2].some(k => k < L.fleet && World.transitAt(L, k, q).at === idx)) { t = q; break; }
+        const k = [0, 1, 2].find(k => k < L.fleet && World.transitAt(L, k, t).at === idx); E.setWorldClock(() => t); P.ride = { line: L, k };
+        texts.length = 0; E.drawRideHud(); if (!texts.some(x => x.includes('→ ' + L.stops[(idx + 1) % L.stops.length].town.toUpperCase()))) return false;
       }
       return true;
     } finally { ctxStub.fillText = f0; }

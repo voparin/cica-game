@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.46.0 – 2026-12-25
+
+- Körút a sziget peremén: nincs zsákutca, minden út körbejárható.
+- Körjárati busz: két járat (külső körút, belső), külön piros buszsávval az út jobb szélén; a vonattól eltérő települések között.
+- Vonat: saját sínen, az utaktól távol köröz a települések között, új, szebb vonat-, vágány- és állomásrajzzal.
+- Átszálló pontok (Napvölgy, Kisdomb, Rétmező, Rétvár): busz és vonat egy helyen (ADR-0049).
+
 ## 0.45.0 – 2026-12-25
 
 - Nagyobb települések: a falvak felében étterem is áll, a falvak (sugár 270–350) és a városok több házat kapnak (új lakóházak, hiányzó iskola / iroda / bolt); a falu továbbra is pontosan 2 tanyás (ADR-0048). Figyelem: a falvak sugara változott, ezért a falusi házhoz kötött régi mentés (tanya, hűtő, otthon) másik házra kerülhet.

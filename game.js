@@ -4800,7 +4800,7 @@ function drawNight(list) {
 
 function drawCity() {
   windowGlow = Math.min(1, nightState(cycleClock()).dark * 1.5);
-  drawGround(); drawLakes(); drawSea(); drawBeachGround(); drawRoads(); drawZebras(); drawRails(); drawTracks();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
+  drawGround(); drawLakes(); drawSea(); drawBeachGround(); drawRoads(); drawZebras(); drawBusLanes(); drawRails(); drawTracks();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
   const list = buildDrawList(), clock = cycleClock(), windT = worldClock();
   for (const e of list) {
     if (e.type === 'house') {

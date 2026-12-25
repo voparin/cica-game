@@ -45,7 +45,7 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0038](0038-tanya-szoba-kezek.md) | A szoba-tanya visszatér (a kinti udvar kikapcsolva); a játékos kezei látszanak és munka közben mozognak | Elfogadva | 2026-12-25 |
 
 | [0039](0039-nyul-barany.md) | Valódibb tyúk, nyulak és bárányok a tanyán (csokinyuszi, vattacukor) | Elfogadva | 2026-12-25 |
-| [0040](0040-busz-vonat.md) | Menetrendszerinti busz és vonat, felszállás és ablakból nézhető táj | Elfogadva | 2026-12-25 |
+| [0040](0040-busz-vonat.md) | Menetrendszerinti busz és vonat, felszállás és ablakból nézhető táj | Elfogadva (a körjáratok: 0049) | 2026-12-25 |
 | [0041](0041-atoltozo.md) | Valódi átöltöző: fürdőruha, a ruha a fülkében marad | Elfogadva | 2026-12-25 |
 | [0042](0042-forgalom-tablak.md) | Sebességkorlát-táblák (30 / 60–70), nem eltűnő és nyugodtabb forgalom, az úton kívül parkoló járművek | Elfogadva | 2026-12-25 |
 | [0043](0043-tablak-zebra-stop.md) | Iskola-zóna és zebra, kanyar-nyilak, STOP és főút tábla | Elfogadva | 2026-12-25 |
@@ -54,3 +54,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0046](0046-tanya-zsakok.md) | Tanya: takarmány-zsák és termék-zsák (hazavihető), hímzett tojás, vaj, smoothie | Elfogadva | 2026-12-25 |
 | [0047](0047-csaladok-a-hazakban.md) | Családok a lakóházakban: díszítés, társasjáték, étkezés, alvás – a játékos csatlakozhat | Elfogadva | 2026-12-25 |
 | [0048](0048-tobb-etterem.md) | Sűrűbb éttermek: minden városban (átalakítással vagy új házzal), a települések ~60%-ában | Elfogadva | 2026-12-25 |
+| [0049](0049-korjaratok.md) | Körút, körjárati busz (buszsáv) és vonat (saját sín), átszálló pontok | Elfogadva | 2026-12-25 |

@@ -73,7 +73,9 @@
   // így a falu mérete is használhatja.
   function roadWidth(kind, rx, ry) {
     const east = kind === 'e', salt = east ? 11 : 21;
-    if (rand01(rx, ry, salt) >= (east ? C.ROAD_EAST_PROB : C.ROAD_SOUTH_PROB)) return 0;
+    // a sziget peremén a déli él mindig megvan: körút (ADR-0049), így minden út körbejárható, nincs zsákutca
+    const ring = !east && (rx === C.ISLAND_MIN || rx === C.ISLAND_MAX) && ry >= C.ISLAND_MIN && ry < C.ISLAND_MAX;
+    if (!ring && rand01(rx, ry, salt) >= (east ? C.ROAD_EAST_PROB : C.ROAD_SOUTH_PROB)) return 0;
     return Math.round(C.ROAD_W_MIN + rand01(rx, ry, salt + 3) * (C.ROAD_W_MAX - C.ROAD_W_MIN));
   }
   // --- a falu alaprajza: főutca + kereszt-utca a csomóponton, és egy rövid déli utca; két házsor (a főutca és a déli utca
@@ -1593,86 +1595,139 @@
   }
 
 
-  // --- menetrendszerinti busz és vonat (ADR-0040) ---
-  // Vonalak: két település közötti országút-lánc (a köztes régió-csomópontokon át, más településen nem). A busz az út jobb sávjában megy, a megállók a
-  // városkorongon belül az úton (busz) vagy kívül, a sín mellett (vonat: az út mellé tolva `RAIL_OFF` px-szel). A jármű helye az idő tiszta függvénye (transitAt).
-  const TRANSIT = { BUS_SPEED: 150, TRAIN_SPEED: 330, BUS_DWELL: 14, TRAIN_DWELL: 12, RAIL_OFF: 70, BUS_STOP_F: 0.55, TRAIN_STOP_PAD: 80, TRAIN_CARS: 3 };
+  // --- menetrendszerinti busz és vonat (ADR-0040, átdolgozva: ADR-0049) ---
+  // Zárt körjáratok: a jármű a megállókat sorban érinti, megáll `DWELL` mp-re, majd tovább megy a következőig, és a kör végén újra az elejére ér.
+  // BUSZ: a települések közti országutakon, az út jobb szélén futó külön buszsávban (a pálya már a sáv közepére tolt). VONAT: saját sínen, az utaktól
+  // távol (a sín a tavakat, hegyeket, településeket kikerüli), csak az átszálló pontokon ér az úthoz. A jármű helye az idő tiszta függvénye (transitAt).
+  const TRANSIT = { BUS_SPEED: 150, TRAIN_SPEED: 330, DWELL: 12, BUS_STOP_F: 0.55, HUB_F: 1.12, TRAIN_PAD: 100, HUB_RAIL_OFF: 110, BUS_LANE_W: 22, BUS_FLEET: 3, TRAIN_FLEET: 3, TRAIN_CARS: 4, RAIL_AVOID: 70 };
   let transitCache;
   function transit() {
     if (transitCache) return transitCache;
-    const T = townsOnIsland(), ib = islandBounds();
+    const T = townsOnIsland(), ib = islandBounds(), at = (rx, ry) => T.find((t) => t.rx === rx && t.ry === ry) || null;
+    const key = (p) => Math.round(p.x / 4) + ',' + Math.round(p.y / 4), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     const roads = isleRoadsNear((ib.x0 + ib.x1) / 2, (ib.y0 + ib.y1) / 2, ib.x1 - ib.x0).filter((q) => q.kind === 'ut');
-    const key = (p) => Math.round(p.x / 4) + ',' + Math.round(p.y / 4), plen = (pts) => { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); return l; };
     const adj = new Map(), add = (k, e) => { (adj.get(k) || adj.set(k, []).get(k)).push(e); };
-    for (const q of roads) { const a = key(q.pts[0]), b = key(q.pts[q.pts.length - 1]), l = plen(q.pts); add(a, { to: b, pts: q.pts, l, w: q.w }); add(b, { to: a, pts: q.pts.slice().reverse(), l, w: q.w }); }
-    const townKeys = new Map(T.map((t) => [key(t), t])), pairs = [];
-    for (const t of T) {   // legrövidebb útvonal minden szomszéd településhez (köztes településen át nem)
-      const s = key(t), dist = new Map([[s, 0]]), via = new Map(), done = new Set();
-      for (;;) {
-        let at = null; for (const [k, d] of dist) if (!done.has(k) && (at === null || d < dist.get(at))) at = k;
-        if (at === null) break; done.add(at);
-        if (at !== s && townKeys.has(at)) continue;
-        for (const e of adj.get(at) || []) { const nd = dist.get(at) + e.l; if (nd < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, nd); via.set(e.to, { from: at, e }); } }
-      }
-      for (const u of T) {
-        if (u === t || !(T.indexOf(t) < T.indexOf(u))) continue;
-        const k = key(u); if (!dist.has(k)) continue;
-        const legs = []; for (let c = k; c !== s; c = via.get(c).from) legs.unshift(via.get(c).e);
-        const pts = []; let w = 1e9; for (const g of legs) { w = Math.min(w, g.w); for (const p of g.pts) if (!pts.length || Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y) > 0.5) pts.push({ x: p.x, y: p.y }); }
-        pairs.push({ a: t, b: u, pts, w, len: dist.get(k) });
-      }
+    for (const q of roads) {
+      const a = key(q.pts[0]), b = key(q.pts[q.pts.length - 1]); let l = 0; for (let i = 1; i < q.pts.length; i++) l += dist(q.pts[i], q.pts[i - 1]);
+      add(a, { to: b, pts: q.pts, l, w: q.w }); add(b, { to: a, pts: q.pts.slice().reverse(), l, w: q.w });
     }
-    const spawnTown = regionAt(0, 0).town ? T.find((t) => t.rx === 0 && t.ry === 0) : null;
-    const used = new Set(), pick = [];
-    const fromStart = pairs.filter((q) => spawnTown && (q.a === spawnTown || q.b === spawnTown)).sort((p, q) => p.len - q.len).slice(0, 3);
-    for (const q of fromStart) { pick.push({ q, kind: 'bus' }); used.add(q); }
-    const rest = pairs.filter((q) => !used.has(q) && q.a !== spawnTown && q.b !== spawnTown).sort((p, q) => p.len - q.len);
-    const taken = new Set(); for (const q of rest) { if (pick.filter((x) => x.kind === 'bus').length >= 5) break; if (!taken.has(q.a) && !taken.has(q.b)) { pick.push({ q, kind: 'bus' }); taken.add(q.a); taken.add(q.b); used.add(q); } }
-    const trains = pairs.filter((q) => !used.has(q)).sort((p, q) => q.len - p.len), tt = new Set();
-    for (const q of trains) { if (pick.filter((x) => x.kind === 'vonat').length >= 2) break; if (!tt.has(q.a) && !tt.has(q.b)) { pick.push({ q, kind: 'vonat' }); tt.add(q.a); tt.add(q.b); } }
-    // pont az ív mentén (s px): { x, y, a }
-    const at = (pts, cum, s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const a = pts[i - 1], b = pts[i], l = cum[i] - cum[i - 1] || 1, u = Math.max(0, Math.min(1, (s - cum[i - 1]) / l)); return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, a: Math.atan2(b.y - a.y, b.x - a.x) }; };
-    const lines = pick.map(({ q, kind }, n) => {
-      const bus = kind === 'bus', L = q.len, raw = q.pts, cum0 = [0]; for (let i = 1; i < raw.length; i++) cum0.push(cum0[i - 1] + Math.hypot(raw[i].x - raw[i - 1].x, raw[i].y - raw[i - 1].y));
-      const sA = bus ? q.a.r * TRANSIT.BUS_STOP_F : q.a.r + TRANSIT.TRAIN_STOP_PAD, sB = L - (bus ? q.b.r * TRANSIT.BUS_STOP_F : q.b.r + TRANSIT.TRAIN_STOP_PAD);
-      const path = [], cum = [0], push = (p) => { if (path.length) cum.push(cum[cum.length - 1] + Math.hypot(p.x - path[path.length - 1].x, p.y - path[path.length - 1].y)); path.push(p); };
-      const off = bus ? 0 : TRANSIT.RAIL_OFF, sub = [at(raw, cum0, sA)]; for (let i = 0; i < raw.length; i++) if (cum0[i] > sA && cum0[i] < sB) sub.push({ x: raw[i].x, y: raw[i].y, a: 0 }); sub.push(at(raw, cum0, sB));
-      for (let i = 0; i < sub.length; i++) {   // oldalra tolás: a szomszédos szakaszok átlagolt normálisával
-        const p0 = sub[Math.max(0, i - 1)], p1 = sub[Math.min(sub.length - 1, i + 1)], dx = p1.x - p0.x, dy = p1.y - p0.y, l = Math.hypot(dx, dy) || 1;
-        push(Object.freeze({ x: sub[i].x - dy / l * off, y: sub[i].y + dx / l * off }));
+    const arcAt = (pts, cum, s) => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const a = pts[i - 1], b = pts[i], l = cum[i] - cum[i - 1] || 1, u = Math.max(0, Math.min(1, (s - cum[i - 1]) / l)); return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, a: Math.atan2(b.y - a.y, b.x - a.x) }; };
+    const cumOf = (pts) => { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + dist(pts[i], pts[i - 1])); return c; };
+    // a legrövidebb úthálózati út két település között: [{x,y,w}] pontok (a w az út szélessége a ponton)
+    const route = (ta, tb) => {
+      const s = key(ta), g = key(tb), d = new Map([[s, 0]]), via = new Map(), done = new Set();
+      for (;;) {
+        let cur = null; for (const [k, v] of d) if (!done.has(k) && (cur === null || v < d.get(cur))) cur = k;
+        if (cur === null || cur === g) break; done.add(cur);
+        for (const e of adj.get(cur) || []) { const nd = d.get(cur) + e.l; if (nd < (d.has(e.to) ? d.get(e.to) : Infinity)) { d.set(e.to, nd); via.set(e.to, { from: cur, e }); } }
       }
-      const len = cum[cum.length - 1], speed = bus ? TRANSIT.BUS_SPEED : TRANSIT.TRAIN_SPEED, dwell = bus ? TRANSIT.BUS_DWELL : TRANSIT.TRAIN_DWELL, move = len / speed;
-      const stop = (t, p, a, s) => Object.freeze({ x: p.x, y: p.y, a, town: t.name, s });
-      const a0 = at(path, cum, 0), a1 = at(path, cum, len), side = bus ? 1 : -1;
-      return Object.freeze({
-        id: `${bus ? 'busz' : 'vonat'}${n}`, kind, name: bus ? `BUSZ ${n + 1}` : `VONAT ${n - pick.filter((x) => x.kind === 'bus').length + 1}`, color: bus ? ['#f2c230', '#4fb8d8', '#ff7fae', '#8fd18f', '#c79bf2'][n % 5] : ['#d6342b', '#3a78c8'][n % 2],
-        stops: Object.freeze([stop(q.a, a0, a0.a, 0), stop(q.b, a1, a1.a, len)]), path: Object.freeze(path), cum: Object.freeze(cum), len, speed, dwell, move, period: 2 * (move + dwell), phase: (n * 17) % 40, cars: bus ? 1 : TRANSIT.TRAIN_CARS, side, w: q.w, lat: bus ? q.w / 4 : 14,
+      if (!d.has(g)) return null;
+      const legs = []; for (let c = g; c !== s; c = via.get(c).from) legs.unshift(via.get(c).e);
+      const out = []; for (const e of legs) for (const p of e.pts) if (!out.length || dist(p, out[out.length - 1]) > 0.5) out.push({ x: p.x, y: p.y, w: e.w });
+      return out;
+    };
+    const lines = [];
+    const colors = { bus: ['#f2c230', '#4fb8d8', '#ff7fae'], vonat: ['#d6342b'] };
+    const finish = (o) => {   // a zárt pálya + megállók (s szerint rendezve) → befagyasztott vonal
+      const path = o.path.map((p) => Object.freeze({ x: p.x, y: p.y })), cum = cumOf(path), len = cum[cum.length - 1];
+      const bus = o.kind === 'bus', speed = bus ? TRANSIT.BUS_SPEED : TRANSIT.TRAIN_SPEED, D = TRANSIT.DWELL;
+      const stops = o.stops.map((s) => ({ ...s, s: ((s.s % len) + len) % len })).sort((p, q) => p.s - q.s).map((s) => { const p = arcAt(path, cum, s.s); return Object.freeze({ x: p.x, y: p.y, a: p.a, town: s.town, s: s.s, hub: !!s.hub }); });
+      const n = stops.length, tStart = [], legT = []; let tt = 0;
+      for (let i = 0; i < n; i++) { tStart.push(tt); const ds = i === n - 1 ? stops[0].s + len - stops[i].s : stops[i + 1].s - stops[i].s; legT.push(ds / speed); tt += D + ds / speed; }
+      const fleet = bus ? TRANSIT.BUS_FLEET : TRANSIT.TRAIN_FLEET;
+      lines.push(Object.freeze({ id: o.id, kind: o.kind, name: o.name, color: o.color, stops: Object.freeze(stops), path: Object.freeze(path), cum: Object.freeze(cum), len, speed, dwell: D,
+        tStart: Object.freeze(tStart), legT: Object.freeze(legT), period: tt, fleet, phase: o.phase || 0, cars: bus ? 1 : TRANSIT.TRAIN_CARS, w: o.w, side: o.side, loop: true }));
+    };
+    // --- BUSZ: a megadott régió-sorrendben a települések (zárt kör az országutakon), a jobb szélső sávban ---
+    const busLine = (id, name, color, regs, hubRegs, phase) => {
+      const ts = regs.map(([rx, ry]) => at(rx, ry)).filter(Boolean); if (ts.length < 3) return;
+      const raw = []; for (let i = 0; i < ts.length; i++) { const r = route(ts[i], ts[(i + 1) % ts.length]); if (!r) return; for (const p of r) if (!raw.length || dist(p, raw[raw.length - 1]) > 0.5) raw.push(p); }
+      if (dist(raw[0], raw[raw.length - 1]) > 0.5) return;
+      const m0 = raw.length - 1, pts = []; for (let i = 0; i < m0; i++) if (!pts.length || dist(raw[i], pts[pts.length - 1]) > 8) pts.push(raw[i]);   // az utolsó pont = az első (zárt kör); a nagyon rövid szakaszok (a sáv-normálist rángatnák) kimaradnak
+      const m = pts.length;
+      const lane = pts.map((p, i) => {   // a jobb szélső sáv közepe: a szomszédos szakaszok átlagolt normálisa
+        const p0 = pts[(i + m - 1) % m], p1 = pts[(i + 1) % m], dx = p1.x - p0.x, dy = p1.y - p0.y, l = Math.hypot(dx, dy) || 1, off = p.w / 2 - TRANSIT.BUS_LANE_W / 2 - 2;
+        return { x: p.x - dy / l * off, y: p.y + dx / l * off };
+      }); lane.push({ x: lane[0].x, y: lane[0].y });
+      const cum = cumOf(lane), stops = [];
+      ts.forEach((t, i) => {
+        let bi = 0, bd = Infinity; for (let j = 0; j < pts.length; j++) { const d = dist(pts[j], t); if (d < bd) { bd = d; bi = j; } }
+        const hub = hubRegs.some(([rx, ry]) => t.rx === rx && t.ry === ry), f = hub ? TRANSIT.HUB_F : TRANSIT.BUS_STOP_F;
+        stops.push({ town: t.name, s: cum[bi] - f * t.r, hub, t });
       });
-    });
+      finish({ id, kind: 'bus', name, color, path: lane, stops: stops.map(({ t, ...q }) => q), phase, w: 120, side: 1, _towns: ts });
+    };
+    busLine('busz0', 'BUSZ 1', colors.bus[0], [[-2, -2], [0, -2], [2, -2], [2, 2], [0, 2], [-2, 2]], [[0, -2], [0, 2]], 0);   // körút: a sarkok + két átszálló (a Napváros / Kisvölgy előtt csak elhalad)
+    busLine('busz1', 'BUSZ 2', colors.bus[1], [[0, 0], [-1, -1], [1, 1]], [[-1, -1], [1, 1]], 7);   // belső járat: a kezdőváros + két átszálló
+    // --- VONAT: saját sín az utaktól távol: a megadott települések körül, kikerülve a tavakat, hegyeket és a többi települést ---
+    const trainLine = (id, name, color, regs, hubRegs, phase) => {
+      const ts = regs.map(([rx, ry]) => at(rx, ry)).filter(Boolean); if (ts.length < 3) return;
+      const hubOf = (t) => hubRegs.some(([rx, ry]) => t.rx === rx && t.ry === ry), c0 = { x: (ib.x0 + ib.x1) / 2, y: (ib.y0 + ib.y1) / 2 };
+      const circles = []; for (const c of isleCirclesIn(c0.x, c0.y, ib.x1 - ib.x0)) circles.push({ x: c.x, y: c.y, r: c.r + TRANSIT.RAIL_AVOID, own: null });
+      for (const t of T) circles.push({ x: t.x, y: t.y, r: t.r + TRANSIT.RAIL_AVOID, own: t });
+      const lo = { x0: ib.x0 + 260, y0: ib.y0 + 260, x1: ib.x1 - 260, y1: ib.y1 - 260 };
+      const station = (t, nextT, prevT) => {   // az állomás helye: az átszállónál a busz megálló mellett (az úttól HUB_RAIL_OFF), másképp a településkorong szélén kívül, a következő felé
+        if (hubOf(t)) {
+          const bus = lines.filter((l) => l.kind === 'bus' && l.stops.some((s) => s.town === t.name && s.hub)); const bl = bus[0], st = bl && bl.stops.find((s) => s.town === t.name);
+          if (st) { const rr = roadDist(st.x, st.y), w = rr.road ? rr.road.w : 120; return { x: st.x + Math.cos(st.a - Math.PI / 2) * (w / 2 + TRANSIT.HUB_RAIL_OFF), y: st.y + Math.sin(st.a - Math.PI / 2) * (w / 2 + TRANSIT.HUB_RAIL_OFF), hub: true }; }
+        }
+        const mx = (nextT.x + prevT.x) / 2 - t.x, my = (nextT.y + prevT.y) / 2 - t.y, l = Math.hypot(mx, my) || 1, R = t.r + TRANSIT.TRAIN_PAD;   // a sokszög belseje felé (a két szomszéd felezőpontja)
+        return { x: t.x + mx / l * R, y: t.y + my / l * R, hub: false };
+      };
+      const sts = ts.map((t, i) => ({ t, ...station(t, ts[(i + 1) % ts.length], ts[(i + ts.length - 1) % ts.length]) }));
+      const detour = (a, b, depth) => {   // az a→b szakasz kikerülő törtvonala (a b nélkül)
+        if (depth > 6) return [a];
+        let hit = null, hd = Infinity;
+        for (const c of circles) {
+          const own = dist(a, c) < c.r + 1 || dist(b, c) < c.r + 1;   // az induló/érkező pont a saját korongjában van: csak a mélyen átmenő szakaszt kerüljük ki
+          const vx = b.x - a.x, vy = b.y - a.y, l2 = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((c.x - a.x) * vx + (c.y - a.y) * vy) / l2)), px = a.x + vx * u, py = a.y + vy * u, d = Math.hypot(c.x - px, c.y - py);
+          if (d < (own ? c.r * 0.95 : c.r) && dist(a, { x: px, y: py }) < hd) { hd = dist(a, { x: px, y: py }); hit = { c, px, py, d }; }
+        }
+        if (!hit) return [a];
+        const { c, px, py } = hit; let nx = px - c.x, ny = py - c.y, nl = Math.hypot(nx, ny);
+        if (nl < 1) { nx = -(b.y - a.y); ny = b.x - a.x; nl = Math.hypot(nx, ny) || 1; }
+        const m = { x: Math.max(lo.x0, Math.min(lo.x1, c.x + nx / nl * (c.r + 40))), y: Math.max(lo.y0, Math.min(lo.y1, c.y + ny / nl * (c.r + 40))) };
+        return [...detour(a, m, depth + 1), ...detour(m, b, depth + 1)];
+      };
+      let poly = []; for (let i = 0; i < sts.length; i++) poly.push(...detour(sts[i], sts[(i + 1) % sts.length], 0));
+      { const q = [], m = poly.length;   // Catmull-Rom (zárt): a görbe átmegy az állomásokon és a kerülő-pontokon
+        for (let i = 0; i < m; i++) {
+          const p0 = poly[(i + m - 1) % m], p1 = poly[i], p2 = poly[(i + 1) % m], p3 = poly[(i + 2) % m], n = Math.max(2, Math.round(dist(p1, p2) / 60));
+          for (let k = 0; k < n; k++) { const u = k / n, u2 = u * u, u3 = u2 * u, f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3); q.push({ x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) }); }
+        }
+        poly = q; }
+      // egyenletes mintavétel (24 px), zárt
+      const rawC = cumOf(poly.concat([poly[0]])), per = rawC[rawC.length - 1], N = Math.max(8, Math.round(per / 24)), path = [];
+      const rawP = poly.concat([poly[0]]); for (let i = 0; i < N; i++) { const p = arcAt(rawP, rawC, per * i / N); path.push({ x: p.x, y: p.y }); } path.push({ x: path[0].x, y: path[0].y });
+      const cum = cumOf(path), stops = sts.map((st) => { let bi = 0, bd = Infinity; for (let j = 0; j < path.length - 1; j++) { const d = dist(path[j], st); if (d < bd) { bd = d; bi = j; } } return { town: st.t.name, s: cum[bi], hub: st.hub }; });
+      finish({ id, kind: 'vonat', name, color, path, stops, phase, w: 60, side: -1 });
+    };
+    trainLine('vonat0', 'VONAT', '#d6342b', [[0, -2], [1, -1], [2, 0], [1, 1], [0, 2], [-1, 1], [-2, 0], [-1, -1]], [[0, -2], [0, 2], [-1, -1], [1, 1]], 3);
     return (transitCache = Object.freeze({ lines: Object.freeze(lines) }));
   }
-  // hány mp múlva áll a vonal valamelyik járműve a idx-edik megállónál (0 = most áll ott); zárt alakban, gyors
+  // hány mp múlva áll a vonal valamelyik járműve a idx-edik megállónál (0 = most áll ott)
   function transitNext(line, idx, t) {
-    const P = line.period, D = line.dwell, M = line.move, start = idx === 0 ? 0 : D + M;
+    const P = line.period, D = line.dwell, start = line.tStart[idx];
     let best = Infinity;
-    for (const k of [0, 1]) {
-      const ph = (((t + line.phase + k * P / 2) % P) + P) % P;
+    for (let k = 0; k < line.fleet; k++) {
+      const ph = (((t + line.phase + k * P / line.fleet) % P) + P) % P;
       if (ph >= start && ph < start + D) return 0;
       best = Math.min(best, ((start - ph) % P + P) % P);
     }
     return best;
   }
-  // a vonal k-adik járművének állapota a t időben (mp): { x, y, a, at: -1 | 0 | 1 (a megállónál áll), u 0..1 (a szakasz előrehaladása), dir ±1, wait (mp az indulásig / érkezésig) }
+  // a vonal k-adik járművének állapota a t időben (mp): { x, y, a, at: -1 | megálló-index, next: a következő megálló indexe, u 0..1 (a kör előrehaladása), wait (mp az indulásig / érkezésig), s (ív px) }
   function transitAt(line, k, t) {
-    const P = line.period, ph = (((t + line.phase + k * P / 2) % P) + P) % P, D = line.dwell, M = line.move;
-    let stopAt = -1, u = 0, dir = 1, wait = 0;
-    if (ph < D) { stopAt = 0; wait = D - ph; } else if (ph < D + M) { u = (ph - D) / M; wait = D + M - ph; } else if (ph < 2 * D + M) { stopAt = 1; u = 1; wait = 2 * D + M - ph; } else { u = 1 - (ph - 2 * D - M) / M; dir = -1; wait = P - ph; }
-    const s = u * line.len, pts = line.path, cum = line.cum;
-    let i = 1; while (i < pts.length - 1 && cum[i] < s) i++;
-    const a = pts[i - 1], b = pts[i], l = cum[i] - cum[i - 1] || 1, f = Math.max(0, Math.min(1, (s - cum[i - 1]) / l));
-    const ang = Math.atan2(b.y - a.y, b.x - a.x), tm = stopAt >= 0 ? 0 : (dir > 0 ? u : 1 - u) * M, ramp = stopAt >= 0 ? 0 : Math.max(0, Math.min(1, tm / 4, (M - tm) / 4)), lat = dir * line.lat * ramp;   // a megállóban középen áll, menet közben a saját sávjában (ellenirányban a másikban)
-    return { x: a.x + (b.x - a.x) * f - Math.sin(ang) * lat, y: a.y + (b.y - a.y) * f + Math.cos(ang) * lat, a: dir > 0 ? ang : ang + Math.PI, at: stopAt, u, dir, wait, s };
+    const P = line.period, D = line.dwell, n = line.stops.length, ph = (((t + line.phase + k * P / line.fleet) % P) + P) % P;
+    let i = n - 1; while (i > 0 && line.tStart[i] > ph) i--;
+    const into = ph - line.tStart[i]; let stopAt = -1, s, wait, next = (i + 1) % n;
+    if (into < D) { stopAt = i; s = line.stops[i].s; wait = D - into; }
+    else { const f = (into - D) / line.legT[i]; s = line.stops[i].s + f * line.speed * line.legT[i]; wait = line.legT[i] - (into - D); }
+    s = ((s % line.len) + line.len) % line.len;
+    const p = arcAt2(line.path, line.cum, s);
+    return { x: p.x, y: p.y, a: p.a, at: stopAt, next, dir: 1, u: s / line.len, wait, s };
   }
+  function arcAt2(pts, cum, s) { let lo = 1, hi = pts.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < s) lo = m + 1; else hi = m; } const a = pts[lo - 1], b = pts[lo], l = cum[lo] - cum[lo - 1] || 1, u = Math.max(0, Math.min(1, (s - cum[lo - 1]) / l)); return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, a: Math.atan2(b.y - a.y, b.x - a.x) }; }
 
   // a szűretlen (végtelen) generátor – csak a teszteknek, a játék a szigetre szűrt lekérdezéseket használja
   const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, lightsIn, terrainIn, circlesIn });
