@@ -1252,7 +1252,7 @@ check('egy hegy mellett a rajzlistában van \'hegy\' elem (csúccsal, h magassá
 check('a kezdőváros körül a rajzlistában van \'tabla\' elem (kind + text), és a lista kulcs szerint rendezett', (() => {
   G.player.x = SP.x; G.player.y = SP.y;
   const list = G.buildDrawList(), t = list.filter(e => e.type === 'tabla');
-  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen'].includes(e.kind) && typeof e.text === 'string' && (e.kind === 'vad' || e.kind === 'tehen' ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
+  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen', 'iskola', 'kanyar', 'stop', 'fout'].includes(e.kind) && typeof e.text === 'string' && (['vad', 'tehen', 'iskola', 'stop', 'fout'].includes(e.kind) ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
 })());
 check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', (() => {
   if (typeof G.drawHud !== 'function') return false;
@@ -5359,6 +5359,24 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
   test('a fiók-állás (buildProgress) visszatöltve ugyanazt adja (körút)', () => {
     Object.assign(lsStore, fx.saves); E.loadEconomy(); const a = JSON.stringify(E.buildProgress()); E.applyProgress(JSON.parse(a)); return JSON.stringify(E.buildProgress()) === a;
+  });
+})();
+
+// --- új táblák és zebra (ADR-0043): rajz NaN nélkül, a rajzlistában ott vannak, a zebra a talajra kerül ---
+(() => {
+  const E = G, P = E.player;
+  const test = (name, f) => { let ok = false; try { ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } check('közlekedési táblák: ' + name, ok); };
+  const bad = () => { let n = 0; for (const m of ['arc', 'moveTo', 'lineTo', 'fillRect', 'strokeRect', 'fillText']) ctxStub[m] = (...a) => { if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) n++; }; return () => { for (const m of ['arc', 'moveTo', 'lineTo', 'fillRect', 'strokeRect', 'fillText']) ctxStub[m] = () => {}; return n; }; };
+  test('a stop, főút, kanyar (L és R) és iskola tábla rajza hibátlan, a kanyar két iránya különbözik', () => {
+    const end = bad(); for (const [k, tx] of [['stop', ''], ['fout', ''], ['kanyar', 'L'], ['kanyar', 'R'], ['iskola', '']]) E.drawSign(200, 200, k, tx);
+    const r = (tx) => { const log = []; ctxStub.lineTo = (x, y) => log.push(x + ',' + y); E.drawSign(200, 200, 'kanyar', tx); ctxStub.lineTo = () => {}; return log.join(';'); };
+    return end() === 0 && r('L') !== r('R');
+  });
+  test('a zebra a kezdőváros körül a talajon rajzolódik (drawZebras), a rajzlistában a táblák ott vannak, nincs NaN', () => {
+    const z = World.zebrasIn(0, 0, 9500)[0]; if (!z) return false;
+    P.inHouse = null; P.riding = null; P.x = z.x; P.y = z.y; const end = bad(); E.drawCity(); E.drawZebras();
+    const near = World.signsIn(z.x, z.y, 600), list = E.buildDrawList();
+    return end() === 0 && near.some(s => s.kind === 'iskola') && list.some(e => e.type === 'tabla' && e.kind === 'iskola');
   });
 })();
 

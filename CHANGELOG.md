@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.41.0 – 2026-12-25
+
+- Új: iskola-zóna – az iskolák előtt zebra (fehér csíkok az úton) és „gyerekek” figyelmeztető tábla mindkét irányból.
+- Új: kanyar-nyíl táblák az éles kanyaroknál, STOP és főút (sárga rombusz) tábla a táj csomópontjainál (ADR-0043).
+- Nincs még: körforgalom, vészvillogó, villogó sebességmérő (lásd `docs/nyitott.md`).
+
 ## 0.40.0 – 2026-12-25
 
 - Változás: a „Vége” (áthúzott 30) tábla megszűnt.

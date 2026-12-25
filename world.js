@@ -1189,8 +1189,8 @@
   const SIGN_GAPS = [16, 24, 11, 28];            // az út szélétől mért távolság-jelöltek (8–30 px)
   const SIGN_FAR = [54, 70, 86, 102];            // a névtábla tartalék-helyei, ha a közeliek mind úttestre esnek
   const SIGN_ALONG = { telepules: [30, 22, 38, 14], seb: [90, 110, 130, 150, 170, 190, 220, 260], vege: [6, 14, 22, 0, 30, 40, 70, 110], orszag: [150, 180, 210, 240, 280, 330, 120] };   // a 30-as a névtábla mögött (kijjebb); a place() a képernyőn való fedést is kizárja   // a metszésponttól kifelé, az út mentén
-  function signFree(x, y) {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa (városi és átkelő-táblákhoz)
-    const rd = roadDist(x, y);
+  function signFree(x, y, roads = roadsNear) {   // szabad hely az út mellett: 8–30 px a (legközelebbi) út szélétől, nem ház/tó/fa (városi és átkelő-táblákhoz)
+    const rd = roadDist(x, y, roads);
     if (!rd.road || rd.d - rd.road.w / 2 < 8 || rd.d - rd.road.w / 2 > 30) return false;
     if (housesIn(x, y, 60).some((h) => Math.abs(x - h.x) <= h.w / 2 + 4 && Math.abs(y - h.y) <= h.h / 2 + 4)) return false;
     if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + 4)) return false;
@@ -1251,6 +1251,89 @@
     return out;
   }
   const signsOf = lru(160, buildSigns);
+
+
+  // --- további közlekedési táblák és burkolati jelek (ADR-0043): iskola-zóna + zebra, kanyar-nyilak, STOP / főút ---
+  // Azonosító: `t_x_<rx>_<ry>_<fajta><n>` (a régió a tábla „gazdája”: városi iskola, az ő keleti/déli országútjának kanyarja, a csomópont).
+  const nearestOn = (road, x, y) => {   // a legközelebbi pont az út polyvonalán + a (nem negatív irányú) érintő
+    let best = Infinity, r = null;
+    for (let i = 1; i < road.pts.length; i++) {
+      const p = road.pts[i - 1], q = road.pts[i], vx = q.x - p.x, vy = q.y - p.y, l2 = vx * vx + vy * vy, u = l2 ? Math.max(0, Math.min(1, ((x - p.x) * vx + (y - p.y) * vy) / l2)) : 0;
+      const fx = p.x + vx * u, fy = p.y + vy * u, d = Math.hypot(x - fx, y - fy);
+      if (d < best) { best = d; const l = Math.sqrt(l2) || 1; r = { x: fx, y: fy, tx: vx / l, ty: vy / l, d }; }
+    }
+    return r;
+  };
+  // `isle`: igaz → csak a szigeten létező utakból dolgozik (a kikerülő utak mellé nem kerül tábla, a főút/STOP besorolás is a valódi utakra épül)
+  function buildExtras(rx, ry, isle = false) {   // { signs, zebras } egy régióhoz (egyszer számolva, megosztott objektumok)
+    const reg = regionAt(rx, ry), N = reg.node, signs = [], zebras = [], rn = isle ? isleRoadsNear : roadsNear, free = (x, y) => signFree(x, y, rn);
+    const townClear = (x, y) => townSignsNear(x, y, 400).every((o) => Math.hypot(x - o.x, y - o.y) >= 40 && (Math.abs((x - y) - (o.x - o.y)) * ISO_X >= 70 || Math.abs((x + y) - (o.x + o.y)) * ISO_Y >= 26));   // a városi táblákkal ne fedjék egymást (képernyőn sem)
+    const sideSign = (id, kind, text, road, f, ahead, side, gap) => {   // a tábla az út mentén `ahead` px-szel a f pont előtt (az érintő ellenében), az út `side` oldalán
+      const off = road.w / 2 + gap;
+      return { id, kind, x: f.x - f.tx * ahead + f.ty * side * off, y: f.y - f.ty * ahead - f.tx * side * off, text, a: Math.atan2(f.ty, f.tx) };
+    };
+    if (reg.town) {   // iskola-zóna: az iskola ajtajához legközelebbi úton zebra + két tábla (mindkét irányból)
+      const R = reg.town.r;
+      housesIn(N.x, N.y, R + 40).filter((h) => h.type === 'iskola' && Math.hypot(h.x - N.x, h.y - N.y) <= R).forEach((h, n) => {
+        const rd = roadDist(h.door.x, h.door.y, rn).road; if (!rd) return;
+        const f = nearestOn(rd, h.door.x, h.door.y); if (!f || f.d > 220) return;
+        const z = { id: `z_x_${rx}_${ry}_${n}`, x: f.x, y: f.y, a: Math.atan2(f.ty, f.tx), w: rd.w, l: 64 };
+        if (housesIn(z.x, z.y, 120).some((q) => Math.abs(z.x - q.x) <= q.w / 2 + 8 && Math.abs(z.y - q.y) <= q.h / 2 + 8)) return;
+        zebras.push(Object.freeze(z));
+        for (const [dir, side, k] of [[1, 1, 'a'], [-1, 1, 'b']]) {   // az érkező forgalom jobb keze, a zebra előtt 150 px-szel
+          const g = { x: f.x, y: f.y, tx: f.tx * dir, ty: f.ty * dir };
+          let put = false;
+          for (const ahead of [150, 200, 110, 260, 80]) { for (const sd of [side, -side]) { for (const gap of SIGN_GAPS) { const t = sideSign(`t_x_${rx}_${ry}_iskola${n}${k}`, 'iskola', '', rd, g, ahead, sd, gap); if (free(t.x, t.y) && townClear(t.x, t.y)) { signs.push(t); put = true; break; } } if (put) break; } if (put) break; }
+        }
+      });
+    }
+    // kanyar-nyilak: a saját (e_, s_) országutak éles kanyarjainál, a város korongján kívül, a kanyar külső oldalán
+    for (const road of rn(N.x, N.y, 12)) {
+      if (road.kind !== 'ut' || (road.id !== `e_${rx}_${ry}` && road.id !== `s_${rx}_${ry}`)) continue;
+      let last = -1e9, along = 0;
+      const cum = [0]; for (let i = 1; i < road.pts.length; i++) cum.push(cum[i - 1] + Math.hypot(road.pts[i].x - road.pts[i - 1].x, road.pts[i].y - road.pts[i - 1].y));
+      const pointAt = (sv) => { let j = 1; while (j < road.pts.length - 1 && cum[j] < sv) j++; const p = road.pts[j - 1], q = road.pts[j], l = cum[j] - cum[j - 1] || 1, u = Math.max(0, Math.min(1, (sv - cum[j - 1]) / l)); return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; };
+      const SPAN = 180, L = cum[cum.length - 1];
+      for (let i = 1; i < road.pts.length - 1; i++) {
+        const q = road.pts[i]; if (cum[i] < SPAN || cum[i] > L - SPAN) continue;
+        const p = pointAt(cum[i] - SPAN), r = pointAt(cum[i] + SPAN);   // a kanyar a ±180 px-es szakasz irányváltása (az egyes csúcsok kis szögei összeadódnak)
+        const a1 = Math.atan2(q.y - p.y, q.x - p.x), a2 = Math.atan2(r.y - q.y, r.x - q.x), da = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
+        if (Math.abs(da) < 0.6 || cum[i] - last < 500) continue;
+        if (townAt(q.x, q.y)) continue;
+        // a kanyar külső oldala: jobbra kanyarodásnál (da > 0, a képernyőn y lefelé) a bal oldal, és fordítva; a nyíl a kanyar irányába mutat
+        const f = { x: q.x, y: q.y, tx: Math.cos(a1), ty: Math.sin(a1) }, side = da > 0 ? 1 : -1;
+        for (const gap of SIGN_GAPS) { const t = sideSign(`t_x_${rx}_${ry}_kanyar${signs.length}`, 'kanyar', da > 0 ? 'R' : 'L', road, f, 0, side, gap); if (free(t.x, t.y) && townClear(t.x, t.y)) { signs.push(t); last = cum[i]; break; } }
+      }
+    }
+    if (!reg.town) {   // csomópont a tájon: STOP minden mellékúton, főút-tábla a legszélesebbiken (a jelzések a csomópont előtt 110 px-szel, jobb oldalon)
+      const ends = [];
+      for (const road of rn(N.x, N.y, 12)) {
+        if (road.kind !== 'ut') continue;
+        const a = road.pts[0], b = road.pts[road.pts.length - 1];
+        const atStart = Math.hypot(a.x - N.x, a.y - N.y) < 4, atEnd = Math.hypot(b.x - N.x, b.y - N.y) < 4;
+        if (atStart === atEnd) continue;
+        ends.push({ road, rev: atEnd ? 0 : 1 });
+      }
+      if (ends.length >= 3) {
+        const wmax = Math.max(...ends.map((e) => e.road.w));
+        ends.forEach((e, n) => {
+          const pts = e.rev ? e.road.pts.slice().reverse() : e.road.pts;   // a csomópont felé tartó lánc: a vége a csomópont
+          let rem = 110, k = pts.length - 1; while (k > 1 && rem > Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y)) { rem -= Math.hypot(pts[k].x - pts[k - 1].x, pts[k].y - pts[k - 1].y); k--; }
+          const p = pts[k - 1], q = pts[k], l = Math.hypot(q.x - p.x, q.y - p.y) || 1, u = (l - rem) / l;
+          const f = { x: p.x + (q.x - p.x) * u + (q.x - p.x) / l * rem, y: p.y + (q.y - p.y) * u + (q.y - p.y) / l * rem, tx: (q.x - p.x) / l, ty: (q.y - p.y) / l };
+          const major = e.road.w >= wmax && ends.filter((o) => o.road.w >= wmax).length <= 2;
+          for (const gap of SIGN_GAPS) { const t = sideSign(`t_x_${rx}_${ry}_${major ? 'fout' : 'stop'}${n}`, major ? 'fout' : 'stop', '', e.road, f, rem, 1, gap); if (free(t.x, t.y)) { signs.push(t); break; } }
+        });
+      }
+    }
+    return { signs: Object.freeze(signs.map((x) => Object.freeze(x))), zebras: Object.freeze(zebras) };
+  }
+  const extrasOf = lru(160, (rx, ry) => buildExtras(rx, ry, false)), extrasIsleOf = lru(160, (rx, ry) => buildExtras(rx, ry, true));
+  function zebrasIn(cx, cy, r, isle = false) {   // az iskolák előtti gyalogátkelők [{id,x,y,a,w,l}] (megosztott objektumok)
+    const out = [], R = C.REGION;
+    for (let rx = Math.floor((cx - r) / R) - 1; rx <= Math.floor((cx + r) / R) + 1; rx++) for (let ry = Math.floor((cy - r) / R) - 1; ry <= Math.floor((cy + r) / R) + 1; ry++) for (const z of (isle ? extrasIsleOf : extrasOf)(rx, ry).zebras) if (Math.hypot(z.x - cx, z.y - cy) <= r) out.push(z);
+    return out;
+  }
 
   // --- figyelmeztető táblák az átkelők előtt: átkelőnként kettő (a: a +érintő irányába haladóknak, az átkelő ELŐTT; b: a másik irányból jövőknek,
   // az átkelő túloldalán), az út mentén 150–260 px-re, a haladási irány szerinti jobb kéz felől. Fajta = az átkelő fajtája ('vad'|'tehen'), felirat nélkül.
@@ -1314,10 +1397,11 @@
     if (crossSignCache.size > ROAD_CACHE) crossSignCache.delete(crossSignCache.keys().next().value);
     return v;
   };
-  function signsIn(cx, cy, r) {   // a (cx,cy) körüli r sugarú körben álló táblák [{id,kind,x,y,text,a}] (megosztott objektumok)
+  function signsIn(cx, cy, r, isle = false) {   // a (cx,cy) körüli r sugarú körben álló táblák [{id,kind,x,y,text,a}] (megosztott objektumok)
     const out = [], R = C.REGION;
     const x0 = Math.floor((cx - r) / R) - 1, x1 = Math.floor((cx + r) / R) + 1, y0 = Math.floor((cy - r) / R) - 1, y1 = Math.floor((cy + r) / R) + 1;
     for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) for (const s of signsOf(rx, ry)) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);
+    for (let rx = x0; rx <= x1; rx++) for (let ry = y0; ry <= y1; ry++) for (const s of (isle ? extrasIsleOf : extrasOf)(rx, ry).signs) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);   // iskola-zóna, kanyar, STOP / főút (ADR-0043)
     for (const c of crossingsIn(cx, cy, r + 300)) for (const s of crossSignsOf(c)) if (Math.hypot(s.x - cx, s.y - cy) <= r) out.push(s);   // a tábla ≤ ~270 px-re áll az átkelőtől
     return out;
   }
@@ -1431,9 +1515,11 @@
   function isleBoatSlotsIn(cx, cy, r) { return boatSlotsIn(cx, cy, r).filter((b) => inIsland(b.x, b.y, BOAT_EDGE)); }
   function isleCrossingsIn(cx, cy, r) { return crossingsIn(cx, cy, r, isleRoadsNear); }
   function isleLightsIn(cx, cy, r) { return lightsIn(cx, cy, r).filter((l) => inIsland(l.x, l.y)); }
+  function isleZebrasIn(cx, cy, r) { return zebrasIn(cx, cy, r, true).filter((z) => { const p = z.id.split('_'); return islandRegion(Number(p[2]), Number(p[3])); }); }
   function isleSignsIn(cx, cy, r) {   // a tábla azonosítójában benne van az útja: `t_<e|s>_<rx>_<ry>_…` (városi) vagy `t_c_<e|s>_<rx>_<ry>_…` (átkelő)
-    return signsIn(cx, cy, r).filter((s) => {
+    return signsIn(cx, cy, r, true).filter((s) => {
       const p = s.id.split('_'), i = p[1] === 'c' ? 2 : 1, rx = Number(p[i + 1]), ry = Number(p[i + 2]);
+      if (p[1] === 'x') return islandRegion(rx, ry);   // a régió saját táblája (ADR-0043)
       return islandRegion(rx, ry) && (p[i] === 'e' ? islandRegion(rx + 1, ry) : islandRegion(rx, ry + 1));
     });
   }
@@ -1552,7 +1638,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, transit, transitAt, transitNext, TRANSIT,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, TRANSIT,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

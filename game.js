@@ -4019,6 +4019,37 @@ function warnTriangle(sx, base, half, h, inset) {      // háromszög-útvonal a
   const cy = base - h / 3, k = inset;                 // a súlypont az alaptól h/3-ra
   ctx.moveTo(sx, cy + (base - h - cy) * k); ctx.lineTo(sx + half * k, cy + (base - cy) * k); ctx.lineTo(sx - half * k, cy + (base - cy) * k); ctx.closePath();
 }
+// STOP (piros nyolcszög), főút (sárga rombusz), kanyar-nyíl (sárga tábla fekete nyíllal; text 'L' / 'R') – ADR-0043
+function drawRoadRuleSign(sx, sy, kind, text) {
+  const cy = sy - 46;
+  if (kind === 'stop') {
+    ctx.fillStyle = '#d42020'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; ctx.lineTo(sx + Math.cos(a) * 14, cy + Math.sin(a) * 14); }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 9px sans-serif'; ctx.fillText('STOP', sx, cy + 1);
+  } else if (kind === 'fout') {
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(sx, cy - 15); ctx.lineTo(sx + 15, cy); ctx.lineTo(sx, cy + 15); ctx.lineTo(sx - 15, cy); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd21f'; ctx.beginPath(); ctx.moveTo(sx, cy - 11.5); ctx.lineTo(sx + 11.5, cy); ctx.lineTo(sx, cy + 11.5); ctx.lineTo(sx - 11.5, cy); ctx.closePath(); ctx.fill();
+  } else {
+    const d = text === 'L' ? -1 : 1, w = 17, h = 11;
+    ctx.fillStyle = '#ffd21f'; ctx.strokeStyle = '#222222'; ctx.lineWidth = 2; ctx.fillRect(sx - w, cy - h, 2 * w, 2 * h); ctx.strokeRect(sx - w, cy - h, 2 * w, 2 * h);
+    ctx.fillStyle = '#111111'; ctx.beginPath(); ctx.moveTo(sx + d * 11, cy); ctx.lineTo(sx, cy - 8); ctx.lineTo(sx, cy - 3); ctx.lineTo(sx - d * 11, cy - 3); ctx.lineTo(sx - d * 11, cy + 3); ctx.lineTo(sx, cy + 3); ctx.lineTo(sx, cy + 8); ctx.closePath(); ctx.fill();   // nyíl a kanyar irányába
+  }
+}
+// gyalogátkelő az iskolák előtt: fehér csíkok az úttesten (az út irányában hosszú sávok az út szélességén át)
+function drawZebras() {
+  const zs = World.zebrasIn(player.x, player.y, viewRadius() + 150); if (!zs.length) return;
+  camUpdate(); ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (const z of zs) {
+    const tx = Math.cos(z.a), ty = Math.sin(z.a), nx = -ty, ny = tx, n = Math.max(3, Math.round(z.w / 18)), step = z.w / n, hl = z.l / 2;
+    for (let i = 0; i < n; i++) {
+      const c = -z.w / 2 + step * (i + 0.5), hw = step * 0.28, px = z.x + nx * c, py = z.y + ny * c;
+      ctx.beginPath();
+      [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]].forEach(([u, v], k) => { const X = px + tx * u + nx * v, Y = py + ty * u + ny * v; k ? ctx.lineTo(scrX(X, Y), scrY(X, Y)) : ctx.moveTo(scrX(X, Y), scrY(X, Y)); });
+      ctx.closePath(); ctx.fill();
+    }
+  }
+}
 function drawWarnSign(sx, sy, kind) {
   const base = sy - 33, half = 17, h = 30;             // ~34 px széles háromszög a ~36 px-es oszlop tetején
   ctx.lineJoin = 'round';
@@ -4037,6 +4068,13 @@ function drawWarnSign(sx, sy, kind) {
     ctx.moveTo(4, 1.5); ctx.lineTo(10.5, 4.5); ctx.moveTo(3, 2); ctx.lineTo(8, 6.5);       // előre nyújtott lábak
     ctx.moveTo(-6, 1.5); ctx.lineTo(-12, 4); ctx.moveTo(-5, 2); ctx.lineTo(-10.5, 6.5);    // hátranyújtott lábak
     ctx.moveTo(-7, -1); ctx.lineTo(-9, -3); ctx.stroke();                                  // kis farok
+  } else if (kind === 'iskola') {                      // két gyerek kézen fogva (a nagyobb és a kisebb): fej, test, láb, összekötött kéz
+    ctx.lineWidth = 2.4;
+    for (const [x, hh] of [[-5, 1], [5, 0]]) {
+      ctx.beginPath(); ctx.arc(x, -7 + hh * 1.5, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, -4.5 + hh * 1.5); ctx.lineTo(x, 2); ctx.moveTo(x, 2); ctx.lineTo(x - 2, 7); ctx.moveTo(x, 2); ctx.lineTo(x + 2, 7); ctx.stroke();
+    }
+    ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(-5, -2); ctx.lineTo(0, -2.5); ctx.lineTo(5, -2); ctx.stroke();   // kéz a kézben
   } else {                                             // tehén jobbra: zömök test, lehajtott fej szarvakkal, négy láb, farok, tőgy
     ctx.ellipse(-0.5, -1, 7.5, 3.6, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(9, -1.5, 3, 2.2, 0.3, 0, Math.PI * 2); ctx.fill();        // fej
@@ -4051,12 +4089,13 @@ function drawWarnSign(sx, sy, kind) {
   ctx.restore(); ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
 }
 function drawSign(sx, sy, kind, text) {
-  const warn = kind === 'vad' || kind === 'tehen';
+  const warn = kind === 'vad' || kind === 'tehen' || kind === 'iskola';
   drawShadow(sx, sy - 4, 6, 3);
   const post = warn ? 36 : 34;
   ctx.fillStyle = '#8d9399'; ctx.fillRect(sx - 1.5, sy - post, 3, post);   // oszlop
   if (warn) { drawWarnSign(sx, sy, kind); return; }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (kind === 'stop' || kind === 'fout' || kind === 'kanyar') { drawRoadRuleSign(sx, sy, kind, text); ctx.textBaseline = 'alphabetic'; return; }
   if (kind === 'telepules') {
     ctx.font = 'bold 12px sans-serif';
     const w = Math.max(40, ctx.measureText(text).width + 14), h = 20, x = sx - w / 2, y = sy - 34 - h;
@@ -4667,7 +4706,7 @@ function drawNight(list) {
 
 function drawCity() {
   windowGlow = Math.min(1, nightState(cycleClock()).dark * 1.5);
-  drawGround(); drawLakes(); drawSea(); drawBeachGround(); drawRoads(); drawRails(); drawTracks(); drawYards();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
+  drawGround(); drawLakes(); drawSea(); drawBeachGround(); drawRoads(); drawZebras(); drawRails(); drawTracks(); drawYards();   // talaj → tavak → tenger → utak → keréknyom → rajzlista
   const list = buildDrawList(), clock = cycleClock(), windT = worldClock();
   for (const e of list) {
     if (e.type === 'house') {
@@ -6074,7 +6113,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, drawZebras, drawSign, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

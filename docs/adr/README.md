@@ -48,3 +48,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0040](0040-busz-vonat.md) | Menetrendszerinti busz és vonat, felszállás és ablakból nézhető táj | Elfogadva | 2026-12-25 |
 | [0041](0041-atoltozo.md) | Valódi átöltöző: fürdőruha, a ruha a fülkében marad | Elfogadva | 2026-12-25 |
 | [0042](0042-forgalom-tablak.md) | Sebességkorlát-táblák (30 / 60–70), nem eltűnő és nyugodtabb forgalom, az úton kívül parkoló járművek | Elfogadva | 2026-12-25 |
+| [0043](0043-tablak-zebra-stop.md) | Iskola-zóna és zebra, kanyar-nyilak, STOP és főút tábla | Elfogadva | 2026-12-25 |
