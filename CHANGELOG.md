@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.42.1 – 2026-12-25
+
+- Refaktor (viselkedés nem változik): a teszt-felület (`G`) külön fájlba (`tests/testexport.js`) került, így az éles `game.js` ~45 sorral kisebb; a füstteszt az `index.html` script-sorrendjéből tölt; G-kulcs pillanatkép és script-sorrend teszt; szakaszfejlécek javítva, 2 halott függvény törölve.
+
 ## 0.42.0 – 2026-12-25
 
 - Új: állatkert (ZOO tábla, zsiráf-ikon) a városokban, ahol jut hely: kapibara és 10 egzotikus állat (zsiráf, elefánt, oroszlán, zebra, majom, pingvin, flamingó, teknős, kenguru, panda). Üres kézzel `E` = simogatás (szívek, hang), a ládából kapott gyümölccsel `E` = etetés (ADR-0045).

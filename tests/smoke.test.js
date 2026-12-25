@@ -44,7 +44,7 @@ eval(fs.readFileSync(path.join(__dirname, '..', 'world.js'), 'utf8'));   // a vi
 eval(fs.readFileSync(path.join(__dirname, '..', 'traffic.js'), 'utf8')); // a forgalom (global.Traffic) a world.js után, a game.js előtt (mint az index.html-ben)
 // a kliens-scriptek az index.html sorrendjében (a world.js és a traffic.js fent külön töltődik, a többi – ma a game.js – egy összefűzött forrás: több modulnál is egyetlen eval, hogy a const/let közös maradjon)
 const SCRIPTS = [...fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').matchAll(/<script src="([^"?]+)/g)].map((m) => m[1]);
-const src = SCRIPTS.filter((f) => f !== 'world.js' && f !== 'traffic.js').map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+const src = SCRIPTS.filter((f) => f !== 'world.js' && f !== 'traffic.js').map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n') + '\n' + fs.readFileSync(path.join(__dirname, 'testexport.js'), 'utf8');
 eval(src);
 const G = global.G;
 

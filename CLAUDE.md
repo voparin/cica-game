@@ -19,6 +19,7 @@ követi.
 | `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`; ADR-0020): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság, gyalogos), determinisztikus. A `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
 | `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
 | `tests/world.test.js` | a `world.js` világ-szintű invariánsainak tesztje (Node, függőség nélkül) |
+| `tests/testexport.js` | a `game.js` teszt-felülete (`global.G`): csak a füstteszt tölti a `game.js` után, egy `eval`-ban; az éles oldal nem tartalmazza. Új tesztelt név ide kerül (`G_KEYS=1 node tests/smoke.test.js` frissíti a `tests/fixtures/g-keys.json` pillanatképet) |
 | `tests/smoke.test.js` | füstteszt kamu böngészőkörnyezetben (Node, függőség nélkül) |
 | `tests/server.test.js` | a szerver tesztje két valódi WebSocket-klienssel (Node 22+) |
 | `.github/workflows/deploy.yml` | CI: teszt, majd publikálás GitHub Pages-re |
