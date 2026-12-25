@@ -1,7 +1,7 @@
 'use strict';
-// Cica game – minimális játék-csonk (ADR-0001). Tiszta Canvas 2D, nincs build, nincs függőség.
-// Ez még nem a kész játék: egy nyilakkal mozgatható játékos-négyzet, és a többi játékos
-// kirajzolása a szerverről (ADR-0002). Erre a vázra épül majd a tényleges Cica game.
+// Cica game – a kliens (ADR-0001). Tiszta Canvas 2D, nincs build, nincs függőség; a világot a world.js,
+// a forgalmat a traffic.js adja (előbb töltődnek), a szerverrel a többjátékos mód köti össze (ADR-0002).
+// Egy közös globális tér: a szakaszokat a „// =====” fejlécek jelölik (a szétvágás terve: docs/nyitott.md).
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -1375,7 +1375,7 @@ function seedConfirm() {                             // a kijelölt mag elvetés
   closeSeedMenu();
   if (crop && seed != null && sow(seed, i, crop)) showMsg(`ELVETVE: ${cropWord(crop)}`);
 }
-// ===== Gyár: három fajta (a ház seedjéből), termékek, gyártás =====
+// ===== Gyár: három fajta, termékek, gyártás; közös menü-vezérlés (menuKind/menuNav/menuConfirm/menuLayout/menuTap); mentés/betöltés (applyEconomy, loadEconomy) =====
 // player.weave = { sel, kind: null | a készülő termék kulcsa, t, done, last }; done = a belépés óta kész darabok száma, last = az utolsó kész termék.
 // A menü sorai: a gyár termékei, majd „Felállok”
 const PRODUCTS = {                                       // fajta → termék → { felirat, idő (mp), bér (Ft) }
@@ -1825,7 +1825,7 @@ function vehicleReach(v, x, y) {
   return Math.hypot(Math.max(Math.abs(lx) - b.hl, 0), Math.max(Math.abs(ly) - b.hw, 0));
 }
 
-// ===== Forgalom (traffic.js): szabálykövető autók a játékos körül – rajz, tömör ütközés =====
+// ===== Járművek, forgalom (traffic.js) rajz/ütközés, belépés a házba (enterHouse/leaveHouse), az E (onUse), a belső tér frissítése =====
 // A szimuláció a traffic.js-ben (tiszta, determinisztikus); itt csak léptetjük, rajzoljuk, és ütköztetjük a játékossal.
 // A forgalmi autók NEM akadályok az útkeresőnek (mozognak; nincsenek a collectObstacles-ban), de tömörek: a játékos
 // járműve / a gyalogos kitolódik a testükből (checkTrafficHits). Lassú érintkezésnél a forgalmi autó enged (ő tolódik).
@@ -2608,7 +2608,7 @@ function farmLayout(rw, rh) {
     exit: { x: rw / 2, y: rh - 10 },
   };
 }
-// ===== NPC-k a szobákban =====
+// ===== NPC-k a szobákban + az összes szoba- és panelrajz (drawBedroom, drawSchool, drawRestaurant, drawShop, drawFarm, menü-panelek) =====
 // Tiszta függvény: a ház seedje + az idő (mp) adja (nincs Math.random/Date), a helyek az elrendezés-függvényekből jönnek.
 // Csak helyiek és nem szilárdak; ülőhelyüket az occupiedSeats foglalja le a játékos elől.
 const NPC_COLORS = ['#c7563f', '#3f8f54', '#8a4fb0', '#d98a3a', '#2f8f9a', '#b0486f', '#6b7a2f', '#5a62b8'];
@@ -3910,7 +3910,7 @@ function drawRoads() {
   ctx.stroke(); ctx.setLineDash(NO_DASH);
 }
 
-// ===== Keréknyom a mezőn (ADR-0021) =====
+// ===== Keréknyom a mezőn (ADR-0021) + táblák, lámpák, hegy, házrajz (drawHouse, tető-felépítmények, falrészletek) =====
 // A játékos autója (kind 'auto') útról letért, mozgó szakaszai két keréknyom-csíkot hagynak a talajon. Kliens-oldali,
 // nem mentett, nem hálózati; tisztán a játékos mozgásából jön (nincs véletlen, nincs óra). Egy „stroke” egy összefüggő
 // off-road szakasz: pontpárok (bal/jobb kerék, világ-koordináta) + a `fade` (-1 = még tart; ≥0 = a visszatérés óta eltelt mp).
@@ -4795,7 +4795,7 @@ function drawTree(sx, sy, big, tint, sway) {
     ctx.moveTo(sx + 11, sy); ctx.ellipse(sx, sy, 11, 4, 0, 0, Math.PI * 2); ctx.fill();
   }
 }
-// ===== Falevelek (ősz) és hópelyhek (tél) =====
+// ===== Falevelek (ősz), hópelyhek (tél) és az állatok rajza (kutya, macska) =====
 // Csak a képernyőn élő részecskék (képernyő-px): nem mentettek, nem hálózatiak, a házban nincsenek. A windInfo szerint sodródnak,
 // a kamera mozgását követik, és a kilépők helyett a szél felőli szélen jön új. Tavasszal és nyáron a lista üres: nincs lépés és rajz.
 const LEAF_MAX = 80, FLAKE_MAX = 120, LEAF_PAD = 40;     // darabkorlátok; ennyivel a képen kívül tűnik el
@@ -5374,8 +5374,6 @@ function drawBoatSprite(sx, sy, a, color, name, flags) {
   ctx.lineCap = 'butt';
   nameTag(sx, sy, name);
 }
-// visszafelé kompatibilis: a régi drawPlayer most embert rajzol
-function drawPlayer(x, y, a, color, name) { const [sx, sy] = worldToScreen(x, y); drawPerson(sx, sy, a, color, name); }
 
 function draw() {
   if (mapOpen) { drawFullMap(); return; }              // a teljes térkép mindent elfed
@@ -5938,7 +5936,6 @@ function transitStopNear(x, y, r = TRANSIT_BOARD_R) {
   return best;
 }
 function transitWait(line, idx, t) { return Math.ceil(World.transitNext(line, idx, t)); }   // hány mp múlva áll ott jármű (0 = most)
-const transitVeh = (line, k) => World.transitAt(line, k, worldClock());
 function useTransit() {                                  // E: felszállás / leszállás; igaz, ha kezelte
   const t0 = worldClock();
   if (player.ride) {
@@ -6091,43 +6088,46 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, drawZebras, drawSign, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, ZOO, zooMood, zooLayout, zooTarget, zooAct, drawZoo, drawZooAnimal, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
-    player, net, netState, netReceive, updatePlayer, keys,
-    houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
-    COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,
-    blockedAt, lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH,
-    navVehicleInput, detectTouch, makeTapTracker,
-    screenToWorld, isTap, handleTap, navSet, navClear, navStepFoot, get nav() { return nav; },
-    resize, setTouchMode, controlsHint, get canvas() { return canvas; }, get touchMode() { return touchMode; },
-    buildDrop, buildTake, netDrop, netTake,
-    get localDropped() { return localDropped; }, dropHere, takeItem, groundItems,
-    hash32, rand01, onRoad, spawnPoint, VIEW_PAD,
-    housesIn, coversDoor,
-    HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
-    HOUSE_TYPES, houseType, houseSign,
-    pushOutOfRect, pushOutOfCircle, collideHouses, collideTerrain, collectObstacles,
-    vehiclesIn,
-    treesIn, collideTrees, TREE_R, treeBlocksDoor,
-    animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart,
-    get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN,
-    crossingAnimalsIn, checkAnimalHits, setWorldClock, clockFromSearch, get worldClock() { return worldClock; },
-    cycleClock, toggleTimeFreeze, loadTimeFreeze, saveTimeFreeze, timeButton, get timeFrozen() { return timeFrozen; },
-    nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, drawSkyHud, draw, get camShake() { return camShake; }, animalHits,
-    movedVehicles, setVehicleMoved, saveVehicles, loadVehicles,
-    updateVehiclePhysics, VEH, VEH_BODY, vehicleReach,
-    moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND, get hudMsg() { return hudMsg; }, showMsg,
-    toggleVehicle, updateDriving, onUse, ENTER_RANGE,
-    enterHouse, leaveHouse, nearestDoor, updateInterior, drawInterior,
-    roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord, makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawGood, drawRoomHeader,
-    iso, worldToScreen, ISO_X, ISO_Y, screenToWorldDir, vehicleQuad,
-    depthKey, buildDrawList, viewRadius, MAX_VIEW_R,
-    drawPerson, drawCarSprite, drawHorseSprite, drawShadow,
-    get snowmen() { return snowmen; }, SNOWMAN_R, SNOWMAN_MAX, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen, drawSnowman, collideSnowmen,
-    drawTree, treeTint, treeSway, snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR,
-    drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow,
-    drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon, drawHomeDetails, drawRoofFeatures,
-    DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails,
-    updateTracks, drawTracks, resetTracks, trackCount, trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE,
-    drawCity,
-    get W() { return W; }, get H() { return H; } };
+  global.G = {
+    get time() { return time; }, setTime: v => { time = v; }, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList,
+    openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround,
+    drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; },
+    school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel,
+    setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, drawZebras, applyClothes, changeClothes,
+    get swim() { return swim; }, stash, useTransit, transitTick, drawRideHud, releaseKeys, packOwned, cleanOwned, drawTransit, drawStop, drawRails,
+    transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, farmLayout, drawFarm, furnKeys, inStock,
+    castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor,
+    useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout,
+    drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode,
+    cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, ZOO, zooMood, zooLayout, zooTarget,
+    zooAct, drawZoo, drawZooAnimal, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm,
+    ANIMALS, animalState, feedAnimal, collectAnimal, PLANT, plotPhase, sow, waterPlot, harvestPlot, acct, acctClear, acctRestore, acctRegister,
+    acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal,
+    basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats,
+    pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm,
+    menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon,
+    drawMenuPanel, loadEconomy, saveEconomy, earnTick, player, net, netState, netReceive, updatePlayer, keys, houseMapBox, worldToMap, mapToWorld,
+    fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap,
+    get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; }, COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR, blockedAt,
+    lineClear, findPath, PATH_CELL, PATH_MAX, CLEAR_FOOT, CLEAR_VEH, navVehicleInput, detectTouch, makeTapTracker, screenToWorld, isTap, handleTap,
+    navSet, navClear, navStepFoot, get nav() { return nav; }, resize, setTouchMode, controlsHint, get canvas() { return canvas; },
+    get touchMode() { return touchMode; }, buildDrop, buildTake, netDrop, netTake, get localDropped() { return localDropped; }, dropHere, takeItem,
+    groundItems, hash32, rand01, onRoad, spawnPoint, VIEW_PAD, housesIn, coversDoor, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS, HOUSE_TYPES,
+    houseType, houseSign, pushOutOfRect, pushOutOfCircle, collideHouses, collideTerrain, collectObstacles, vehiclesIn, treesIn, collideTrees, TREE_R,
+    treeBlocksDoor, animalFor, animalPose, animalsIn, ANIMAL_ROAM, BARK_RANGE, segStart, get traffic() { return traffic; }, updateTraffic,
+    checkTrafficHits, resetTraffic, trafficViewR, trafficGhosts, trafficHits, TRAFFIC_COOLDOWN, crossingAnimalsIn, checkAnimalHits, setWorldClock,
+    clockFromSearch, get worldClock() { return worldClock; }, cycleClock, toggleTimeFreeze, loadTimeFreeze, saveTimeFreeze, timeButton,
+    get timeFrozen() { return timeFrozen; }, nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, drawSkyHud, draw,
+    get camShake() { return camShake; }, animalHits, movedVehicles, setVehicleMoved, saveVehicles, loadVehicles, updateVehiclePhysics, VEH, VEH_BODY,
+    vehicleReach, moveBoat, clampToWater, drawBoatSprite, boatBob, vehType, BOAT_WATER, BOAT_ENTER, BOAT_EXIT, BOAT_LAND,
+    get hudMsg() { return hudMsg; }, showMsg, toggleVehicle, updateDriving, onUse, ENTER_RANGE, enterHouse, leaveHouse, nearestDoor, updateInterior,
+    drawInterior, roomFor, TYPE_LABEL, drawBedroom, bedroomLayout, drawItem, schoolLayout, drawSchool, drawOpenBook, SCHOOL_WORDS, randomWord,
+    makeMathProblems, restaurantLayout, drawRestaurant, shopLayout, workLayout, drawShop, drawWork, drawGood, drawRoomHeader, iso, worldToScreen,
+    ISO_X, ISO_Y, screenToWorldDir, vehicleQuad, depthKey, buildDrawList, viewRadius, MAX_VIEW_R, drawPerson, drawCarSprite, drawHorseSprite,
+    drawShadow, get snowmen() { return snowmen; }, SNOWMAN_R, SNOWMAN_MAX, snowmanMelt, canBuildSnowman, buildSnowman, loadSnowmen, saveSnowmen,
+    drawSnowman, collideSnowmen, drawTree, treeTint, treeSway, snowCover, windInfo, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves,
+    LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat, drawRabbit, drawDeer, drawFox, drawCow, drawGround, drawRoads, drawLakes, drawSign,
+    drawLight, LIGHT_COLORS, lightsNear, drawMountain, drawHud, drawHouse, fillIsoPoly, visibleWalls, doorSide, doorQuad, drawHouseIcon,
+    drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
+    trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE, drawCity, get W() { return W; }, get H() { return H; } };
 }
