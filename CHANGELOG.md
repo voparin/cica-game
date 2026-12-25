@@ -11,6 +11,11 @@ A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 - Változás: a tanyák a falu északi sorába kerültek (a déli sorban nincs tanya); a tanya belseje lakószoba. A szoba-alapú tanya megszűnt.
 - Megjegyzés: a mentés (`farm[házseed]`, fiók-szinkron) változatlan. Nincs szerverváltozás (ADR-0030).
 
+## 0.39.2 – 2026-12-25
+
+- Javítás (független code review nyomán): utazás közben az utas nem látszik gyalogosként, és a forgalom nem fékez előtte; a szalonban vett jármű és a homokvár a fiókkal is szinkronizálódik (kijelentkezéskor alaphelyzet); fókuszvesztéskor nem ragad be a billentyű; utazás közben a térkép csak néz; a végállomás-fejléc a másik várost írja; fürdőruhában érthető üzenet a ruháról.
+- Tesztek: a „kezek” blokk korábban nem futott le (a záró sor elé került) – most fut; néhány mindig igaz feltétel valódivá téve.
+
 ## 0.39.1 – 2026-12-25
 
 - Javítás: az átöltöző fülke valóban átöltöztet: az `E` fürdőruhára vált (a ruháid a fülkében maradnak), újabb `E` visszaadja őket; a fürdőruha a többieknek is látszik, a mentés megőrzi (ADR-0041).

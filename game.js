@@ -118,6 +118,7 @@ function saveVehicles() {
     if (typeof localStorage === 'undefined') return;
     const o = {}; for (const [id, v] of movedVehicles) o[id] = v;
     localStorage.setItem(VEH_KEY, JSON.stringify(o));
+    if (ownedVehicles().length) acctMarkDirty();       // a saját (szalonban vett) járművek a fiókkal szinkronizáltak
   } catch (e) { /* a mentés nem kritikus */ }
 }
 function setVehicleMoved(id, v) { vehiclesVer++; movedVehicles.set(id, { x: v.x, y: v.y, angle: v.angle, speed: v.speed || 0, kind: v.kind, color: v.color, model: v.model }); }
@@ -596,11 +597,11 @@ function buyCloth(id) {                                // vásárlás (elég pé
   const c = CLOTHES[id], wr = swim ? stash : wear;     // fürdőruhában a ruha a fülkében marad: a vásárlás/felvétel a fülkei készletre megy
   if (wardrobe[id]) {
     if (wr[c.slot] === id) { delete wr[c.slot]; saveEconomy(); return { ok: true, msg: `LEVETTED: ${c.label}` }; }
-    wr[c.slot] = id; saveEconomy(); return { ok: true, msg: `FELVETTED: ${c.label}` };
+    wr[c.slot] = id; saveEconomy(); return { ok: true, msg: swim ? `A FÜLKÉBEN VÁR: ${c.label}` : `FELVETTED: ${c.label}` };
   }
   if (!(player.money >= c.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
   startAct('pay'); player.money -= c.price; wardrobe[id] = true; wr[c.slot] = id; saveEconomy();
-  return { ok: true, msg: `MEGVETTED: ${c.label} −${c.price} Ft` };
+  return { ok: true, msg: swim ? `MEGVETTED: ${c.label} −${c.price} Ft – A FÜLKÉBEN VÁR` : `MEGVETTED: ${c.label} −${c.price} Ft` };
 }
 function cleanClothes(src) {                           // tisztított betöltés: ismert ruha, birtokolt, a megfelelő helyen
   const own = {}, w = {};
@@ -653,7 +654,7 @@ const CASTLE_KEY = 'cica.castle', CASTLE_MAX = 8, CASTLE_STEPS = ['DOMB', 'FAL',
 const cleanCastles = v => Array.from({ length: 4 }, (_, i) => (Array.isArray(v) && Number.isInteger(v[i]) && v[i] >= 0 && v[i] <= CASTLE_MAX ? v[i] : 0));
 let castles = cleanCastles(null), castleAsk = { i: -1, t: -9 };
 try { if (typeof localStorage !== 'undefined') castles = cleanCastles(JSON.parse(localStorage.getItem(CASTLE_KEY) || 'null')); } catch (e) { /* nincs mentés */ }
-function saveCastles() { try { if (typeof localStorage !== 'undefined') localStorage.setItem(CASTLE_KEY, JSON.stringify(castles)); } catch (e) { /* nem baj */ } }
+function saveCastles() { try { if (typeof localStorage !== 'undefined') localStorage.setItem(CASTLE_KEY, JSON.stringify(castles)); acctMarkDirty(); } catch (e) { /* nem baj */ } }
 function buildCastle(i) {
   if (!(i >= 0 && i < castles.length)) return;
   if (castles[i] >= CASTLE_MAX) {                          // kész: nem rombolunk véletlenül – másodszor (4 mp-en belül) kezdünk újat
@@ -986,6 +987,35 @@ function buyVehicle(i) {                               // vásárlás: pénz lev
   setVehicleMoved(OWN_PREFIX + n, { x: spot.x, y: spot.y, angle: Math.PI / 2, speed: 0, kind: row.kind, color, model: row.model });
   saveVehicles(); startAct('pay'); player.money -= row.price; saveEconomy();
   return { ok: true, msg: `MEGVETTED: ${row.label} – KINT VÁR` };
+}
+// a fiók-szinkron járműalakja: csak az „own:<n>” bejegyzések (≤ OWN_MAX), kerekített számokkal; a betöltés tisztít (ismert fajta/modell, szigeten belül, nem vízben)
+function packOwned() {
+  const out = {};
+  for (const v of ownedVehicles().slice(0, OWN_MAX)) out[v.id] = { x: Math.round(v.x), y: Math.round(v.y), angle: Math.round((v.angle || 0) * 100) / 100, kind: v.kind, color: v.color, model: v.model };
+  return out;
+}
+function cleanOwned(src) {
+  const out = {};
+  if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
+  const models = SALON.map(r => r.model).filter(Boolean);
+  for (const id of Object.keys(src)) {
+    if (Object.keys(out).length >= OWN_MAX) break;
+    const m = src[id];
+    if (!/^own:\d{1,6}$/.test(id) || !m || typeof m !== 'object') continue;
+    if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || Math.abs(m.x) > 1e6 || Math.abs(m.y) > 1e6 || !World.inIsland(m.x, m.y) || World.inWater(m.x, m.y)) continue;
+    if (m.kind !== 'auto' && m.kind !== 'lo') continue;
+    if (typeof m.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(m.color)) continue;
+    const model = m.kind === 'auto' ? (models.includes(m.model) ? m.model : 'kabrio') : undefined;
+    out[id] = { x: m.x, y: m.y, angle: Number.isFinite(m.angle) ? m.angle : Math.PI / 2, speed: 0, kind: m.kind, color: m.color, model };
+  }
+  return out;
+}
+function applyOwned(src) {                              // csak az „own:” járművek cserélődnek, a világ többi mozgatott járműve marad
+  const c = cleanOwned(src);
+  if (player.riding && String(player.riding.id).startsWith(OWN_PREFIX)) player.riding = null;
+  for (const id of [...movedVehicles.keys()]) if (id.startsWith(OWN_PREFIX)) movedVehicles.delete(id);
+  for (const id of Object.keys(c)) movedVehicles.set(id, c[id]);
+  vehiclesVer++; saveVehicles();
 }
 function openSalon(i) { player.salonOpen = true; player.salonSel = Number.isInteger(i) ? i : 0; navClear(); }
 function closeSalon() { player.salonOpen = false; }
@@ -1565,6 +1595,9 @@ window.addEventListener('keydown', e => {
      menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
   keys[e.key] = true;
 });
+function releaseKeys() { for (const k of Object.keys(keys)) delete keys[k]; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
+window.addEventListener('blur', releaseKeys);
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys._e = false; keys[e.key] = false; });
 
 // ===== Koppintásos mozgás (ADR-0016) =====
@@ -1834,7 +1867,7 @@ function updateTraffic(dt) {
   if (!traffic || player.inHouse || !(dt > 0)) return;  // házban nincs forgalom-lépés
   const v = player.riding, rr = trafficViewR();
   traffic.step(dt, worldClock(), { x: player.x, y: player.y, r: rr, obstacles: trafficObstacles(rr, dt),
-    player: { x: player.x, y: player.y, riding: v ? { x: v.x, y: v.y, a: v.a, speed: v.speed, kind: v.kind } : null, inHouse: null } });
+    player: { x: player.x, y: player.y, riding: v ? { x: v.x, y: v.y, a: v.a, speed: v.speed, kind: v.kind } : null, inHouse: player.ride ? true : null } });   // a busz/vonat utasa nem gyalogos: a forgalom nem fékez előtte
   // a képernyőn belül eltűnő autó (az út vége csatlakozás nélkül) nem „pukkan” el: továbbgurulva elhalványul
   for (let i = trafficGhosts.length - 1; i >= 0; i--) {
     const g = trafficGhosts[i];
@@ -1865,7 +1898,7 @@ function obbPush(ax, ay, aa, ahl, ahw, bx, by, ba, bhl, bhw) {
 function checkTrafficHits(dt) {
   trafficClock += dt > 0 ? dt : 0;
   for (const [id, t0] of trafficHits) if (trafficClock - t0 > TRAFFIC_COOLDOWN) trafficHits.delete(id);   // korlátos
-  if (!traffic || player.inHouse) return;
+  if (!traffic || player.inHouse || player.ride) return;   // a busz/vonat utasát nem tolja ki a forgalom
   const hb = VEH_BODY.auto, v = player.riding;
   if (v && v.kind === 'csonak') return;                  // a csónak a vízben: a forgalom nem éri el
   for (const c of traffic.cars) {
@@ -3645,7 +3678,7 @@ function buildDrawList() {
     const vt = vehType(player.riding.kind);
     list.push({ type: vt, wx: player.x, wy: player.y, a: player.a, color: player.riding.color, ped: !!player.riding.ped, model: player.riding.model || 'kabrio', key: pkey, self: true, moving: Math.abs(player.riding.speed || 0) > 5 });
     list.push({ type: 'person', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, rider: true, boat: vt === 'boat', hold: player.holding, outfit: outfitCode() });
-  } else if (player.lounge == null) {                    // napozás közben a napágy rajzolja a fekvő játékost
+  } else if (player.lounge == null && !player.ride) {   // utazás közben a drawRideHud az utas „belseje”: nincs gyalogos-rajz; napozás közben a napágy rajzolja a fekvő játékost
     list.push({ type: 'player', wx: player.x, wy: player.y, a: player.a, color: player.color, name: player.name, key: pkey, self: true, hold: player.holding, outfit: outfitCode(), lift: bounceLift() });
   }
   list.sort((a, b) => a.key - b.key);
@@ -5546,7 +5579,7 @@ function mapTap(sx, sy) {
   if (inBox(mapCloseBox(), sx, sy)) { closeMap(); return; }
   let best = null, bd = Infinity;
   for (const e of mapTowns(fullMapView())) { const d = Math.hypot(sx - e.x, sy - e.y); if (inBox(e.hit, sx, sy) && d < bd) { bd = d; best = e; } }
-  if (!best || player.inHouse) return;
+  if (!best || player.inHouse || player.ride) return;   // házban és utazás közben a térkép csak nézni való
   navToTown(best.t); closeMap();
   showMsg(player.riding && player.riding.kind === 'csonak' ? 'A CSÓNAK CSAK A TÓIG MEGY' : `IRÁNY: ${best.name}`);   // csónakkal nem lehet a településre jutni
 }
@@ -5722,7 +5755,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, vehicles: packOwned(), castle: castles.slice() };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return fitProgress(pr);
 }
@@ -5742,6 +5775,8 @@ function applyProgress(p) {                           // a szerver állása → 
   acct.applying = true;
   try {
     applyEconomy(p);
+    applyOwned(p.vehicles);
+    { const c = cleanCastles(p.castle); for (let i = 0; i < castles.length; i++) castles[i] = c[i]; saveCastles(); }   // helyben, hogy a G.castles ugyanaz a tömb maradjon
     if (!urlClock) snowmen = cleanSnowmen(p.snowmen);
     saveEconomy(); saveSnowmen();
   } finally { acct.applying = false; }
@@ -5906,7 +5941,7 @@ function useTransit() {                                  // E: felszállás / le
 function transitTick() {
   if (!player.ride) return;
   const st = World.transitAt(player.ride.line, player.ride.k, worldClock());
-  player.x = st.x; player.y = st.y; player.a = st.a; player.rideAt = st.at;
+  player.x = st.x; player.y = st.y; player.a = st.a;
 }
 // ---- rajz ----
 function drawVehBox(sx, sy, a, x0, x1, y0, y1, z0, z1, wall, roof, win) {   // jármű-lokális doboz (menetirány = +x), a faláról ablaksor, ha win
@@ -5972,7 +6007,7 @@ function drawRails() {                                   // a vonatvonalak síne
       ctx.stroke();
       for (const k of [-1, 1]) for (const lane of [-14, 14]) {                                     // két sínpár (két irány)
         const o = lane + k * 5, [p, q] = [worldToScreen(a.x + nx * o, a.y + ny * o), worldToScreen(b.x + nx * o, b.y + ny * o)];
-        ctx.strokeStyle = k > 0 ? '#c9ccd2' : '#7a7d84'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(p[0], p[1] - (k > 0 ? 0 : 0)); ctx.lineTo(q[0], q[1]); ctx.stroke();
+        ctx.strokeStyle = k > 0 ? '#c9ccd2' : '#7a7d84'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke();
       }
     }
   }
@@ -5991,7 +6026,7 @@ function pushTransitItems(list, R) {
 // utazás: a „belső”: plafon, ablakoszlopok, ülések; fent a vonal és a következő megálló, lent az E-szöveg
 function drawRideHud() {
   const r = player.ride; if (!r) return;
-  const L = r.line, st = World.transitAt(L, r.k, worldClock()), next = L.stops[st.dir > 0 ? 1 : 0], bus = L.kind === 'bus';
+  const L = r.line, st = World.transitAt(L, r.k, worldClock()), next = L.stops[st.at >= 0 ? 1 - st.at : st.dir > 0 ? 1 : 0], bus = L.kind === 'bus';
   const top = Math.min(46, H * 0.09), bot = Math.min(96, H * 0.2);
   ctx.fillStyle = bus ? '#2c3a4a' : '#3a2f2f'; ctx.fillRect(0, 0, W, top); ctx.fillRect(0, H - bot, W, bot);                 // plafon + padló/ülések sávja
   ctx.fillStyle = shade(bus ? '#2c3a4a' : '#3a2f2f', 0.15); for (const f of [0.02, 0.5, 0.98]) ctx.fillRect(W * f - 8, top, 16, H - top - bot);   // ablakoszlopok
@@ -6039,7 +6074,7 @@ netConnect();                                         // többjátékos mód, ha
 
 // a füstteszt számára (kamu böngészőkörnyezetben eval-eljük ezt a fájlt)
 if (typeof global !== 'undefined') {
-  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
+  global.G = { get time() { return time; }, setTime: v => { time = v; }, openMap, closeMap, beach, beachNear, beachSolids, beachTarget, lieDown, getUp, openList, closeList, openIceMenu, openRentMenu, listConfirm, buyIce, iceTick, rentPedal, endRental, rentalTick, rentalLeft, clampToBay, movePedal, drawBeachGround, drawPedalBoat, drawListPanel, openCabin, BEACH_ICE, RENT_PRICE, RENT_TIME, setRental: v => { rental = v; }, get rental() { return rental; }, school, SCHOOL_PICS, SCHOOL_POOL, newQuiz, answerQuiz, schoolLevel, schoolBadges, cleanStars, applySchool, drawSchoolPanel, setSchoolCheer: v => { schoolCheer = v; }, DECOR, DECOR_KEYS, DECOR_CATS, transitStopNear, transitWait, applyClothes, cleanOutfit, changeClothes, get swim() { return swim; }, wear, stash, useTransit, transitTick, drawRideHud, releaseKeys, keys, packOwned, cleanOwned, drawTransit, drawStop, drawRails, transitLines, armTo, drawSeatedPlayer, drawAnimalBody, startAct, playerPose, npcPose, armsFor, ACT_T, setYards: v => { yardsOn = !!v; }, farmLayout, drawFarm, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, DECOR_SLOTS, home, decor, isHome, claimHome, buyDecor, useDecorSlot, cleanHomeDecor, applyHomeDecor, packDecor, openFurniture, closeFurniture, drawDecor, drawFurniturePanel, SALON, salonLayout, drawSalon, drawSalonPanel, buyVehicle, openSalon, closeSalon, ownedVehicles, vehicleSpotNear, movedVehicles, CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, openClothes, closeClothes, packClothes, drawClothesPanel, collideFences, yardFenceRects, houseGhost, yardsNear, yardSpots, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm, ANIMALS, animalState, feedAnimal, collectAnimal, drawItem, PLANT, plotPhase, sow, waterPlot, harvestPlot, yardTarget, yardAnimalPos, worldClock, acct, acctClear, acctRestore, acctRegister, acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal, basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, EAT_TIME, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt, roomTables, occupiedSeats, roomNpcs, loomSlots, MENU, orderDish, eatDish, drawDish, dishSpots, menuLayout, menuNav, menuConfirm, menuTap, menuActive, stepMeal, resetMeal, PRODUCTS, factoryKind, factoryProducts, startWeave, weaveTick, resetWeave, drawLoom, drawProductIcon, drawMenuPanel, loadEconomy, saveEconomy, earnTick,
     player, net, netState, netReceive, updatePlayer, keys,
     houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns, drawTownIcon, buildMapBase, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR,

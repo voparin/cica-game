@@ -1182,12 +1182,11 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
       }
       const a = Sziget.transitAt(l, k, 7), b = Sziget.transitAt(l, k, 7 + l.period); if (Math.hypot(a.x - b.x, a.y - b.y) > 1e-6) return false;
     }
-    return [0, 0.1, 5].every((t) => Sziget.transitAt(l, 0, t).at === 0 || true);
+    return true;
   }));
   check('transit: a két jármű felváltva áll a két végén (mindkét megállónál mindig van járat a periódus során)', TR.lines.every((l) => [0, 1].every((idx) => { let n = 0; for (let t = 0; t < l.period; t += 1) if ([0, 1].some((k) => Sziget.transitAt(l, k, t).at === idx)) n++; return n >= l.dwell - 1; })));
   check('transit: busz-járatok a kezdővárosból (≥ 3), vonatok másik két településen át (nincs köztes település a pályán)', (() => {
     const sp = towns.find((t) => t.rx === 0 && t.ry === 0); const fromStart = TR.lines.filter((l) => l.kind === 'bus' && l.stops.some((s) => s.town === sp.name));
-    const others = towns.filter((t) => !TR.lines.some((l) => l.stops.some((s) => s.town === t.name)) || true);
     return fromStart.length >= 3 && TR.lines.every((l) => !towns.some((t) => !l.stops.some((s) => s.town === t.name) && l.path.some((p) => Math.hypot(p.x - t.x, p.y - t.y) < t.r * 0.7)));
   })());
 }

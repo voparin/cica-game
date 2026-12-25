@@ -4430,7 +4430,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       const [sx, sy] = G.worldToScreen(p.x + s.dx * 420, p.y + s.dy * 420); G.handleTap(sx, sy);
       ok = ok && !!G.nav.goal && inside(G.nav.goal) && G.nav.pts.length > 0 && G.nav.pts.every(inside)
         && Math.hypot(G.nav.goal.x - (p.x + s.dx * (200 - M)), G.nav.goal.y - (p.y + s.dy * (200 - M))) < 1;
-      if (!riding) { for (let i = 0; i < 200; i++) G.updatePlayer(0.02); ok = ok && atCoast(P, s) === true || Math.hypot(P.x - (p.x + s.dx * 140), P.y - (p.y + s.dy * 140)) < 10; }
+      if (!riding) { for (let i = 0; i < 200; i++) G.updatePlayer(0.02); ok = ok && (atCoast(P, s) === true || Math.hypot(P.x - (p.x + s.dx * 140), P.y - (p.y + s.dy * 140)) < 10); }
     }
     reset(); return ok;
   });
@@ -4973,7 +4973,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     const zs = S.stands.map(t => t.z), fixed = [S.basketSpot, S.counter, S.sell, ...S.shelves, ex];
     return S.big && S.shelves.length === 5 && S.stands.map(t => t.id).join() === 'ruha,butor,elektro,barkacs,sport'
       && zs.every((z, i) => z.x - z.w / 2 >= 4 && z.x + z.w / 2 <= rw - 4 && z.y + z.h / 2 <= rh - 4 && !fixed.some(f => ov(z, f)) && zs.every((q, j) => j <= i || !ov(z, q)) && !S.goods.some(g => ov(z, { x: g.x, y: g.y, w: 24, h: 24 })))
-      && S.shelves.every((sh, i) => !i || sh.y - sh.h / 2 - (S.shelves[i - 1].y + S.shelves[i - 1].h / 2) >= 40) && !ov(S.showroom, S.shelves[4]) && !ov(S.showroom, ex) && zs.every(z => !ov(S.showroom, z) || true)
+      && S.shelves.every((sh, i) => !i || sh.y - sh.h / 2 - (S.shelves[i - 1].y + S.shelves[i - 1].h / 2) >= 40) && !ov(S.showroom, S.shelves[4]) && !ov(S.showroom, ex) && zs.every(z => !ov(S.showroom, z))
       && S.goods.length >= 20 && ['banan', 'alma', 'eper', 'gorogdinnye', 'szolo', 'narancs', 'kenyer', 'sajt', 'sutemeny', 'tej'].every(n => S.goods.some(g => g.name === n));
   }));
   test('a négy részleg panelje: elektronika / barkács / sport / bútor – E az állványnál, a megfelelő kategória, vásárlás levon', () => {
@@ -5215,14 +5215,82 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     E.applyClothes({ own: [], wear: {} }); return ok;
   });
   test('fürdőruhában a vásárlás/felvétel a fülkei készletre megy; visszaváltáskor ott van; a hálózati kód tisztítása átengedi az „f”-et, a rajz hibátlan', () => {
-    E.applyClothes({ own: ['sapka'], wear: {} }); E.changeClothes(); E.buyCloth('sapka'); if (E.outfitCode() !== 'f' || E.stash.fej !== 'sapka') return false;
+    E.applyClothes({ own: [], wear: {} }); E.changeClothes(); P.money = 1000; const buy = E.buyCloth('sapka'); if (E.outfitCode() !== 'f' || E.stash.fej !== 'sapka' || !/FÜLKÉBEN VÁR/.test(buy.msg) || /FELVETTED/.test(buy.msg)) return false;
+    if (!/LEVETTED/.test(E.buyCloth('sapka').msg) || E.stash.fej) return false;   // levétel
+    const put = E.buyCloth('sapka'); if (E.stash.fej !== 'sapka' || !/FÜLKÉBEN VÁR/.test(put.msg) || /FELVETTED/.test(put.msg)) return false;   // felvétel: a fülkében vár
     E.changeClothes(); const ok = E.wear.fej === 'sapka' && E.cleanOutfit('fs') === 'fs' && E.cleanOutfit('fx') === 'f';
     E.applyClothes({ own: [], wear: {} }); return ok;
   });
 })();
 
-console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
-process.exit(failed ? 1 : 0);
+// --- javítások egy független review után: utas, fiók-szinkron, beragadt billentyű, térkép utazás közben, végállomás-fejléc ---
+(() => {
+  const E = G, P = E.player, L = E.transitLines().find(l => l.kind === 'bus');
+  const test = (name, f) => { let ok = false; try { P.ride = null; P.riding = null; P.inHouse = null; ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } P.ride = null; E.setWorldClock(() => Date.now() / 1000); check('review-javítás: ' + name, ok); };
+  test('utazás közben nincs gyalogos „player” elem a rajzlistában (a drawRideHud a belső); utazás nélkül van', () => {
+    P.x = L.stops[0].x; P.y = L.stops[0].y;
+    const has = () => E.buildDrawList().some(e => e.type === 'player' && e.self);
+    const before = has(); P.ride = { line: L, k: 0 }; const during = has(); P.ride = null;
+    return before && !during;
+  });
+  test('utazás közben a forgalmi ütközés nem mozdítja a játékost (és gyalogosként sem kezeli)', () => {
+    const road = World.roadsNear(L.stops[0].x, L.stops[0].y, 800).filter(r => r.kind === 'utca' || r.kind === 'ut').sort((a, b) => b.pts.length - a.pts.length)[0];
+    if (!road || !E.traffic) return false;
+    E.resetTraffic(); let len = 0; for (let i = 1; i < road.pts.length; i++) len += Math.hypot(road.pts[i].x - road.pts[i - 1].x, road.pts[i].y - road.pts[i - 1].y);
+    const c = E.traffic.spawn(road, len / 2, 1, { speed: 0 }); if (!c) return false;
+    P.x = c.x; P.y = c.y; P.ride = { line: L, k: 0 }; E.checkTrafficHits(0.016); const same = P.x === c.x && P.y === c.y;
+    P.ride = null; E.checkTrafficHits(0.016); const pushed = P.x !== c.x || P.y !== c.y;   // gyalogosan kitolja (az ellenpróba)
+    E.resetTraffic(); return same && pushed;
+  });
+  test('fiók-szinkron: a szalonban vett jármű és a homokvár a buildProgress-ben; az applyProgress visszaállítja; a kijelentkezés törli az own: járműveket és a várakat, a világ többi járműve marad', () => {
+    for (const id of [...E.movedVehicles.keys()]) if (id.startsWith('own:')) E.movedVehicles.delete(id);
+    E.movedVehicles.set('v_vilag', { x: 10, y: 10, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8', model: 'kabrio' });
+    const sp = E.spawnPoint ? E.spawnPoint() : { x: 0, y: 0 };
+    E.movedVehicles.set('own:1', { x: sp.x + 300, y: sp.y + 300, angle: 1.234567, speed: 5, kind: 'auto', color: '#f4a6c8', model: 'bogar' });
+    E.castles[0] = 3; E.castles[2] = 8;
+    const pr = E.buildProgress();
+    if (Object.keys(pr.vehicles).join() !== 'own:1' || pr.vehicles['own:1'].model !== 'bogar' || pr.castle.join() !== '3,0,8,0' || JSON.stringify(pr).length > 45000) return false;
+    const wire = JSON.parse(JSON.stringify(pr));
+    E.acctLogout();                                         // alaphelyzet
+    if ([...E.movedVehicles.keys()].some(k => k.startsWith('own:')) || !E.movedVehicles.has('v_vilag') || E.castles.join() !== '0,0,0,0') return false;
+    E.applyProgress(wire);
+    const v = E.movedVehicles.get('own:1');
+    const ok = !!v && v.kind === 'auto' && v.model === 'bogar' && v.speed === 0 && E.castles.join() === '3,0,8,0' && E.movedVehicles.has('v_vilag');
+    E.applyProgress({}); E.movedVehicles.delete('v_vilag'); return ok;
+  });
+  test('fiók-szinkron: a rossz jármű-/vármentés tisztítva (ismeretlen kulcs/fajta/szín, szigeten kívül, > OWN_MAX, rossz vár-érték)', () => {
+    const good = { x: 100, y: 100, angle: 0, kind: 'auto', color: '#aabbcc', model: 'kupe' };
+    const w = { 'own:1': good, 'x:2': good, 'own:3': { ...good, kind: 'tank' }, 'own:4': { ...good, color: 'red' }, 'own:5': { ...good, x: 1e9 }, 'own:6': { ...good, x: 'a' }, __proto__: null };
+    for (let i = 10; i < 30; i++) w['own:' + i] = good;
+    const c = E.cleanOwned(w);
+    return !c['x:2'] && !c['own:3'] && !c['own:4'] && !c['own:5'] && !c['own:6'] && Object.keys(c).length === 8 && c['own:1'].model === 'kupe'
+      && Object.keys(E.cleanOwned([1, 2])).length === 0 && Object.keys(E.cleanOwned('x')).length === 0
+      && E.cleanCastles([1, 99, -1, 'a', 5]).join() === '1,0,0,0';
+  });
+  test('billentyű-beragadás: a blur (és a releaseKeys) kiüríti a keys-t és a keys._e-t', () => {
+    E.keys.ArrowUp = true; E.keys._e = true; E.keys.a = true;
+    if (typeof window.addEventListener !== 'function') return false;
+    if (typeof listeners.blur !== 'function') return false;
+    listeners.blur();
+    return Object.keys(E.keys).length === 0 && !E.keys._e && !E.keys.ArrowUp;
+  });
+  test('térkép utazás közben csak nézni való: a településre koppintás nem állít célt és nem ír „IRÁNY”-t', () => {
+    const t = E.mapTowns(E.fullMapView()).find(q => Math.hypot(q.t.x - P.x, q.t.y - P.y) > 800); if (!t) return false;
+    E.navClear(); E.showMsg('SEMMI', 1); P.ride = { line: L, k: 0 }; E.openMap(); E.mapTap(t.x, t.y);
+    const ok = !E.nav.goal && !/IRÁNY/.test(E.hudMsg.text); E.closeMap(); return ok;
+  });
+  test('drawRideHud: a végállomáson a „következő” a MÁSIK megálló; menet közben a haladás irányáé', () => {
+    const texts = []; const f0 = ctxStub.fillText; ctxStub.fillText = (...a) => { texts.push(String(a[0])); };
+    try {
+      for (const idx of [0, 1]) {
+        let t = -1; for (let q = 0; q < L.period * 3; q += 0.5) if ([0, 1].some(k => World.transitAt(L, k, q).at === idx)) { t = q; break; }
+        const k = [0, 1].find(k => World.transitAt(L, k, t).at === idx); E.setWorldClock(() => t); P.ride = { line: L, k };
+        texts.length = 0; E.drawRideHud(); if (!texts.some(x => x.includes('→ ' + L.stops[1 - idx].town.toUpperCase()))) return false;
+      }
+      return true;
+    } finally { ctxStub.fillText = f0; }
+  });
+})();
 
 // --- kezek (ADR-0038): a kar látszik, munka közben mozog; a tanya szoba-alapú (ADR-0038) ---
 (() => {
@@ -5268,3 +5336,6 @@ process.exit(failed ? 1 : 0);
     E.leaveHouse(); return ok;
   });
 })();
+
+console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
+process.exit(failed ? 1 : 0);
