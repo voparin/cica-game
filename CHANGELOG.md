@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.55.1 – 2026-12-27
+
+- PIZZÉRIA: igazi pizza készül. Előbb kinyújtod a TÉSZTÁT, rákened a SZÓSZT, rászórod a SAJTOT, aztán jönnek a feltétek (GOMBA, PARADICSOM, SZALÁMI, KUKORICA szeletekben).
+- A kemencében a szemed előtt sül meg: a tészta megbarnul, a sajt ráolvad, a végén gőzölög és fel van szeletelve.
+
 ## 0.55.0 – 2026-12-26
 
 - Saját bolt: minden városban áll egy BOLTSOR, benne öt üzlet, amit meg lehet nyitni: CUKRÁSZDA, ÁLLATORVOS, PIZZÉRIA, BURGERES, VIRÁGBOLT. Az első 200 Ft, a többi egyre drágább (ADR-0061).

@@ -4960,15 +4960,23 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     at('pizzeria'); G.onUse(); G.menuNav(-1); if (!/GYŰJTS/.test(G.helpNow().text)) return false; G.onUse(); if (P.shop || P.money !== 300 || 'pizzeria' in G.bizOwn || G.bizPrice() !== 500) return false; G.closeList();
     at('allatorvos'); G.onUse(); return !!P.shop && P.money === 300 && G.openBiz('allatorvos').ok === false && P.money === 300;
   });
-  test('minden bolt első 40 rendelése végigvihető, a jó gomb mindig a gombok közt van, legfeljebb 14 lépés; a rendelés kilépve is ugyanaz', () => {
-    for (const id of ids) for (let n = 0; n < 40; n++) { const o = G.bizOrder(id, n), got = []; if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st; for (let k = 0; ; k++) { st = G.bizStage(o, got); if (!st.ok.length || !st.ok.every((q) => st.opts.includes(q)) || !st.opts.every((q) => G.BIZ_THING[q]) || st.opts.length > 6 || !st.ask) return false; if (st.end) break; if (k > 14) return false; got.push(st.ok[k % st.ok.length]); } } return true;
+  test('minden bolt első 40 rendelése végigvihető, a jó gomb mindig a gombok közt van, legfeljebb 17 lépés; a rendelés kilépve is ugyanaz', () => {
+    for (const id of ids) for (let n = 0; n < 40; n++) { const o = G.bizOrder(id, n), got = []; if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st; for (let k = 0; ; k++) { st = G.bizStage(o, got); if (!st.ok.length || !st.ok.every((q) => st.opts.includes(q)) || !st.opts.every((q) => G.BIZ_THING[q]) || st.opts.length > 6 || !st.ask) return false; if (st.end) break; if (k > 17) return false; got.push(st.ok[k % st.ok.length]); } } return true;
   });
   test('kiszolgálás: +pénz, +1 szív, mentődik, majd jön a következő vevő; közben a dupla nyomás nem fizet kétszer', () => {
     for (const id of ids) { G.applyBiz({ [id]: 0 }); P.money = 0; G.enterHouse(uh); goIn(id); if (!serve() || !(P.money >= 40) || G.bizOwn[id] !== 1 || JSON.parse(lsStore['cica.shops'])[id] !== 1) return false; const m = P.money; G.onUse(); G.bizPick('AD'); G.bizPick('SIMI'); if (P.money !== m || G.bizOwn[id] !== 1) return false; wait(60); if (!P.shop || P.shop.o.n !== 1 || P.shop.got.length || P.shop.doneT !== -Infinity) return false; G.leaveHouse(); if (P.shop) return false; } return true;
   });
   test('rossz gomb: nincs büntetés, semmi nem vész el, csak jelzés; a pizzára nem kerül több, mint amit kért', () => {
     G.applyBiz({ burgeres: 0, pizzeria: 0 }); G.enterHouse(uh); goIn('burgeres'); pick('ALJA'); const m = P.money; if (pick('ALJA') || P.shop.got.length !== 1 || P.money !== m || !(P.shop.badT > -Infinity)) return false;
-    goIn('pizzeria'); const k = Object.keys(P.shop.o.need)[0]; for (let i = 0; i < P.shop.o.need[k]; i++) if (!pick(k)) return false; return !pick(k) && !pick('SUTO') && P.shop.got.length === P.shop.o.need[k];
+    goIn('pizzeria'); for (const q of ['TESZTA', 'SZOSZ', 'SAJT']) if (!pick(q)) return false; const k = Object.keys(P.shop.o.need)[0]; for (let i = 0; i < P.shop.o.need[k]; i++) if (!pick(k)) return false; return !pick(k) && !pick('SUTO') && P.shop.got.length === 3 + P.shop.o.need[k];
+  });
+  test('pizza: előbb a tészta, a szósz és a sajt, csak utána a feltét, a végén a sütés; sülés közben nem adható oda, utána igen', () => {
+    G.applyBiz({ pizzeria: 0 }); G.enterHouse(uh); goIn('pizzeria'); const top = Object.keys(P.shop.o.need)[0]; if (pick(top) || pick('SZOSZ') || pick('SUTO') || P.shop.got.length) return false; for (const q of ['TESZTA', 'SZOSZ', 'SAJT']) if (!pick(q)) return false; if (pick('SUTO')) return false;
+    for (const [k, n] of Object.entries(P.shop.o.need)) for (let i = 0; i < n; i++) if (!pick(k)) return false; if (!pick('SUTO')) return false; wait(20); G.drawInterior(); if (G.bizPick('AD') || P.shop.doneT !== -Infinity) return false; wait(50); return G.bizPick('AD') && G.bizOwn.pizzeria === 1;
+  });
+  test('pizza: a SAJT dupla koppintása után a kijelölés az első feltéten marad; sülés közben a KI él', () => {
+    G.applyBiz({ pizzeria: 0 }); G.enterHouse(uh); goIn('pizzeria'); pick('TESZTA'); pick('SZOSZ'); skip(); const tap = (i) => { const V = G.bizView(G.W, G.H, G.bizOpts(P.shop).length), b = i < 0 ? V.exit : V.btn[i]; G.handleTap(b.x + b.w / 2, b.y + b.h / 2); };
+    tap(2); if (P.shop.got.length !== 3 || P.shop.sel !== 0) return false; tap(4); if (P.shop.sel !== 0 || P.shop.got.length !== 3 || P.shop.badT > -Infinity) return false; for (const [k, n] of Object.entries(P.shop.o.need)) for (let i = 0; i < n; i++) pick(k); if (!pick('SUTO')) return false; tap(-1); return P.shop === null && !!P.inHouse;
   });
   test('friss hozzávaló: csak ha van nálad; egy darab fogy, több pénz jár érte; a felár több, mint a bolti eladás, de kevesebb, mint a bolti ár', () => {
     const go = () => { G.applyBiz({ cukraszda: 0 }); P.money = 0; G.enterHouse(uh); goIn('cukraszda'); return serve('FRISS'); };
