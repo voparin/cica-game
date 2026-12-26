@@ -64,3 +64,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0056](0056-napi-akcio.md) | Napi akció a boltban, plakátokon | Elfogadva | 2026-12-26 |
 | [0057](0057-korforgalmak.md) | Körforgalmak működő szökőkúttal | Elfogadva | 2026-12-26 |
 | [0058](0058-vadak-a-palyan.md) | Vadak ugranak a vonat és a busz elé | Elfogadva | 2026-12-26 |
+| [0059](0059-sugo.md) | Mindenütt elérhető, helyzetfüggő súgó verzióval | Elfogadva | 2026-12-26 |

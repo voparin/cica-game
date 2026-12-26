@@ -4822,7 +4822,7 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   });
   test('evés: a konyhaasztalnál üres kézzel, szatyorban étellel lista jön; a választott étel a kézbe kerül, leül és eszik; ha minden szék foglalt, semmi nem fogy', () => {
     E.enterHouse(home); const r = P.inHouse, L = E.homeLayout(r.rw, r.rh); P.bag.tej = 2; P.bag.repa = 1; P.ix = L.kitchenTable.x; P.iy = L.kitchenTable.y + L.kitchenTable.h / 2 + 12;
-    E.onUse(); if (E.menuKind() !== 'lista' || P.list.kind !== 'eves') return false; const n = P.list.rows.length; P.list.sel = P.list.rows.findIndex((q) => q.id === 'tej'); E.listConfirm();
+    E.onUse(); if (E.menuKind() !== 'lista' || P.list.kind !== 'eves') return false; const n = P.list.rows.length; P.list.sel = P.list.rows.findIndex((q) => q.id === 'tej'); E.onUse();
     if (n !== 3 || P.list || P.holding !== 'tej' || P.bag.tej !== 1 || P.sitting !== 'konyha' || !P.eating) return false;
     P.sitting = null; P.seat = null; P.eating = null; P.holding = ''; r.occupied = ['n', 'e', 's', 'w'].map((side) => ({ table: 0, side })); const before = JSON.stringify(P.bag); if (E.eatFromBag('tej') || JSON.stringify(P.bag) !== before || P.holding) return false;
     r.occupied = null; return true;
@@ -4897,6 +4897,80 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     return [300, 1300].every((d) => ['nyul', 'oz', 'roka'].every((kind) => { al = []; ctxStub.globalAlpha = 1; G.RIDE_DRAW.allat({ type: 'allat', kind, wx: G.RV.x + G.RV.c * d, wy: G.RV.y + G.RV.s * d, a: 0, moving: true, hop: 0.5, alpha: 0.1 }, d); return al.length > 3 && al[al.length - 1] === 0.1 && ctxStub.globalAlpha === 1; }));
   } catch (e) { console.error(e); return false; } finally { ctxStub.fill = fill; ctxStub.globalAlpha = 1; Object.assign(P, was); }
 })());
+// ---- súgó (ADR-0059) ----
+{
+  const P = G.player, fields = ['x', 'y', 'inHouse', 'ix', 'iy', 'holding', 'riding', 'ride', 'sitting', 'seat', 'inBed', 'eating', 'pen', 'list', 'fridgeOpen', 'salonOpen', 'seedPlot', 'seedYard', 'lounge', 'bounce', 'isle', 'game', 'money', 'feedSack'];
+  const was = {}; for (const k of fields) was[k] = P[k];
+  const clear = () => { G.leaveHouse && P.inHouse && G.leaveHouse(); Object.assign(P, { inHouse: null, holding: '', riding: null, ride: null, sitting: null, seat: null, inBed: false, eating: null, pen: null, list: null, fridgeOpen: false, salonOpen: false, seedPlot: null, seedYard: null, lounge: null, bounce: null, game: null }); };
+  const effect = () => (!P.inHouse ? 'kijarat' : P.inBed ? 'agy' : P.fridgeOpen ? 'huto' : P.pen ? 'kifutoba' : P.salonOpen ? 'szalon' : P.seedPlot != null ? 'agyas' : P.list ? 'kosar' : Object.keys(P.basket).length ? 'aru' : P.game ? 'tarsas' : P.sitting != null ? 'leul' : 'mas');
+  const SURE = ['kijarat', 'agy', 'huto', 'kifutoba', 'szalon', 'agyas', 'kosar', 'aru', 'leul'], all = World.housesIn(0, 0, 20000), types = ['lakohaz', 'bolt', 'etterem', 'iskola', 'iroda', 'gyar', 'szalon', 'allatkert', 'tanya'];
+  const bad = [], seen = {};
+  try {
+    for (const type of types) {
+      const h = all.find((q) => (q.type || 'lakohaz') === type); if (!h) { bad.push(type + ' nincs'); continue; }
+      clear(); G.enterHouse(h); const { rw, rh } = P.inHouse;
+      for (let x = 20; x < rw; x += 26) for (let y = 20; y < rh; y += 26) {
+        clear(); G.enterHouse(h); P.ix = x; P.iy = y; P.holding = '';
+        const n = G.helpNow(), k = n ? n.k : null; if (n && !(n.icon && n.text)) bad.push(type + ' üres szöveg'); G.onUse(); const e = effect(); seen[k] = (seen[k] || 0) + 1;
+        const same = e === k || (e === 'mas' && !SURE.includes(k)) || (k === 'asztal' && ['leul', 'kosar', 'mas'].includes(e)) || (k === 'tarsas' && e === 'leul');
+        if (!same) bad.push(`${type} ${x},${y}: súgó ${k}, valójában ${e}`);
+      }
+    }
+  } catch (err) { console.error(err); bad.push(String(err)); }
+  if (bad.length) console.log('  ' + bad.slice(0, 6).join(' | '), bad.length);
+  check(`súgó: a szobákban a „MOST” sor azt mondja, amit az E tényleg tesz (${Object.keys(seen).length} féle)`, bad.length === 0 && SURE.every((k) => k === 'kosar' || seen[k]));
+  const bad2 = [], got = {}; let cnt = 0;
+  try {
+    const S = World.spawnPoint(), T = World.transit().lines[0].stops[0], b = G.beach(), spots = [[S.x, S.y, 700, 50], [T.x, T.y, 150, 40], [b.truck.x, b.truck.y, 90, 30]];
+    for (const v of G.vehiclesIn(S.x, S.y, 3000).slice(0, 6)) spots.push([v.x, v.y, 60, 40]);
+    for (const [cx, cy, R, st] of spots) for (let x = cx - R; x <= cx + R; x += st) for (let y = cy - R; y <= cy + R; y += st) {
+      clear(); P.x = x; P.y = y; const n = G.helpNow(), k = n ? n.k : null; if (['strand', 'hoember', 'felvesz'].includes(k)) { got[k] = 1; continue; }   // ezek mentett állapotot írnának
+      G.onUse(); cnt++; const e = P.inHouse ? 'be' : P.riding ? 'beszall' : P.ride ? 'felszall' : null; got[k] = 1;
+      if (e !== (k === 'var' ? null : k)) bad2.push(`${Math.round(x)},${Math.round(y)}: súgó ${k}, valójában ${e}`);
+    }
+  } catch (err) { console.error(err); bad2.push(String(err)); }
+  if (bad2.length) console.log('  ' + bad2.slice(0, 6).join(' | '), bad2.length);
+  check(`súgó: kint is azt mondja, amit az E tesz (ajtó, jármű, megálló; ${cnt} pont)`, bad2.length === 0 && got.be && got.beszall && got.strand && (got.var || got.felszall));
+  clear();
+  check('súgó: menüben a kijelölt sort mondja (felállsz, bezárod, választasz); fánál, szekrénynél, tele zsáknál és üres bútorhelynél azt, ami tényleg történik', (() => {
+    const F = (t) => all.find((q) => (q.type || 'lakohaz') === t), txt = () => { const n = G.helpNow(); return n ? n.text : ''; }, out = [], ok = (n, c) => { if (!c) out.push(n + ': ' + txt()); };
+    const sit = (type, L) => { clear(); G.enterHouse(F(type)); const r = P.inHouse; r.occupied = []; const t = L(r); P.ix = t.x; P.iy = t.y + t.h / 2 + 12; G.onUse(); };
+    sit('iskola', (r) => G.schoolLayout(r.rw, r.rh).desks[0]); if (P.quiz) { P.quiz.sel = 3; ok('iskola fel', txt() === 'FELÁLLSZ'); P.quiz.sel = 0; ok('iskola', /VÁLASZOLSZ/.test(txt())); } else out.push('nincs feladat');
+    sit('gyar', (r) => G.workLayout(r.rw, r.rh, 'gyar').tables[0]); ok('gyár fel', txt() === 'FELÁLLSZ'); P.weave.sel = 0; ok('gyár', /ELKÉSZÍTED/.test(txt()));
+    sit('etterem', (r) => G.restaurantLayout(r.rw, r.rh).tables[0]); ok('étterem fel', txt() === 'FELÁLLSZ'); P.meal.sel = 0; ok('étterem', txt() === 'MEGRENDELED');
+    clear(); const b = G.beach(); P.x = b.truck.x; P.y = b.truck.y; G.openIceMenu(); ok('fagyi bezár', txt() === 'BEZÁROD'); P.list.sel = 0; ok('fagyi', /FAGYIT/.test(txt()));
+    clear(); const h = F('lakohaz'); G.enterHouse(h); const r = P.inHouse, L = G.homeLayout(r.rw, r.rh), at = (z) => { P.ix = z.x; P.iy = z.y; }; G.setFamilyAct(() => 'x');
+    const x0 = G.xmas[h.seed]; delete G.xmas[h.seed]; at(L.tree); ok('fa üres kéz', /ELŐBB VEGYÉL/.test(txt())); at(L.cabinet); ok('szekrény', /DÍSZT VESZEL/.test(txt())); P.holding = 'disz0'; ok('szekrény dísszel', /VISSZATESZED/.test(txt())); at(L.tree); ok('fa dísszel', /FELTESZED/.test(txt())); P.holding = ''; if (x0) G.xmas[h.seed] = x0;
+    G.setFamilyAct(null);
+    if (F('tanya')) { G.enterHouse(F('tanya')); const T = G.farmLayout(P.inHouse.rw, P.inHouse.rh), f0 = P.feedSack; P.ix = T.feed.x; P.iy = T.feed.y; P.feedSack = 0; ok('láda', /TAKARMÁNYT/.test(txt())); P.feedSack = G.FEED_SACK_MAX; ok('láda tele', /TELE/.test(txt())); P.feedSack = f0; }
+    clear(); if (out.length) console.log('  ' + out.join(' | ')); return out.length === 0;
+  })());
+  check('súgó: nyitva a bérelt vízibicikli ideje nem fogy; a lenyomva tartott E (ismétlés) nem csinál semmit', (() => {
+    const mk = () => ({ style: {}, textContent: '', appendChild() {} }), ui = { ...G.helpUi }, old = G.rental, S = World.spawnPoint();
+    try { clear(); P.x = S.x; P.y = S.y; Object.assign(G.helpUi, { panel: mk(), body: mk(), title: mk(), now: null, on: true }); G.setRental({ until: G.time + 100 }); const a = G.rentalLeft(); for (let i = 0; i < 60; i++) { now += 50; rafCb(now); } const b = G.rentalLeft(); Object.assign(G.helpUi, ui);
+      G.setRental(null); const d = G.housesIn(S.x, S.y, 1500)[0].door; P.x = d.x; P.y = d.y + 18; G.releaseKeys(); listeners.keydown({ key: 'e', repeat: true }); const c = !P.inHouse; listeners.keydown({ key: 'e' }); listeners.keyup({ key: 'e' }); return Math.abs(a - b) <= 1 && c && !!P.inHouse;
+    } catch (e) { console.error(e); return false; } finally { Object.assign(G.helpUi, ui); G.setRental(old); clear(); }
+  })());
+  check('súgó: minden helynek van címe, ikonja és 2–6 lehetősége, minden háztípusnak és menünek van szövege', Object.values(G.HELP_PLACES).every((p) => p.icon && p.title && p.rows.length >= 2 && p.rows.length <= 6 && p.rows.every((r) => r.length === 3 && r.every((s) => typeof s === 'string' && s))) &&
+    types.every((t) => G.HELP_DOOR[t] && G.HELP_PLACES[t]) && ['lista', 'mag', 'hut', 'szalon', 'iskola', 'etterem', 'gyar'].every((k) => G.HELP_MENU[k].length === 2));
+  check('súgó: a hely a helyzetet követi (kint, busz, vonat, autó, strand, térkép)', (() => {
+    const L = World.transit().lines, S = World.spawnPoint(), b = G.beach(), out = []; clear();
+    P.x = S.x; P.y = S.y; out.push(G.helpPlace()); for (const kind of ['bus', 'train']) { const l = L.find((q) => (q.kind === 'bus') === (kind === 'bus')); P.ride = { line: l, k: 0 }; out.push(G.helpPlace()); G.helpNow(); G.helpControls(); } P.ride = null;
+    P.riding = { kind: 'auto', x: S.x, y: S.y, angle: 0, id: 'x' }; out.push(G.helpPlace()); P.riding = null; P.x = b.truck.x; P.y = b.truck.y; out.push(G.helpPlace()); G.openMap(); out.push(G.helpPlace()); const none = G.helpNow() === null; G.closeMap();
+    return none && out.join() === 'utca,busz,vonat,auto,strand,terkep';
+  })());
+  check('súgó: H nyitja, Esc és H zárja; nyitva a játék áll, az E és az M nem csinál semmit; az alján a verzió és a dátum', (() => {
+    const mk = () => { const e = { style: {}, textContent: '', kids: [], appendChild(c) { this.kids.push(c); } }; return e; }, doc = global.document, ui = { ...G.helpUi }, S = World.spawnPoint(), key = (k) => { listeners.keydown({ key: k, preventDefault() {} }); listeners.keyup({ key: k }); };
+    global.document = { ...doc, createElement: mk };
+    try {
+      clear(); P.x = S.x; P.y = S.y; key('h'); const none = !G.helpOpen(); Object.assign(G.helpUi, { panel: mk(), body: mk(), title: mk() });
+      key('h'); const a = G.helpOpen() && G.helpUi.panel.style.display === 'flex' && G.helpUi.body.kids.length >= 5; key('m'); key('e'); const b = !G.mapOpen && !P.inHouse;
+      listeners.keydown({ key: 'ArrowRight', preventDefault() {} }); const x0 = P.x, y0 = P.y; for (let i = 0; i < 5; i++) { now += 40; rafCb(now); } const c = P.x === x0 && P.y === y0;
+      key('Escape'); const d = !G.helpOpen(); key('h'); key('H'); return none && a && b && c && d && !G.helpOpen() && /^Verzió: \d+\.\d+\.\d+ · Kiadva: 20\d\d\. [a-zíáéúőóüö]+ \d+\.$/.test(G.helpVersion());
+    } catch (e) { console.error(e); return false; } finally { global.document = doc; Object.assign(G.helpUi, ui); }
+  })());
+  clear(); Object.assign(P, was);
+}
 // ---- körforgalmak (ADR-0057) ----
 {
   const P = G.player, L = World.roundsIn(900, 900, 9000), was = { x: P.x, y: P.y, riding: P.riding, inHouse: P.inHouse }, c0 = G.worldClock;

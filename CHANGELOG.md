@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.53.0 – 2026-12-26
+
+- Súgó mindenütt: a sárga ? gomb (jobb felül) vagy a `H` billentyű nyitja. Megmutatja, mit csinál most az E, mi minden érhető el ott, ahol épp vagyunk, és hogyan kell irányítani; az alján a verzió és a kiadás napja áll. Amíg nyitva van, a játék megáll; csak a busz és a vonat megy tovább a menetrend szerint (ADR-0059).
+- Javítás: a konyhaasztalnál a „MIT ESZEL?” listából billentyűzettel (E) is lehet enni.
+
 ## 0.52.0 – 2026-12-26
 
 - Vonaton és buszon utazva róka, őz és nyulak ugranak elénk, és mindig időben elszaladnak (ADR-0058).

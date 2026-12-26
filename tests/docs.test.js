@@ -22,6 +22,8 @@ const cl = read('CHANGELOG.md'), vers = [...cl.matchAll(/^## (\d+)\.(\d+)\.(\d+)
 const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 check('a CHANGELOG verziói csökkenő sorrendben, ismétlődés nélkül állnak', vers.length > 5 && vers.every((x, i) => i === 0 || cmp(vers[i - 1].v, x.v) > 0));
 check('a CHANGELOG dátumai nem csökkennek visszafelé olvasva (a régebbi verzió dátuma ≤ az újabbé)', vers.every((x, i) => i === 0 || x.d <= vers[i - 1].d));
+const gv = /GAME_VERSION = '([\d.]+)', GAME_DATE = '([\d-]+)'/.exec(read('help.js'));
+check('a súgó verziója és dátuma (help.js) a CHANGELOG legfelső kiadása; a deploy.yml a kiadás napjára írja', !!gv && gv[1] === vers[0].v.join('.') && gv[2] === vers[0].d && read('.github/workflows/deploy.yml').includes("GAME_DATE = '[0-9-]*'"), gv && gv[1]);
 const newestAdr = Math.max(...nums), clText = cl;
 check('a legújabb ADR sorszáma szerepel a CHANGELOG-ban („ADR-00NN”)', new RegExp(`ADR-0*${newestAdr}\\b`).test(clText), 'ADR-' + newestAdr);
 

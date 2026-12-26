@@ -39,6 +39,7 @@ if (typeof global !== 'undefined') {
     snowCover, windInfo, checkTransitHits, gateAhead, drawCrossingGate, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
+    helpNow, helpPlace, helpRows, helpControls, HELP_PLACES, HELP_MENU, HELP_DOOR, helpOpen, openHelp, closeHelp, helpVersion, helpUi, vehicleNear, farmTarget,
     roundLayout, roundSolids, roundGoal, roundDetour, drawFountain, drawStatue, drawRound, drawRoundSign,
     RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideBind, rideViewSync, rvLandQuery, rideCamera,
     ridePathAt, rvSetCam, rvPt, rvPath, rvFill, rvSeg, rvBox, rvCol, rvSky, rideItems, drawRideView,

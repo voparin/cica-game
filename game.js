@@ -1756,10 +1756,11 @@ function saveEconomy() {
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
+  if (helpKey(e)) return;                                // a súgó (H / Esc); nyitva minden más parancs áll
   if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
   if (e.key === 'Escape' && player.pen && !mapOpen) { leavePen(); return; }   // Esc: ki a kifutóból
   if (mapOpen) { if (e.key === 'Escape') closeMap(); return; }   // nyitott térképnél nincs más parancs
-  if ((e.key === 'e' || e.key === 'E') && !keys._e) { keys._e = true; onUse(); }
+  if ((e.key === 'e' || e.key === 'E') && !keys._e && !e.repeat) { keys._e = true; onUse(); }
   if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
   if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && menuActive()) { if (e.repeat) { if (e.preventDefault) e.preventDefault(); keys[e.key] = true; return; }   // a lenyomva tartott nyíl nem lép
      menuNav(e.key === 'ArrowUp' ? -1 : 1); if (e.preventDefault) e.preventDefault(); }   // étteremben ülve a nyíl a menüt váltja
@@ -2116,6 +2117,16 @@ function checkTrafficHits(dt) {
   }
 }
 
+const boatExitSpot = v => World.nearestShore(v.x, v.y, BOAT_EXIT, (px, py) => vehicleReach(v, px, py) < BOAT_LAND);
+function vehicleNear() {                                  // a legközelebbi jármű a (fajtája szerinti) sugáron belül, amibe az E beszállna (a súgó is ezt olvassa)
+  if (player.isle) return null;
+  let best = null, bestD = Infinity;
+  for (const v of vehiclesIn(player.x, player.y, 200)) {
+    const d = vehicleReach(v, player.x, player.y);
+    if (d < bestD && d < (v.kind === 'csonak' ? BOAT_ENTER : ENTER_RANGE)) { bestD = d; best = v; }
+  }
+  return best;
+}
 function toggleVehicle() {
   if (player.inHouse) return;
   if (player.isle) return;                                // a szigeten a bicikli kikötve áll (az E-t a beachTarget kezeli)                             // házban nincs jármű
@@ -2124,7 +2135,7 @@ function toggleVehicle() {
     if (v.ped) { if (!landOnIsle(v)) endRental('A BICIKLI VISSZAMENT A MÓLÓHOZ'); return; }   // a bérelt vízibicikli: vissza a mólóhoz (ADR-0035)
     if (v.kind === 'csonak') {                            // csónakból csak a part közelében: a legközelebbi szabad parti pontra
       // csak olyan parti pontra szállunk ki, ahonnan a csónak (a testétől mérve) újra elérhető: a vehicleReach-csel, mint a beszállás
-      const s = World.nearestShore(v.x, v.y, BOAT_EXIT, (px, py) => vehicleReach(v, px, py) < BOAT_LAND);
+      const s = boatExitSpot(v);
       if (!s) { showMsg('Menj a partra a kiszálláshoz'); return; }
       v.speed = 0; setVehicleMoved(v.id, v); saveVehicles();   // a csónak a vízben marad, ahol van
       player.x = s.x; player.y = s.y; player.riding = null; navClear();
@@ -2137,11 +2148,7 @@ function toggleVehicle() {
     player.riding = null; navClear();
     return;
   }
-  let best = null, bestD = Infinity;                      // a legközelebbi jármű a (fajtája szerinti) sugáron belül
-  for (const v of vehiclesIn(player.x, player.y, 200)) {
-    const d = vehicleReach(v, player.x, player.y);
-    if (d < bestD && d < (v.kind === 'csonak' ? BOAT_ENTER : ENTER_RANGE)) { bestD = d; best = v; }
-  }
+  const best = vehicleNear();
   if (best) { best.speed = 0; best.angle = best.a; player.riding = best; navClear(); }
 }
 // koppintásos vezetés: a cél felé fordul (arányosan), gyorsít; ha a cél a fékezési távon belül van, fékez
@@ -2256,6 +2263,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
+  if (helpOpen()) return;
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
   if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
@@ -2293,7 +2301,7 @@ function onUse() {
       return;
     }
     if (r.room && r.room.furnished) {                    // otthon: kijárat / ágy / hűtő / asztal / szekrény
-      if (player.fridgeOpen) { menuConfirm(); return; }  // nyitott hűtő: a kijelölt sor
+      if (player.fridgeOpen || player.list) { menuConfirm(); return; }  // „MIT ESZEL?” lista / nyitott hűtő: a kijelölt sor
       if (player.sitting != null) { standUp(); return; }   // ül → feláll
       if (near(L.exit, 40)) { leaveHouse(); return; }
       if (Math.abs(player.ix - L.bed.x) < L.bed.w / 2 + 16 && Math.abs(player.iy - L.bed.y) < L.bed.h / 2 + 16) { player.inBed = true; player.sleepT = 0; if (familyHere(r) && familyAct(r.house.seed >>> 0, time, cycleClock()) === 'alszik') showMsg('ALSZOL A CSALÁDDAL'); return; }
@@ -2366,15 +2374,8 @@ function onUse() {
       if (menuActive()) { menuConfirm(); return; }
       if (near(L.exit, 40)) { leaveHouse(); return; }
       const F = farmLayout(r.rw, r.rh), seed = r.house.seed;
-      let best = null, bd = PLOT_RANGE;                    // a legközelebbi ágyás / állat / etető
-      const pick = (z, act) => { const d = edgeDist(z, player.ix, player.iy); if (d < bd) { bd = d; best = act; } };
-      F.plots.forEach((z, i) => pick(z, () => usePlot(seed, i)));
-      F.coop.forEach((z, i) => pick(z, () => useAnimal(seed, i)));
-      pick(F.stall, () => useAnimal(seed, 2));
-      F.hutch.forEach((z, i) => pick(z, () => useAnimal(seed, 3 + i)));
-      F.sheep.forEach((z, i) => pick(z, () => useAnimal(seed, 5 + i)));
-      pick(F.feed, useFeedBox);
-      if (best) best();
+      const t = farmTarget(F, player.ix, player.iy);       // a legközelebbi ágyás / állat / etető
+      if (t) { if (t.k === 'agyas') usePlot(seed, t.i); else if (t.k === 'allat') useAnimal(seed, t.i); else useFeedBox(); }
       return;
     }
     if (Math.hypot(player.ix - r.exit.x, player.iy - r.exit.y) < 40) leaveHouse();   // nem lakószoba
@@ -2649,6 +2650,13 @@ function workLayout(rw, rh, kind = 'iroda') {
 // a tanya elrendezése EGY forrásból (rajz + E + koppintás): balra 6 ágyás (3 × 2), jobbra a 2 tyúkól, az istálló és a takarmány-láda.
 // A szobával együtt nőnek, hogy kicsinyítve (telefonon) is ujjnyiak maradjanak
 const PLOT_RANGE = 30;      // az ágyás SZÉLÉTŐL ennyiről használható
+function farmTarget(F, px, py) {                         // a tanyán az E célja: { k: 'agyas' | 'allat' | 'lada', i } vagy null (az onUse és a súgó is ezt olvassa)
+  let best = null, bd = PLOT_RANGE;
+  const pick = (z, k, i) => { const d = edgeDist(z, px, py); if (d < bd) { bd = d; best = { k, i }; } };
+  F.plots.forEach((z, i) => pick(z, 'agyas', i)); F.coop.forEach((z, i) => pick(z, 'allat', i)); pick(F.stall, 'allat', 2);
+  F.hutch.forEach((z, i) => pick(z, 'allat', 3 + i)); F.sheep.forEach((z, i) => pick(z, 'allat', 5 + i)); pick(F.feed, 'lada', 0);
+  return best;
+}
 function farmLayout(rw, rh) {
   const pw = 98 + (rw - 520) * 0.2, ph = 90 + (rh - 380) * 0.3, gap = 12, plots = [];
   for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) plots.push({ x: 16 + pw / 2 + c * (pw + gap), y: r ? rh - 80 - ph / 2 : 30 + ph / 2, w: pw, h: ph });
@@ -5666,7 +5674,7 @@ function initAcctUi() {
   const el = (tag, css, txt) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (txt) e.textContent = txt; return e; };
   const btnCss = 'font:bold 15px sans-serif;padding:8px 12px;margin:4px 4px 0 0;border-radius:8px;border:0;background:#c7563f;color:#fff;cursor:pointer;touch-action:manipulation;';
   const inCss = 'display:block;width:100%;box-sizing:border-box;font:16px sans-serif;padding:8px;margin:6px 0;border-radius:6px;border:1px solid #888;';
-  const open = el('button', 'position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:5;font:bold 14px sans-serif;padding:6px 10px;border-radius:16px;border:2px solid rgba(255,255,255,.7);background:rgba(30,40,60,.6);color:#fff;touch-action:manipulation;');
+  const open = el('button', 'position:fixed;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:5;font:bold 14px sans-serif;padding:6px 10px;border-radius:16px;border:2px solid rgba(255,255,255,.7);background:rgba(30,40,60,.6);color:#fff;touch-action:manipulation;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
   const panel = el('div', 'display:none;position:fixed;top:calc(44px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:6;width:min(280px,calc(100vw - 16px));padding:12px;border-radius:12px;background:rgba(20,24,36,.95);color:#fff;font:14px sans-serif;');
   const title = el('div', 'font-weight:bold;margin-bottom:4px;'), info = el('div', 'color:#e8d9a0;min-height:18px;margin:4px 0;');
   const name = el('input', inCss), pass = el('input', inCss);
@@ -5679,6 +5687,7 @@ function initAcctUi() {
   const refresh = () => {
     const logged = !!acct.token;
     open.textContent = logged ? '👤 ' + acct.name + (acct.dirty || acct.inflight ? ' …' : ' ✓') : '👤 Belépés';
+    helpBtnPlace(open.offsetWidth);
     title.textContent = logged ? 'Belépve: ' + acct.name : 'Fiók – a pénzed, hűtőd megmarad';
     name.style.display = pass.style.display = bLogin.style.display = bReg.style.display = logged ? 'none' : 'block'; bOut.style.display = logged ? 'inline-block' : 'none';
     info.textContent = acct.pending ? 'Egy pillanat…' : acct.msg || (logged ? (acct.dirty || acct.inflight ? 'Mentés folyamatban…' : 'Minden elmentve') : '');
@@ -5755,7 +5764,7 @@ function frame(now) {
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
-  if (!mapOpen) {                                     // nyitott térképnél a játék áll (a hálózat él)
+  if (!mapOpen && !helpOpen()) {                      // nyitott térképnél / súgónál a játék áll (a hálózat él)
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
@@ -5766,6 +5775,7 @@ function frame(now) {
     checkTransitHits(dt);                              // sorompó, busz és vonat (ADR-0050)
     checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
   }
+  helpTick(dt);
   updateNet(dt);
   updateLeaves(dt);                                  // őszi falevelek / téli hópelyhek (csak képernyő)
   draw();
@@ -5778,6 +5788,7 @@ loadTimeFreeze();                                     // a megállított idő (a
 loadSnowmen();                                        // a téli hóemberek (csak az érvényesek)
 acctRestore();                                        // a mentett belépés (token); a kapcsolódáskor a szerver állásával egyeztet
 initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
+initHelpUi();                                         // a ❓ gomb és a súgó (csak böngészőben)
 if (typeof window !== 'undefined') window.addEventListener('pagehide', acctFlush);
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék
