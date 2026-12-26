@@ -291,6 +291,7 @@ function checkTransitHits(dt) {
 }
 function pushTransitItems(list, R) {
   const t = worldClock();
+  for (const q of World.transitAnimals(t, player.x, player.y, R)) list.push({ type: 'allat', wx: q.x, wy: q.y, a: q.a, kind: q.kind, moving: true, hop: q.hop, phase: q.k * 40, alpha: q.alpha, key: depthKey(q.x, q.y) });   // róka, őz, nyúl a vonat / busz előtt (ADR-0058)
   for (const L of transitLines()) {
     const bus = L.kind === 'bus';
     L.stops.forEach((st, idx) => {

@@ -123,5 +123,21 @@ check('a peron és az állomásépület nem ér a buszsávhoz, és a busz megál
   return bus.every((b) => b.path.every((p) => !inside(p, K.LANE_HW + 2)) && b.stops.every((q) => !inside({ x: q.x - Math.sin(q.a) * 44 * q.side, y: q.y + Math.cos(q.a) * 44 * q.side }, 10))); })));
 check('a sín és a buszsáv csak az átkelőkben ér egymáshoz', vonat.every((l) => l.path.every((p) => bus.every((b) => !b.path.some((q) => dist(p, q) < K.RAIL_HW + K.LANE_HW + 4) || rg.some((g) => !g.road && dist(g, p) < 160)))));
 
+// ---- vadak a vonat és a busz előtt (ADR-0058) ----
+{
+  const seen = {}, per = {}, kinds = new Set(), last = new Map(); let near = Infinity, road = 0, cross = Infinity, bad = 0, jump = 0, back = 0, still = 0, swap = 0;
+  for (let t = 1000; t < 1900; t += 0.05) for (const q of W.transitAnimals(t, 900, 900, 9000)) {
+    const id = q.id.split('|').slice(0, 4).join('|'), p = last.get(id); if (W.transitAt(q.line, q.n, t).at >= 0) still++; if (p && t - p.t < 0.2 && p.kind !== q.kind) swap++; if (!p || t - p.t > 0.2) per[q.line.id + q.n] = (per[q.line.id + q.n] || 0) + 1; else if (p.kind === q.kind && p.k < q.k && dist(p, q) > 40) jump++; last.set(id, { t, x: q.x, y: q.y, k: q.k, kind: q.kind });
+    kinds.add(q.kind); seen[q.kind] = 1; if (q.back) back = 1; if (![q.x, q.y, q.a, q.hop, q.alpha].every(Number.isFinite) || !(q.alpha >= 0 && q.alpha <= 1)) bad++; if (W.onRoad(q.x, q.y) || !W.inIsland(q.x, q.y)) road++;
+    const hl = q.line.kind === 'bus' ? 70 : 48; for (const c of W.transitCars(q.line, q.n, t)) { const dx = q.x - c.x, dy = q.y - c.y; near = Math.min(near, Math.hypot(Math.max(0, Math.abs(dx * Math.cos(c.a) + dy * Math.sin(c.a)) - hl), Math.max(0, Math.abs(-dx * Math.sin(c.a) + dy * Math.cos(c.a)) - 24))); }
+    if (Math.abs(q.k - 0.5) < 0.02) { const s = W.arcAt ? 0 : Math.min(...q.line.path.map((p) => dist(p, q))); cross = Math.min(cross, s); }
+  }
+  check(`vadak a pályán: róka, őz és nyúl is jön, van, amelyik visszafordul; minden járat elé ugrik (${Object.values(per).join('/')} 15 perc alatt)`, kinds.size === 3 && back === 1 && Object.keys(per).length === 8 && Object.values(per).every((n) => n >= 20));
+  check(`vadak a pályán: a jármű sosem éri el őket (legkisebb távolság ${near.toFixed(0)} px), a pályára kiérnek (${cross.toFixed(0)} px)`, near > 30 && cross < 25);
+  check(`vadak a pályán: nem futnak az úton vagy a tengerben (${road}), nem ugranak helyet (${jump}), véges értékek (${bad})`, road === 0 && jump === 0 && bad === 0);
+  check(`vadak a pályán: amíg a jármű megállóban áll, nincs előtte (megdermedt) állat (${still}), és futás közben nem változik át (${swap})`, still === 0 && swap === 0);
+  check('vadak a pályán: tiszta függvény, távoli helyen üres', JSON.stringify(W.transitAnimals(1234.5, 900, 900, 9000).map((q) => [q.x, q.y, q.kind])) === JSON.stringify(W.transitAnimals(1234.5, 900, 900, 9000).map((q) => [q.x, q.y, q.kind])) && W.transitAnimals(1234.5, 90000, 90000, 500).length === 0);
+}
+
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden busz- és vonatteszt rendben');
 process.exit(failed ? 1 : 0);

@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.52.0 – 2026-12-26
+
+- Vonaton és buszon utazva róka, őz és nyulak ugranak elénk, és mindig időben elszaladnak (ADR-0058).
+- Bolt: csak drága dolog (200 Ft-tól) lehet akciós, és olyan nem, ami már megvan. Ha kevés ilyen maradt, kevesebb plakát van.
+
 ## 0.51.0 – 2026-12-26
 
 - Körforgalmak: három országúti kereszteződésben és négy városban (Kisvölgy, Tölgyhely, Kisdomb, Mezőtelek). Középen működő szökőkút, évszakonként más színű virágágyás és négy állatszobor: cica, kapibara, ló, nyuszi. Éjjel a kút világít (ADR-0057).

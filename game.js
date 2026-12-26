@@ -1195,14 +1195,17 @@ const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött
 const fridges = {};                                  // houseSeed → { fajta: db }
 let earnAcc = 0;
 const isFood = n => typeof n === 'string' && Object.prototype.hasOwnProperty.call(FOODS, n);
-// ----- napi akció (ADR-0056): minden játékbeli napon és minden boltban más 4 áru olcsóbb; belépéskor rögzül (r.sale), vásárlás közben nem változik -----
+// ----- napi akció (ADR-0056): minden játékbeli napon és minden boltban más, legfeljebb 4 drága, még meg nem vett áru olcsóbb; belépéskor rögzül (r.sale), vásárlás közben nem változik -----
 const SALE_N = 4;
 const salePrice = p => Math.ceil(p * 0.6 / 10) * 10;   // −40%, tízesre felfelé: így egyik étel sem lesz olcsóbb, mint amennyiért a bolt visszaveszi
-function saleOf(seed, cyc) {                          // [{ id, old, price }]: egy élelmiszer, egy ruha és két holmi, külön részlegből; tiszta függvény
-  const day = Math.floor((Number.isFinite(cyc) ? cyc : 0) / World.C.DAY_LEN), season = World.seasonInfo(cyc).id;
-  const pick = (list, k) => list[Math.floor(World.rand01(day, seed % 100003, 700 + k) * list.length)];
-  const cats = [...new Set(DECOR_KEYS.map(k => DECOR[k].cat))], a = pick(cats, 0), b = pick(cats.filter(c => c !== a), 1);
-  return [pick(FOOD_SHELF.filter(n => inStock(n, season)), 2), pick(CLOTH_KEYS, 3), pick(furnKeys(a), 4), pick(furnKeys(b), 5)].slice(0, SALE_N).map(id => { const old = listPrice(id); return { id, old, price: salePrice(old) }; });
+const SALE_MIN = 200;                                  // csak drága holmi lehet akciós (Ft, rendes ár); étel sosem
+// [{ id, old, price }]: legfeljebb SALE_N ruha / holmi, ami drága és a játékosnak még nincs meg, lehetőleg más-más részlegből; tiszta függvény.
+// A sorrend a naptól és a bolttól függ, a birtokolt dolgoktól nem: ha egyet megvesz, a többi marad, és a következő lép a helyére.
+function saleOf(seed, cyc, owned = ownsWare) {
+  const day = Math.floor((Number.isFinite(cyc) ? cyc : 0) / World.C.DAY_LEN), cat = id => (isCloth(id) ? 'ruha' : DECOR[id].cat);
+  const all = [...CLOTH_KEYS, ...DECOR_KEYS].map((id, i) => ({ id, u: World.rand01(day, seed % 100003, 700 + i) })).filter(q => listPrice(q.id) >= SALE_MIN).sort((a, b) => a.u - b.u).map(q => q.id).filter(id => !owned(id));
+  const seen = new Set(), first = all.filter(id => !seen.has(cat(id)) && seen.add(cat(id)));
+  return [...first, ...all.filter(id => !first.includes(id))].slice(0, SALE_N).map(id => { const old = listPrice(id); return { id, old, price: salePrice(old) }; });
 }
 const saleNow = id => { const r = player.inHouse; return (r && r.sale && r.sale.find(q => q.id === id)) || null; };
 const listPrice = id => (isFood(id) ? FOODS : isCloth(id) ? CLOTHES : DECOR)[id].price;
@@ -3422,13 +3425,14 @@ function drawShop(ox, oy, rw, rh) {
 // a napi akció plakátjai a szoba mellett, a képernyő bal és jobb szélén (kettő-kettő); keskeny szélnél kisebbek, 56 px alatt elmaradnak (a polcon akkor is sárga az akciós áru)
 function salePosters(w, h, r) {                         // [{ x, y, w, h, i }]: egy forrás a rajznak és a koppintásnak
   const V = roomView(r), left = V.cx - r.rw * V.k / 2 - 8, right = w - (V.cx + r.rw * V.k / 2) - 8, top = 56, out = [];
-  if (!r.sale || menuActive()) return out;
+  if (!r.sale || !r.sale.length || menuActive()) return out;
   for (const [side, free] of [[0, left], [1, right]]) {
     const bottom = side && touchMode ? h - 108 : h - 40, fit = n => Math.min((bottom - top - 10 * (n - 1)) / n, (free - 14) * 1.35, 250);   // érintős módban jobb alul az E-gomb helye marad
     const n = fit(2) / 1.35 >= 60 ? 2 : 1, ph = fit(n), pw = ph / 1.35; if (pw < 56) continue;                                               // ha kettő nem fér olvashatóan, egy nagyobb van ott
     const x = side ? w - free / 2 - 4 : free / 2 + 4, gap = Math.min(24, bottom - top - 2 * ph), y0 = n > 1 ? (top + bottom) / 2 - ph - gap / 2 : (top + bottom - ph) / 2;
     for (let k = 0; k < n; k++) out.push({ x: x - pw / 2, y: y0 + k * (ph + gap), w: pw, h: ph, i: side * 2 + k });
   }
+  if (r.sale.length < SALE_N) { out.sort((a, b) => a.i % 2 - b.i % 2 || a.i - b.i); out.length = Math.min(out.length, r.sale.length); out.forEach((p, n) => { p.i = n; }); }   // kevés akció: felváltva balra-jobbra, kimaradó plakát nélkül
   return out;
 }
 const POSTER_COLORS = [['#ff8fb8', '#ffe3ee'], ['#5fc4e8', '#def4fc'], ['#8fd06a', '#e8f7dd'], ['#ffb347', '#fff0d6']];
@@ -4903,7 +4907,7 @@ function drawCity() {
     else if (e.type === 'sorompo') drawCrossingGate(sx, sy, e);
     else if (e.type === 'hoember') drawSnowman(sx, sy, e.s, e.melt, e.grow);
     else if (e.type === 'targy') drawItem(sx, sy, e.name);
-    else if (e.type === 'allat') drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared });
+    else if (e.type === 'allat') { if (e.alpha != null) ctx.globalAlpha = Math.max(0, Math.min(1, e.alpha)); drawAnimal(sx, sy, e.a, e.kind, e.color, { onTree: e.onTree, peeing: e.peeing, barking: e.barking, phase: e.phase, moving: e.moving, hop: e.hop, scared: e.scared }); ctx.globalAlpha = 1; }
     else if (e.type === 'car') {
       if (e.alpha != null) { ctx.save(); ctx.globalAlpha = e.alpha; drawCarSprite(sx, sy, e.a, e.color, e.name, e.model); ctx.restore(); }
       else drawCarSprite(sx, sy, e.a, e.color, e.name, e.model);

@@ -1950,6 +1950,44 @@
     const v = g.d ? (segS(line, g, Math.min(g.t1, ph + 0.05)) - segS(line, g, Math.max(g.t0, ph - 0.05))) / 0.1 : 0;
     return { x: p.x, y: p.y, a: p.a, at: g.stop, next, held: !g.d && g.stop < 0, dir: 1, u: s / line.len, wait, s, v };
   }
+  // --- vadak a vonat és a busz előtt (ADR-0058): róka, őz, nyúl átszalad a pályán; a jármű hátralévő távolsága vezérli, így sosem éri el őket ---
+  const HOP_H = 220, HOP_IN = 2.3, HOP_T = 0.65;          // a futás fél-hossza a pálya két oldalán (px); ennyi mp-cel a jármű eleje előtt indul, illetve ér középre (onnan megijedve, gyorsabban szalad el)
+  const hopMid = (line) => (line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2) + HOP_T * line.speed;   // ekkora távolságban (a jármű közepétől) ér az állat a pálya közepére
+  const hopReach = (line) => (line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2) + HOP_IN * line.speed;
+  const hopFree = (x, y, near) => inIsland(x, y, 30) && !isleOnRoad(x, y) && (near || !onTracks(x, y, 6)) && !inBeachSand(x, y, 10) && !isleCirclesIn(x, y, 6).length && !isleInWater(x, y, -10) && !isleTreesIn(x, y, 22).length && !isleHousesIn(x, y, 200).some((h) => Math.abs(x - h.x) < h.w / 2 + 16 && Math.abs(y - h.y) < h.h / 2 + 16);
+  // a pálya gap hosszú szakaszokra van osztva, mindegyiken legfeljebb egy hely: { s, x, y, a, side } vagy null. side: 0 = mindkét oldal szabad (átszalad), ±1 = csak az az oldal
+  // (kiugrik a pályára, és visszafut). Szakaszonként, csak akkor számoljuk, amikor jármű közelít (induláskor nem terhel).
+  const hopGap = (line) => (line.kind === 'bus' ? 1300 : 1600), hopCount = (line) => Math.floor(line.len / hopGap(line)), hopSpots = new Map();
+  function animalSpot(line, i) {
+    const key = line.id + '|' + i; if (hopSpots.has(key)) return hopSpots.get(key);
+    const reach = hopReach(line), rest = line.segs.filter((g) => !g.d).map((g) => mod(g.s0, line.len)), G = hopGap(line); let out = null, half = null;
+    for (let s = i * G; s < (i + 1) * G - 700 && !out; s += 60) {
+      if (rest.some((q) => mod(s - q, line.len) < reach + 5 || mod(q - s, line.len) < 260)) continue;   // közben nem állhat meg a jármű
+      const p = arcAt(line.path, line.cum, s), cam = arcAt(line.path, line.cum, mod(s - hopMid(line) - 130, line.len)), off = Math.atan2(p.y - cam.y, p.x - cam.x) - cam.a; if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.24) continue;   // a fülkéből (rideview.js RIDE_BACK) nézve a kép közepén legyen
+      const okOn = (m) => { for (let d = 0; d <= HOP_H; d += 20) for (const e of [0, -22, 22]) if (!hopFree(p.x - Math.sin(p.a) * d * m + Math.cos(p.a) * e, p.y + Math.cos(p.a) * d * m + Math.sin(p.a) * e, d < 60)) return false; return true; };
+      const a = okOn(1), b = okOn(-1); if (a && b) out = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: 0 }); else if ((a || b) && !half) half = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: a ? 1 : -1 });
+    }
+    out = out || half; hopSpots.set(key, out); return out;
+  }
+  // az épp futó állatok az (x, y) körüli r sugárban: [{ id, x, y, a, kind, hop, k (0..1), side, back, alpha, line, n (jármű) }]; tiszta függvény
+  function transitAnimals(t, x, y, r) {
+    const out = [];
+    for (const line of transit().lines) { const front = line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2, reach = hopReach(line), N = hopCount(line), G = hopGap(line);
+      for (let n = 0; n < line.fleet; n++) {
+        const v = transitAt(line, n, t); if (Math.hypot(v.x - x, v.y - y) > r + reach) continue;
+        const lap = Math.floor((t + line.phase + line.offs[n]) / line.period), i0 = Math.floor((v.s + front) / G), i1 = Math.floor((v.s + reach) / G), done = new Set();
+        for (let j = i0; j <= i1 + 1; j++) {
+          const s = mod(j * G, line.len), i = j * G < line.len ? j : Math.floor(s / G), q = i < N ? animalSpot(line, i) : null; if (!q || done.has(i)) continue; done.add(i);
+          const D = mod(q.s - v.s, line.len); if (D >= reach || D <= front) continue;
+          const sh = strHash(line.id) + i * 131 + n * 17, u = rand01(sh, lap, 94), kind = u < 0.4 ? 'nyul' : u < 0.7 ? 'oz' : 'roka', back = q.side !== 0, side = q.side || (rand01(sh, lap, 95) < 0.5 ? 1 : -1), c = hopMid(line), k = D > c ? 0.5 * (reach - D) / (reach - c) : 1 - 0.5 * (D - front) / (c - front), tx = Math.cos(q.a), ty = Math.sin(q.a);
+          for (let m = 0; m < (kind === 'nyul' ? 2 : 1); m++) {   // a nyulak párban ugrálnak
+            const ZF = 6 * Math.PI, w = back ? Math.abs(2 * k - 1) : 2 * k - 1, dir = back && k < 0.5 ? -1 : 1, lat = side * (HOP_H * w + (back ? m * 26 : -m * 34)), al = kind === 'nyul' ? 14 * Math.sin(ZF * k + m) + m * 16 : 0, dl = 2 * HOP_H * side * dir, da = kind === 'nyul' ? 14 * ZF * Math.cos(ZF * k + m) : 0;
+            out.push({ id: `${line.id}|${i}|${n}|${m}|${lap}`, x: q.x - ty * lat + tx * al, y: q.y + tx * lat + ty * al, a: Math.atan2(dl * tx + da * ty, -dl * ty + da * tx), kind, moving: true, hop: kind === 'oz' ? Math.abs(Math.sin(Math.PI * k * 2 * HOP_H / 90)) : kind === 'nyul' ? 0.5 * Math.abs(Math.sin(ZF * 1.5 * k + m)) : 0, k, side, back, alpha: Math.min(1, k * 8, (1 - k) * 8), line, n });
+          }
+        }
+      } }
+    return out;
+  }
   // a szerelvény kocsijai hátulról előre: [{ x, y, a, loco }] – mindegyik a sínen, a két forgóváza közti húr irányában
   function transitCars(line, k, t) {
     const { s } = transitAt(line, k, t), out = [], P = TRANSIT.CAR_LEN + TRANSIT.CAR_GAP, B = line.kind === 'bus' ? 45 : 32;
@@ -2090,7 +2128,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal: isleCrossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd, roundsIn, roundsOn, roundPath,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd, roundsIn, roundsOn, roundPath, animalSpot, transitAnimals,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

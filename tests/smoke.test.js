@@ -4840,23 +4840,32 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
   const E = G, P = G.player, shop = World.townsOnIsland().flatMap((t) => World.housesIn(t.x, t.y, t.r + 300)).find((h) => h.type === 'bolt'), D = World.C.DAY_LEN;
   const clr = (o) => { for (const k of Object.keys(o)) delete o[k]; };
   const test = (name, f) => { const keep = [P.money, { ...P.bag }, { ...E.wardrobe }, { ...E.wear }, { ...E.decor.own }]; let ok = false; try { if (P.inHouse) E.leaveHouse(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } if (P.inHouse) E.leaveHouse(); P.money = keep[0]; [P.bag, E.wardrobe, E.wear, E.decor.own].forEach((o, i) => { clr(o); Object.assign(o, keep[i + 1]); }); P.x = SP.x; P.y = SP.y; check(name, ok); };
-  test('akció: naponta 4 különböző, a polcon lévő áru, olcsóbb a rendesnél; egy napon belül állandó, másnap és másik boltban más; nem lehet nyereséggel visszaadni', () => {
-    const sets = new Set(); for (let d = 0; d < 60; d++) {
-      const a = E.saleOf(shop.seed, d * D + 1), shelf = new Set(E.shopLayout(800, 580, World.seasonInfo(d * D + 1).id).goods.map((g) => g.name)); if (JSON.stringify(a) !== JSON.stringify(E.saleOf(shop.seed, d * D + D - 1)) && World.seasonInfo(d * D + 1).id === World.seasonInfo(d * D + D - 1).id) return false;
-      if (a.length !== 4 || new Set(a.map((q) => q.id)).size !== 4 || !a.every((q) => shelf.has(q.id) && q.price < q.old && q.price > 0 && q.price % 10 === 0 && !(E.SELL_PRICE[q.id] >= q.price))) return false; sets.add(a.map((q) => q.id).join()); }
-    return sets.size > 40 && E.saleOf(shop.seed + 1, 1).map((q) => q.id).join() !== E.saleOf(shop.seed, 1).map((q) => q.id).join() && Object.keys(E.SELL_PRICE).every((k) => E.salePrice(E.FOODS[k].price) > E.SELL_PRICE[k]);
+  const none = () => false;
+  test('akció: naponta 4 különböző, a polcon lévő, drága (≥ 200 Ft) ruha vagy holmi, sosem étel; egy napon belül állandó, másnap és másik boltban más', () => {
+    const sets = new Set(), ids = (...a) => E.saleOf(...a).map((q) => q.id).join(); for (let d = 0; d < 60; d++) {
+      const a = E.saleOf(shop.seed, d * D + 1, none), shelf = new Set(E.shopLayout(800, 580, World.seasonInfo(d * D + 1).id).goods.map((g) => g.name)); if (JSON.stringify(a) !== JSON.stringify(E.saleOf(shop.seed, d * D + D - 1, none))) return false;
+      if (a.length !== 4 || new Set(a.map((q) => q.id)).size !== 4 || !a.every((q) => shelf.has(q.id) && !(q.id in E.FOODS) && q.old >= 200 && q.price < q.old && q.price > 0 && q.price % 10 === 0)) return false; sets.add(a.map((q) => q.id).join()); }
+    return sets.size > 40 && ids(shop.seed + 1, 1, none) !== ids(shop.seed, 1, none);
   });
-  test('akció: a pénztárnál pontosan az akciós ár fogy (étel ×2, ruha, holmi), a boltból kilépve nincs akció', () => {
-    E.enterHouse(shop); const r = P.inHouse, S = r.sale; P.money = 5000; clr(E.wardrobe); clr(E.wear); clr(E.decor.own); clr(P.bag); let sum = 0;
-    for (const q of S) { if (!E.basketAdd(q.id)) return false; sum += q.price; } E.basketAdd(S[0].id); sum += S[0].price; if (E.basketTotal() !== sum) return false;
-    const c = E.checkout(); if (!c.ok || P.money !== 5000 - sum || P.bag[S[0].id] !== 2 || !E.wardrobe[S[1].id] || !E.decor.own[S[2].id] || !E.decor.own[S[3].id]) return false;
+  test('akció: ami már megvan, az nem akciós; a megvett helyére másik lép, a többi marad; ha elfogy, kevesebb a plakát, végül nincs', () => {
+    clr(E.wardrobe); clr(E.wear); clr(E.decor.own); const cyc = 5 * D + 1, all = E.saleOf(shop.seed, cyc).map((q) => q.id), have = new Set(), sizes = [];
+    for (let n = 0; n < 40; n++) { const S = E.saleOf(shop.seed, cyc, (id) => have.has(id)); sizes.push(S.length); if (S.some((q) => have.has(q.id))) return false; if (!S.length) break; have.add(S[0].id); }
+    if (sizes[0] !== 4 || sizes[sizes.length - 1] !== 0 || sizes.some((s, i) => i && s > sizes[i - 1])) return false;
+    const own = (id) => { (id in E.CLOTHES ? E.wardrobe : E.decor.own)[id] = true; }; own(all[0]); const next = E.saleOf(shop.seed, cyc).map((q) => q.id); if (next.includes(all[0]) || !all.slice(1).every((id) => next.includes(id))) return false;
+    const L = [...have]; for (const id of L.slice(0, -2)) own(id); E.enterHouse(shop); const r = P.inHouse, two = E.salePosters(1280, 720, r); E.drawInterior(); if (r.sale.length !== 2 || two.map((p) => p.i).join() !== '0,1' || !(two[0].x < 400 && two[1].x > 800) || E.salePosters(844, 390, r).length !== 2) return false;
+    E.leaveHouse(); L.forEach(own); E.enterHouse(shop); E.drawInterior(); return P.inHouse.sale.length === 0 && E.salePosters(1280, 720, P.inHouse).length === 0;
+  });
+  test('akció: a pénztárnál pontosan az akciós ár fogy, a boltból kilépve nincs akció', () => {
+    clr(E.wardrobe); clr(E.wear); clr(E.decor.own); E.enterHouse(shop); const S = P.inHouse.sale; P.money = 9000; let sum = 0;
+    for (const q of S) { if (!E.basketAdd(q.id)) return false; sum += q.price; } if (S.length !== 4 || E.basketTotal() !== sum) return false;
+    const c = E.checkout(); if (!c.ok || P.money !== 9000 - sum || !S.every((q) => E.wardrobe[q.id] || E.decor.own[q.id])) return false;
     E.leaveHouse(); return S.every((q) => E.priceOf(q.id) === q.old);
   });
   test('akció: a plakátok minden képernyőn láthatók, nem fedik a szobát, egymást, az E-gombot; koppintásra a jó áruhoz visznek', () => {
     const sep = (a, b) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
     try {
       for (const touch of [false, true]) for (const [w, h] of [[1280, 720], [1024, 768], [844, 390], [568, 320]]) {
-        G.setTouchMode(touch); window.innerWidth = w; window.innerHeight = h; G.resize(); E.enterHouse(shop); const r = P.inHouse, V = E.roomView(r), L = E.salePosters(w, h, r), room = { x: V.cx - r.rw * V.k / 2, y: V.cy - r.rh * V.k / 2, w: r.rw * V.k, h: r.rh * V.k };
+        G.setTouchMode(touch); window.innerWidth = w; window.innerHeight = h; G.resize(); clr(E.wardrobe); clr(E.decor.own); E.enterHouse(shop); const r = P.inHouse, V = E.roomView(r), L = E.salePosters(w, h, r), room = { x: V.cx - r.rw * V.k / 2, y: V.cy - r.rh * V.k / 2, w: r.rw * V.k, h: r.rh * V.k };
         if (L.length < 3 || !L.every((p) => p.w >= 56 && p.x >= 0 && p.x + p.w <= w && p.y >= 50 && p.y + p.h <= h - 30 && sep(p, room)) || !L.every((p, i) => L.every((o, j) => i === j || sep(p, o)))) { console.error(w, h, touch, JSON.stringify(L)); return false; }
         if (touch && !L.every((p) => sep(p, { x: w - 100, y: h - 100, w: 100, h: 100 }))) return false;
         E.drawInterior();
@@ -4872,6 +4881,22 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
 
 // --- fordulók (ADR-0054): rajz és a belső nézet nagyobb autó-köre ---
 check('a fordulók rajza hibátlanul lefut, és a buszról / vonatról nézve nagyobb körben élnek az autók', (() => { try { const T = World.turnsIn(1500, 1500, 9000), x = G.player.x, y = G.player.y; for (const t of T) { G.player.x = t.x; G.player.y = t.y; G.drawTurn(t); } G.player.x = x; G.player.y = y; const a = G.trafficViewR(), rd = G.player.ride, st = World.transit().lines[0]; G.player.ride = { line: st, k: 0 }; const b = G.trafficViewR(); G.player.ride = rd; return T.length > 20 && a < 2400 && b === 2400; } catch (e) { console.error(e); return false; } })());
+// ---- vadak a vonat és a busz előtt (ADR-0058) ----
+check('vadak a pályán: vonaton és buszon utazva is a kép elé kerülnek (rajzlista, belső nézet), és a rajzuk hibátlan', (() => {
+  const P = G.player, was = { x: P.x, y: P.y, ride: P.ride, inHouse: P.inHouse, riding: P.riding }, c0 = G.worldClock;
+  try {
+    P.inHouse = null; P.riding = null;
+    return ['vonat', 'bus'].every((kind) => { const L = World.transit().lines.find((l) => l.kind === kind); for (let t = 1000; t < 1600; t += 0.5) { const v = World.transitAt(L, 0, t); if (!World.transitAnimals(t, v.x, v.y, 600).some((q) => q.line === L && q.n === 0 && q.k > 0.4 && q.k < 0.6)) continue;
+      G.setWorldClock(() => t); P.x = v.x; P.y = v.y; P.ride = { line: L, k: 0 }; const n = G.buildDrawList().filter((e) => e.type === 'allat' && e.alpha != null).length; G.drawRideView(); const m = G.rideItems().filter((o) => o.e.type === 'allat' && o.e.alpha != null).length; G.drawRideView(); P.ride = null; G.drawCity(); return n > 0 && m > 0; } return false; });
+  } catch (e) { console.error(e); return false; } finally { Object.assign(P, was); G.setWorldClock(c0); }
+})());
+check('vadak a pályán: a belső nézetben az állat a saját átlátszóságával rajzolódik, és utána a többi dolog nem lesz átlátszó', (() => {
+  const P = G.player, was = { x: P.x, y: P.y, ride: P.ride, inHouse: P.inHouse }, L = World.transit().lines[0], fill = ctxStub.fill, v = World.transitAt(L, 0, 300);
+  try {
+    P.inHouse = null; P.x = v.x; P.y = v.y; P.ride = { line: L, k: 0 }; G.drawRideView(); let al = []; ctxStub.fill = function () { al.push(ctxStub.globalAlpha); };
+    return [300, 1300].every((d) => ['nyul', 'oz', 'roka'].every((kind) => { al = []; ctxStub.globalAlpha = 1; G.RIDE_DRAW.allat({ type: 'allat', kind, wx: G.RV.x + G.RV.c * d, wy: G.RV.y + G.RV.s * d, a: 0, moving: true, hop: 0.5, alpha: 0.1 }, d); return al.length > 3 && al[al.length - 1] === 0.1 && ctxStub.globalAlpha === 1; }));
+  } catch (e) { console.error(e); return false; } finally { ctxStub.fill = fill; ctxStub.globalAlpha = 1; Object.assign(P, was); }
+})());
 // ---- körforgalmak (ADR-0057) ----
 {
   const P = G.player, L = World.roundsIn(900, 900, 9000), was = { x: P.x, y: P.y, riding: P.riding, inHouse: P.inHouse }, c0 = G.worldClock;

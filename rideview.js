@@ -478,8 +478,10 @@ const RV_BEASTS = {
   nyul: { L: 14.4, w: 8.1, leg: 3.6, h: 9, neck: 0.9, head: 6.3, ear: 9.9, col: '#b9a58c', tail: '#ffffff' }, kutya: { L: 27.9, w: 9.8, leg: 10.7, h: 9.8, neck: 4.9, head: 7.4, ear: 4.1, col: '#b07a45', tail: null }, macska: { L: 24, w: 9, leg: 9, h: 9, neck: 3, head: 8, ear: 4, col: '#8a8f98', tail: null },
 };
 function rvBeast(kind, e, d) {
-  const B = hasOwn(RV_BEASTS, kind) ? RV_BEASTS[kind] : RV_BEASTS.kutya, col = e.color || B.col, x = e.wx, y = e.wy, a = e.a || 0, z0 = (e.onTree ? 44 : 0) + (Number.isFinite(e.hop) ? Math.abs(e.hop) : 0), hl = B.L / 2, hw = B.w / 2, zt = B.leg + B.h, sw = e.moving ? Math.sin(time * 9) * B.leg * 0.3 : 0, lw = Math.max(1.6, B.w * 0.13), hx = hl + B.head * 0.55, hz = z0 + zt + B.neck;
+  const B = hasOwn(RV_BEASTS, kind) ? RV_BEASTS[kind] : RV_BEASTS.kutya, col = e.color || B.col, x = e.wx, y = e.wy, a = e.a || 0, z0 = (e.onTree ? 44 : 0) + (Number.isFinite(e.hop) ? Math.min(1, Math.abs(e.hop)) * (kind === 'oz' ? 34 : 20) : 0), hl = B.L / 2, hw = B.w / 2, zt = B.leg + B.h, sw = e.moving ? Math.sin(time * 9) * B.leg * 0.3 : 0, lw = Math.max(1.6, B.w * 0.13), hx = hl + B.head * 0.55, hz = z0 + zt + B.neck;
+  const al = e.alpha != null ? Math.max(0, Math.min(1, e.alpha)) : 1; ctx.globalAlpha = al;
   if (!e.onTree) rvShadow(x, y, a, hl - 3, hw - 3, d);
+  ctx.globalAlpha = al;                                  // az árnyék 1-re állítja
   const leg = (lx, ly, s) => [lx + s - lw, lx + s + lw, ly - lw, ly + lw, z0, z0 + B.leg + 2, mixHex(rvHex(col), '#201810', 0.25)], q = hl * 0.74, r = hw * 0.62, dark = mixHex(rvHex(col), '#201810', 0.35);
   const L = [leg(q, r, sw), leg(q, -r, -sw), leg(-q, r, -sw), leg(-q, -r, sw), [-hl, hl, -hw, hw, z0 + B.leg, z0 + zt, col], [hx - B.head * 0.7, hx + B.head * 0.75, -B.head * 0.5, B.head * 0.5, hz - B.head * 0.75, hz + B.head * 0.3, col], [hx + B.head * 0.7, hx + B.head * 1.2, -B.head * 0.3, B.head * 0.3, hz - B.head * 0.7, hz - B.head * 0.15, dark]];
   for (const k of [-1, 1]) L.push([hx + B.head * 0.3, hx + B.head * 0.55, k * B.head * 0.5 - 0.5, k * B.head * 0.5 + 0.5, hz - B.head * 0.15, hz + B.head * 0.1, '#14100c']);   // szemek
@@ -488,6 +490,7 @@ function rvBeast(kind, e, d) {
   L.push(B.bushy ? [-hl - 20, -hl, -4, 4, z0 + B.leg + 1, z0 + B.leg + 9, col] : [-hl - 3, -hl, -1.8, 1.8, z0 + zt - B.h * 0.9, z0 + zt - 1, B.tail || col]);
   if (B.spot) L.push([-hl * 0.6, -hl * 0.05, -hw - 0.3, hw + 0.3, z0 + B.leg + B.h * 0.35, z0 + zt + 0.3, B.spot], [hl * 0.3, hl * 0.7, -hw - 0.3, hw + 0.3, z0 + B.leg + B.h * 0.2, z0 + B.leg + B.h * 0.8, B.spot]);
   rvBoxes(x, y, a, L, d);
+  ctx.globalAlpha = 1;
 }
 const rvHex = (c) => '#' + (16777216 + rvRgb(c)).toString(16).slice(1);
 function rvPerson(e, d) {                                // álló alak: cipő, láb, ruha, karok, fej hajjal; az arc csak felénk nézve látszik
