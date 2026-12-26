@@ -12,9 +12,9 @@ git branch -f main "$BRANCH" 2>/dev/null
 echo "Tolva: $HEAD_SHORT"
 live() { curl -s https://voparin.github.io/cica-game/ | grep -o 'world.js?v=[a-z0-9]\{7\}' | sed 's/.*=//'; }
 retried=0
-for i in $(seq 1 40); do
-  sleep 15
-  line="$(timeout 30 gh run list --limit 1 2>/dev/null)"
+for i in $(seq 1 60); do
+  sleep 10
+  line="$(timeout 30 gh run list --commit "$(git rev-parse HEAD)" --limit 1 2>/dev/null)"
   status="$(echo "$line" | cut -f1)"; concl="$(echo "$line" | cut -f2)"
   if [ "$status" = "completed" ]; then
     if [ "$concl" = "success" ]; then

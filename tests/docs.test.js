@@ -37,6 +37,9 @@ for (const s of scripts) {
 check('az index.html script-sorrendje: world.js < traffic.js < game.js (a game.js az utolsó)', (() => { const o = scripts.map((x) => x); const i = (f) => o.indexOf(f); return i('world.js') >= 0 && i('world.js') < i('traffic.js') && i('traffic.js') < i('game.js') && i('game.js') === o.length - 1; })());
 check('a deploy.yml futtatja az összes tests/*.test.js-t', fs.readdirSync(path.join(root, 'tests')).filter((f) => f.endsWith('.test.js')).every((f) => wf.includes('tests/' + f)), '');
 
+{ const P = [...wf.matchAll(/WORLD_PART=(\d)\/(\d) node tests\/world\.test\.js/g)].map((m) => [+m[1], +m[2]]), n = P.length ? P[0][1] : 0;
+  check('a deploy.yml a világ-teszt minden részét futtatja (WORLD_PART 1/n … n/n), és a publikálás a tesztekre vár', n >= 2 && P.length === n && P.every((p) => p[1] === n) && new Set(P.map((p) => p[0])).size === n && P.every((p) => p[0] >= 1 && p[0] <= n) && /\n  deploy:\n    needs: test\n/.test(wf)); }
+
 // --- CLAUDE.md: a felsorolt fájlok léteznek ---
 const md = read('CLAUDE.md'), listed = [...md.matchAll(/^\| `([^`|]+)`/gm)].flatMap((m) => m[1].split(/`, `/)).filter((f) => /\.(js|html|md|yml)$|^Dockerfile$/.test(f));
 const gone = listed.filter((f) => !fs.existsSync(path.join(root, f)) && !fs.existsSync(path.join(root, f.replace(/^\.github\/workflows\//, '.github/workflows/'))));

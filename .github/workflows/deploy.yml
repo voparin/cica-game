@@ -15,8 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # a tesztek külön gépeken, egyszerre futnak (egymás idejét nem rontják); a publikálás csak akkor indul, ha MIND sikeres
   test:
+    name: Teszt – ${{ matrix.nev }}
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { nev: "világ 1/3", parancs: "WORLD_PART=1/3 node tests/world.test.js" }
+          - { nev: "világ 2/3", parancs: "WORLD_PART=2/3 node tests/world.test.js" }
+          - { nev: "világ 3/3", parancs: "WORLD_PART=3/3 node tests/world.test.js" }
+          - { nev: "füstteszt", parancs: "node tests/smoke.test.js" }
+          - { nev: "forgalom", parancs: "node tests/traffic.test.js" }
+          - { nev: "busz, vonat, szerver, dokumentáció", parancs: "node --check server.js && node tests/docs.test.js && node tests/transit.test.js && node tests/server.test.js" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,18 +35,8 @@ jobs:
           node-version: 22
       - name: Szintaxis-ellenőrzés
         run: node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check rounds.js && node --check help.js && node --check bag.js
-      - name: Világ-teszt (generátor)
-        run: node tests/world.test.js
-      - name: Dokumentáció- és kiadás-összhang teszt
-        run: node tests/docs.test.js
-      - name: Forgalom-teszt (szimuláció)
-        run: node tests/traffic.test.js
-      - name: Busz-, vonat- és átkelőteszt
-        run: node tests/transit.test.js
-      - name: Füstteszt
-        run: node tests/smoke.test.js
-      - name: Szerverteszt (többjátékos mód)
-        run: node --check server.js && node tests/server.test.js
+      - name: Teszt
+        run: ${{ matrix.parancs }}
 
   deploy:
     needs: test
