@@ -23,6 +23,7 @@ function fakeWorld(opts = {}) {
     lightsIn: (x, y, r) => lights.filter((l) => Math.hypot(l.x - x, l.y - y) <= r),
     crossingsIn: (x, y, r) => crossings.filter((c) => Math.hypot(c.x - x, c.y - y) <= r),
     crossingAnimal: opts.animal || (() => null),
+    roundsOn: () => [], roundsIn: () => [],              // a kamu utakon nincs körforgalom (ADR-0057)
     gatesIn: () => opts.gates || [], gateState: opts.gateState || World.gateState,
   });
 }
@@ -442,6 +443,46 @@ const withObs = (v, obstacles) => Object.assign({}, v, { obstacles });
   { const sp = World.spawnPoint(), n = (max) => { const sim = Traffic.create(World); let m = 0; run(sim, 0, 60, { ...view(sp.x, sp.y, 2400), max }, () => { m = Math.max(m, sim.cars.length); }); return m; }, a = n(0), b = n(24); check(`(n) a belső nézet nagyobb körében több autó lehet: ${a} ≤ ${C.MAX_CARS}, ${b} ≤ 24`, a <= C.MAX_CARS && b > C.MAX_CARS && b <= 24); }
   let lost = 0; for (const F of T.slice(0, 8)) { const sim = Traffic.create(World), seen = new Map(), v = view(F.x, F.y, 1100); run(sim, 5, 60, v, () => { const now = new Set(sim.cars.map((c) => c.id)); for (const [id, q] of seen) if (!now.has(id) && Math.hypot(q.x - F.x, q.y - F.y) < 0.9 * v.r) lost++; seen.clear(); for (const c of sim.cars) seen.set(c.id, { x: c.x, y: c.y }); }); }
   check(`(n) élő forgalomban a fordulók körül egy autó sem tűnik el a látótéren belül (${lost})`, lost === 0);
+}
+
+// --- (o) körforgalom (ADR-0057) ---
+{
+  const L = World.roundsIn(900, 900, 9000), K = [L.find((R) => !R.town), L.find((R) => R.town)];
+  const cor = (o) => [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [o.x + Math.cos(o.a) * 56 * i - Math.sin(o.a) * 24 * j, o.y + Math.sin(o.a) * 56 * i + Math.cos(o.a) * 24 * j]);
+  const over = (A, B) => { let m = Infinity; const a = cor(A), b = cor(B); for (const q of [A.a, A.a + Math.PI / 2, B.a, B.a + Math.PI / 2]) { const p = (c) => c.map((k) => k[0] * Math.cos(q) + k[1] * Math.sin(q)), x = p(a), y = p(b); m = Math.min(m, Math.max(...x) - Math.min(...y), Math.max(...y) - Math.min(...x)); } return m; };
+  // minden körben, a valódi parkolókkal, illetve egy a kar mellett / a kijáratban álló autóval sem ragad be a forgalom
+  const slots = (R) => World.vehicleSlotsIn(R.x, R.y, 1500).map((q) => ({ id: q.id, x: q.x, y: q.y, a: q.a, hl: q.kind === 'lo' ? 45 : 60, hw: q.kind === 'lo' ? 18 : 30 }));
+  const at = (R, k, d, o) => { const a = R.arms[k].ang; return [{ id: 'p', x: R.x + Math.cos(a) * d - Math.sin(a) * o, y: R.y + Math.sin(a) * d + Math.cos(a) * o, a, hl: 60, hw: 30 }]; };
+  const beside = (R, k, da, d) => { const a = R.arms[k].ang + da; return [{ id: 'p', x: R.x + Math.cos(a) * (R.r + d), y: R.y + Math.sin(a) * (R.r + d), a: a + Math.PI / 2, hl: 60, hw: 30 }]; };   // a füvön, két kar között
+  for (const [name, obs] of [['parkolókkal', slots], ['kijáratban álló autóval', (R) => at(R, 0, R.r + 70, 28)], ['bejáratban álló autóval', (R) => at(R, 1, R.r + 130, -28)],
+    ['mellette álló autóval (1)', (R, n) => slots(R).concat(beside(R, n % 4, 0.5, 56))], ['mellette álló autóval (2)', (R, n) => slots(R).concat(beside(R, (n + 1) % 4, 0.78, 44))], ['mellette álló autóval (3)', (R, n) => slots(R).concat(beside(R, (n + 2) % 4, 1, 70))]]) {
+    let worst = 0, few = Infinity, late = Infinity, jump = 0;
+    for (const R of L) {
+      const sim = Traffic.create(World), st = new Map(), prev = new Map(), v = { ...view(R.x, R.y, 1100), obstacles: obs(R, L.indexOf(R)) }; let n = 0, last = 0, k = 0;
+      run(sim, 0, 120, v, () => { k++; for (const c of sim.cars) { const p = prev.get(c.id), d = Math.hypot(c.x - R.x, c.y - R.y); if (d < R.r + 60) { const w = c.speed < 1 ? (st.get(c.id) || 0) + DT : 0; st.set(c.id, w); if (d < R.r + 20) worst = Math.max(worst, w); if (p && Math.hypot(c.x - p.x, c.y - p.y) > c.speed * DT + 8) jump++; } if (p && p.road !== R.id && c.road === R.id) { n++; last = k * DT; } prev.set(c.id, { x: c.x, y: c.y, road: c.road }); } });
+      few = Math.min(few, n); late = Math.min(late, last);
+    }
+    check(`(o) mind a ${L.length} kör ${name}: folyamatos a forgalom (legkevesebb behajtás ${few}, az utolsó ${late.toFixed(0)}. mp, leghosszabb állás a körben ${worst.toFixed(0)} mp, ugrás ${jump})`, few >= 10 && late > 90 && worst < 25 && jump === 0);
+  }
+  for (const R of K) {
+    const sim = Traffic.create(World), name = R.town || 'országút', prev = new Map(); let through = 0, isle = 0, jump = 0, lost = 0, pairs = 0, fast = 0; const outs = new Set();
+    run(sim, 5, 125, view(R.x, R.y, 1100), () => {
+      const now = new Set(); for (const c of sim.cars) { now.add(c.id); const p = prev.get(c.id), d = Math.hypot(c.x - R.x, c.y - R.y); if (d < R.isle + 20) isle++; if (c.road === R.id && c.speed > C.ROUND_SPEED + 40) fast++; if (p && d < R.r + 200 && Math.hypot(c.x - p.x, c.y - p.y) > 10) jump++; if (p && p.road === R.id && c.road !== R.id) { through++; outs.add(c.road); } prev.set(c.id, { x: c.x, y: c.y, road: c.road }); }
+      for (const [k, p] of prev) if (!now.has(k)) { if (Math.hypot(p.x - R.x, p.y - R.y) < 1000) lost++; prev.delete(k); }
+      const N = sim.cars.filter((c) => Math.hypot(c.x - R.x, c.y - R.y) < R.r + 40); for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) if (over(N[i], N[j]) > 14) pairs++;
+    });
+    check(`(o) ${name}: az autók áthaladnak (${through}), több irányba (${outs.size}), a szigetre nem hajtanak (${isle}), lassítanak (${fast})`, through >= 25 && outs.size >= 3 && isle === 0 && fast === 0);
+    check(`(o) ${name}: nincs ugrás (${jump}), eltűnés (${lost}), összeérő autó (${pairs} képkocka)`, jump === 0 && lost === 0 && pairs <= 120);
+    // elsőbbség: a körben haladó előtt a behajtó megáll, utána továbbmegy
+    const V3 = view(R.x, R.y, 3000), s2 = Traffic.create(World, { autoSpawn: false }), q0 = R.arms[0].roads[0], q1 = R.arms[1].roads[0], put = (q, d) => s2.spawn(q.id, q.s + q.out * d, -q.out); s2.step(DT, 0, V3); const a = put(q1, 260), b = put(q0, 330); let both = 0, done = new Set();
+    run(s2, 0, 25, view(R.x, R.y, 3000), () => { const A = byId(s2, a.id), B = byId(s2, b.id); if (A && B && over(A, B) > 6) both++; for (const c of [A, B]) if (c && c.road === R.id) done.add(c.id); });
+    check(`(o) ${name}: két érkező autó egymás után, érintkezés nélkül jut át`, both === 0 && done.size === 2);
+    // álló jármű a körben: nem hajt bele senki, és amikor elmegy, megindulnak
+    const s3 = Traffic.create(World, { autoSpawn: false }); s3.step(DT, 0, V3); const m = R.arms[0].ang + 0.5, o = { id: 'o', x: R.x + Math.cos(m) * R.rho, y: R.y + Math.sin(m) * R.rho, a: m, hl: 60 }, e = s3.spawn(q1.id, q1.s + q1.out * 420, -q1.out); let hit = 0, in3 = 0;
+    run(s3, 0, 5, { ...view(R.x, R.y, 3000), obstacles: [o] }, () => { const E = byId(s3, e.id); if (E && over(E, o) > 0) hit++; if (E && E.road === R.id) in3++; });
+    const near = byId(s3, e.id); run(s3, 5, 25, view(R.x, R.y, 3000), () => { const E = byId(s3, e.id); if (E && E.road === R.id) in3 = -1; });
+    check(`(o) ${name}: álló járműnél kint vár, utána behajt`, hit === 0 && !!near && in3 === -1);
+  }
 }
 
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden forgalom-teszt rendben');

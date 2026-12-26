@@ -1262,7 +1262,7 @@ check('egy hegy mellett a rajzlistában van \'hegy\' elem (csúccsal, h magassá
 check('a kezdőváros körül a rajzlistában van \'tabla\' elem (kind + text), és a lista kulcs szerint rendezett', (() => {
   G.player.x = SP.x; G.player.y = SP.y;
   const list = G.buildDrawList(), t = list.filter(e => e.type === 'tabla');
-  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen', 'iskola', 'kanyar', 'stop', 'fout'].includes(e.kind) && typeof e.text === 'string' && (['vad', 'tehen', 'iskola', 'stop', 'fout'].includes(e.kind) ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
+  return t.length > 0 && t.every(e => ['telepules', 'seb', 'vege', 'vad', 'tehen', 'iskola', 'kanyar', 'stop', 'fout', 'kor'].includes(e.kind) && typeof e.text === 'string' && (['vad', 'tehen', 'iskola', 'stop', 'fout', 'kor'].includes(e.kind) ? e.text === '' : e.text.length > 0)) && sortedByKey(list);
 })());
 check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városon kívül nincs', (() => {
   if (typeof G.drawHud !== 'function') return false;
@@ -4688,7 +4688,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('mapTap: a településre a főtere lesz a cél (szabad, szigeti pont), a térkép bezár', () => onScreens(() => T.every(t => {
     reset(); G.openMap(); tapTown(t); const g = G.nav.goal;
-    return !G.mapOpen && !!g && Math.hypot(g.x - t.x, g.y - t.y) < t.r && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && World.onRoad(g.x, g.y) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inIsland(p.x, p.y, G.COAST_MARGIN - 1));
+    return !G.mapOpen && !!g && Math.hypot(g.x - t.x, g.y - t.y) < t.r && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && (World.onRoad(g.x, g.y) || World.roundsIn(t.x, t.y, 0).length > 0) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inIsland(p.x, p.y, G.COAST_MARGIN - 1));
   })));
   test('mapTap: a tengerre vagy üres földre koppintva nincs új cél, a régi marad, a térkép nyitva', () => onScreens(() => {
     const goal = { x: SP.x + 50, y: SP.y }; G.navSet(goal, [goal]); G.openMap(); const V = G.fullMapView();
@@ -4704,7 +4704,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     reset(); P.x = from.x; P.y = from.y; if (kind) P.riding = { id: 'v_t', kind, x: from.x, y: from.y, a: 0, angle: 0, speed: 0, color: '#f4a6c8', model: 'kabrio' };
     G.openMap(); tapTown(to);
     for (let i = 0; i < 8000 && G.nav.goal; i++) { G.updatePlayer(0.03); G.updateDriving(0.03); const t = 100 + i * 0.03; G.setWorldClock(() => t); if (traffic) { G.updateTraffic(0.03); G.checkTrafficHits(0.03); } }
-    return Math.hypot(P.x - to.x, P.y - to.y);
+    const c = World.roundsIn(to.x, to.y, 0).length ? G.roundGoal(to) : to; return Math.hypot(P.x - c.x, P.y - c.y);   // körforgalmas főtérnél a kör mellé vezet (ADR-0057)
   };
   const far = [[-2, -2, 2, 2], [2, 2, -2, -2], [-2, 2, 2, -2], [2, -2, 0, 0], [0, 0, -2, 2], [-1, 1, 0, 2]].map(q => [T.find(t => t.rx === q[0] && t.ry === q[1]), T.find(t => t.rx === q[2] && t.ry === q[3])]);
   test('gyalog, autóval és lóval a sziget túlsó végéről is odaér', () => {
@@ -4872,6 +4872,34 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
 
 // --- fordulók (ADR-0054): rajz és a belső nézet nagyobb autó-köre ---
 check('a fordulók rajza hibátlanul lefut, és a buszról / vonatról nézve nagyobb körben élnek az autók', (() => { try { const T = World.turnsIn(1500, 1500, 9000), x = G.player.x, y = G.player.y; for (const t of T) { G.player.x = t.x; G.player.y = t.y; G.drawTurn(t); } G.player.x = x; G.player.y = y; const a = G.trafficViewR(), rd = G.player.ride, st = World.transit().lines[0]; G.player.ride = { line: st, k: 0 }; const b = G.trafficViewR(); G.player.ride = rd; return T.length > 20 && a < 2400 && b === 2400; } catch (e) { console.error(e); return false; } })());
+// ---- körforgalmak (ADR-0057) ----
+{
+  const P = G.player, L = World.roundsIn(900, 900, 9000), was = { x: P.x, y: P.y, riding: P.riding, inHouse: P.inHouse }, c0 = G.worldClock;
+  const K = [L.find((R) => !R.town), L.find((R) => R.town)], go = (R, dx = 0, dy = 0) => { P.inHouse = null; P.riding = null; P.x = R.x + dx; P.y = R.y + dy; };
+  check('körforgalom: a rajzlistán szökőkút és négy különböző állatszobor van', K.every((R) => { go(R, 0, R.r); const q = G.buildDrawList(); return q.some((e) => e.type === 'szokokut' && e.R === R) && new Set(q.filter((e) => e.type === 'szobor' && Math.hypot(e.wx - R.x, e.wy - R.y) < R.isle).map((e) => e.kind)).size === 4; }));
+  check('körforgalom: a szobrok és a virágok a szigeten, a medencén kívül vannak', L.every((R) => { const q = G.roundLayout(R); return [...q.statues, ...q.flowers].every((o) => { const d = Math.hypot(o.x - R.x, o.y - R.y); return d < R.isle - 3 && d > R.basin + 3; }); }));
+  check('szökőkút: a víz mozog (két időpontban más a rajz), ugyanakkor ugyanaz; véges számok', (() => {
+    const arc = ctxStub.arc, rec = (t) => { const o = []; ctxStub.arc = (x, y, r) => o.push(x, y, r); G.drawFountain(100, 100, 46, 23, t); return o; };
+    try { const a = rec(10), b = rec(10.3), c = rec(10); return a.length === 180 && a.every(Number.isFinite) && a.join() === c.join() && a.join() !== b.join(); } finally { ctxStub.arc = arc; }
+  })());
+  check('körforgalom: minden évszakban, éjjel is, belső nézetben is hibátlanul rajzolódik', (() => { try { for (const t of [100, 225, 580, 1060, 1540]) { G.setWorldClock(() => t); for (const R of K) { go(R, 0, R.r); G.drawCity(); } } for (const type of ['szokokut', 'szobor']) if (!G.RIDE_DRAW[type]) return false; return true; } finally { G.setWorldClock(c0); } })());
+  check('körforgalom: éjjel a szökőkút fényt kap', (() => { const R = K[0]; go(R, 0, R.r); return G.nightLights(G.buildDrawList(), 1).some((e) => Math.hypot(e.wx - R.x, e.wy - R.y) < 1); })());
+  check('körforgalom: a jármű nem hajt a szigetre, a gyalogos a medencébe nem, de a virágokhoz odamehet', K.every((R) => {
+    const v = { x: R.x + R.isle - 20, y: R.y }; G.collideTerrain(v, 14); const p = { x: R.x + 4, y: R.y + 3 }; G.collideTerrain(p, 10); const w = (R.basin + R.isle) / 2 / Math.SQRT2, f = { x: R.x + w, y: R.y + w }; G.collideTerrain(f, 10);
+    return Math.hypot(v.x - R.x, v.y - R.y) >= R.isle && Math.hypot(p.x - R.x, p.y - R.y) >= R.basin + 9 && Math.hypot(f.x - R.x, f.y - R.y) < R.isle && G.blockedAt(R.x, R.y, G.CLEAR_FOOT) && G.blockedAt(R.x + R.isle, R.y, G.CLEAR_VEH) && !G.blockedAt(R.x + R.rho, R.y, G.CLEAR_VEH);
+  }));
+  check('körforgalom: koppintásra az autó körbemegy a szigeten a túloldalra', K.every((R) => {
+    const A = R.arms[0].ang, B = R.arms[2].ang, d = R.r + 60; go(R, Math.cos(A) * d, Math.sin(A) * d); P.riding = { id: 'v_t', kind: 'auto', x: P.x, y: P.y, a: A + Math.PI, angle: A + Math.PI, speed: 0, color: '#f4a6c8', model: 'kabrio' };
+    const goal = { x: R.x + Math.cos(B) * d, y: R.y + Math.sin(B) * d }, p = G.findPath(P.x, P.y, goal.x, goal.y, G.CLEAR_VEH); if (!p) return false; G.navSet(goal, p); let min = Infinity;
+    for (let i = 0; i < 1500 && G.nav.goal; i++) { G.updatePlayer(0.03); G.updateDriving(0.03); min = Math.min(min, Math.hypot(P.x - R.x, P.y - R.y)); } return min >= R.isle && Math.hypot(P.x - goal.x, P.y - goal.y) < 90;
+  }));
+  check('körforgalom: a hosszú út (térkép) a kör ívén, a forgalom irányában megy, a cél a kör mellett szabad hely', L.every((R) => {
+    const A = R.arms[0].ang, at = (a, d) => ({ x: R.x + Math.cos(a) * d, y: R.y + Math.sin(a) * d }), q = G.roundDetour(at(A, 400), [at(A, 200), { x: R.x, y: R.y }, at(R.arms[2].ang, 300)]);
+    let s = 0; for (let i = 1; i < q.length; i++) { const u = Math.atan2(q[i - 1].y - R.y, q[i - 1].x - R.x), v = Math.atan2(q[i].y - R.y, q[i].x - R.x); s += Math.atan2(Math.sin(v - u), Math.cos(v - u)); } const g = G.roundGoal({ x: R.x, y: R.y });
+    return s < -1 && q.every((p) => Math.hypot(p.x - R.x, p.y - R.y) > R.isle + 20) && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && Math.hypot(g.x - R.x, g.y - R.y) >= R.r + 99 && World.roadDist(g.x, g.y).d > World.roadDist(g.x, g.y).road.w / 2 + 60;
+  }));
+  G.navClear(); Object.assign(P, was);
+}
 check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script csendben felülírná a függvényt)', (() => { const S = new Map(), dup = []; for (const f of SCRIPTS) for (const l of fs.readFileSync(path.join(__dirname, '..', f), 'utf8').split('\n')) { const m = /^(?:async )?(?:function\*?|const|let|class) ([A-Za-z_$][\w$]*)/.exec(l); if (m) { if (S.has(m[1])) dup.push(m[1]); S.set(m[1], f); } } if (dup.length) console.error('dupla:', dup.join(', ')); return dup.length === 0; })());
 
 // --- családok a lakóházakban (ADR-0047): díszítenek, társasoznak, esznek vagy alszanak; a játékos csatlakozhat ---

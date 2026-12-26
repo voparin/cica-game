@@ -1567,14 +1567,25 @@
   function isleVehicleSlotsIn(cx, cy, r) { return vehicleSlotsIn(cx, cy, r, isleRoadsNear).filter((v) => !onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !nearGate(v.x, v.y) && !inTurn(v.x, v.y, 75)); }
   function isleBoatSlotsIn(cx, cy, r) { return boatSlotsIn(cx, cy, r).filter((b) => inIsland(b.x, b.y, BOAT_EDGE)); }
   function isleCrossingsIn(cx, cy, r) { return crossingsIn(cx, cy, r, isleRoadsNear); }
-  function isleLightsIn(cx, cy, r) { return lightsIn(cx, cy, r).filter((l) => inIsland(l.x, l.y)); }
+  function isleLightsIn(cx, cy, r) { return lightsIn(cx, cy, r).filter((l) => inIsland(l.x, l.y) && !roundsIn(l.x, l.y, 60).length); }   // a körforgalomban nincs lámpa
   function isleZebrasIn(cx, cy, r) { return zebrasIn(cx, cy, r, true).filter((z) => { const p = z.id.split('_'); return islandRegion(Number(p[2]), Number(p[3])); }); }
   function isleSignsIn(cx, cy, r) {   // a tábla azonosítójában benne van az útja: `t_<e|s>_<rx>_<ry>_…` (városi) vagy `t_c_<e|s>_<rx>_<ry>_…` (átkelő)
     return signsIn(cx, cy, r, true).filter((s) => {
       const p = s.id.split('_'), i = p[1] === 'c' ? 2 : 1, rx = Number(p[i + 1]), ry = Number(p[i + 2]);
       if (p[1] === 'x') return islandRegion(rx, ry);   // a régió saját táblája (ADR-0043)
       return islandRegion(rx, ry) && (p[i] === 'e' ? islandRegion(rx + 1, ry) : islandRegion(rx, ry + 1));
-    }).map(signOffTracks).filter(Boolean);
+    }).map(signOffTracks).filter(Boolean).filter((s) => !roundsIn(s.x, s.y, 12).length && !((s.kind === 'stop' || s.kind === 'fout') && roundsIn(s.x, s.y, 260).length)).concat(roundSigns(cx, cy, r));
+  }
+  // „körforgalom” tábla minden kar jobb oldalán, a behajtás előtt (id: t_k_<kör>_<kar>)
+  const roundSignMap = new Map();
+  function roundSigns(cx, cy, r) {
+    const out = []; for (const R of roundsIn(cx, cy, r + 200)) {
+      if (!roundSignMap.has(R.id)) roundSignMap.set(R.id, Object.freeze(R.arms.map((a, i) => {
+        for (const [d, k] of [[R.r + 46, 26], [R.r + 90, 26], [R.r + 46, 44], [R.r + 130, 26]]) { const w = Math.max(...a.roads.map((q) => q.w)) / 2 + k, x = R.x + Math.cos(a.ang) * d + Math.sin(a.ang) * w, y = R.y + Math.sin(a.ang) * d - Math.cos(a.ang) * w; if (!onTracks(x, y, 10) && !isleHousesIn(x, y, 300).some((h) => Math.abs(x - h.x) < h.w / 2 + 10 && Math.abs(y - h.y) < h.h / 2 + 10) && !isleRoadsNear(x, y, 60).some((o) => o.pts.some((p, n) => n && segDist(x, y, o.pts[n - 1], p) < o.w / 2 + 8))) return Object.freeze({ id: `t_k_${R.id}_${i}`, x, y, a: a.ang + Math.PI, kind: 'kor', text: '' }); }
+        return null; }).filter(Boolean)));
+      out.push(...roundSignMap.get(R.id).filter((s) => Math.hypot(s.x - cx, s.y - cy) < r));
+    }
+    return out;
   }
   // a buszsávba eső táblát az úttól kifelé, a sáv mögé tesszük; ha ott sincs hely (sín, ház), elmarad (null)
   const movedSigns = new Map();
@@ -1961,6 +1972,7 @@
     return Object.freeze(out);
   }
   function turnFits(x, y, r, road, roads) {
+    if (roundsIn(x, y, r + 40).length) return false;
     if (!inIsland(x, y, r + 80) || inBeachSand(x, y, r + 10)) return false;
     if (isleHousesIn(x, y, r + 400).some((h) => Math.hypot(Math.max(Math.abs(h.x - x) - h.w / 2, 0), Math.max(Math.abs(h.y - y) - h.h / 2, 0)) < r + 5)) return false;
     if (isleCirclesIn(x, y, r + 20).length || isleLightsIn(x, y, r + 70).length || isleSignsIn(x, y, r + 10).some((s) => Math.hypot(s.x - x, s.y - y) < r + 8) || isleZebrasIn(x, y, r + 30).length) return false;
@@ -1986,7 +1998,87 @@
   }
   function roadEnd(road, end) { if (!turnMap) buildTurns(); return turnMap.get(road.id + '|' + end) || null; }
   function turnsIn(x, y, r) { if (!turnList) buildTurns(); return turnList.filter((t) => Math.hypot(t.x - x, t.y - y) < r + t.r); }
-  const inTurn = (x, y, pad = 0) => turnsIn(x, y, pad).length > 0;
+  const inTurn = (x, y, pad = 0) => turnsIn(x, y, pad).length > 0 || roundsIn(x, y, pad).length > 0;
+
+  // ---- körforgalmak (ADR-0057): országúti és városi kereszteződésekben, ahol elférnek (ház, sín, tó nem mozdul miattuk) ----
+  // { id: 'k_<n>', x, y, r (burkolat), rho (az autó íve), isle (a középső sziget), basin (a szökőkút medencéje), delta, cut (ennyire a középponttól ér véget / kezdődik az út sávja),
+  //   town (név vagy null), seed, arms: [{ ang, roads: [{ id, out (±1: az út kifelé vezető iránya), s (ívhossz a cut távolságban) }] }] }. Haladás: csökkenő szög felé, a szigetet balról hagyva el.
+  const ROUND = Object.freeze({ R_UT: [170, 150, 135, 125], R_VAROS: [135, 128, 122], EDGE: 38, KERB: 38, GAP: 620, MAX_UT: 6 });
+  let roundList = null; const roundRoads = new Map();
+  const lens = (P) => { const c = [0]; for (let i = 1; i < P.length; i++) c.push(c[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y)); return c; };
+  function roadJunctions(roads) {                          // az utak közös pontjai: [{ x, y, roads: Set }]
+    const X = [];
+    for (let i = 0; i < roads.length; i++) for (let j = i + 1; j < roads.length; j++) {
+      const A = roads[i].pts, B = roads[j].pts;
+      for (let a = 1; a < A.length; a++) for (let b = 1; b < B.length; b++) {
+        const p = A[a - 1], q = A[a], c = B[b - 1], d = B[b];
+        if (Math.max(p.x, q.x) + 5 < Math.min(c.x, d.x) || Math.max(c.x, d.x) + 5 < Math.min(p.x, q.x) || Math.max(p.y, q.y) + 5 < Math.min(c.y, d.y) || Math.max(c.y, d.y) + 5 < Math.min(p.y, q.y)) continue;
+        const rx = q.x - p.x, ry = q.y - p.y, sx = d.x - c.x, sy = d.y - c.y, D = rx * sy - ry * sx; if (Math.abs(D) < 1e-6) continue;
+        const u = ((c.x - p.x) * sy - (c.y - p.y) * sx) / D, v = ((c.x - p.x) * ry - (c.y - p.y) * rx) / D; if (u < -0.02 || u > 1.02 || v < -0.02 || v > 1.02) continue;
+        const x = p.x + rx * u, y = p.y + ry * u; let n = X.find((k) => Math.hypot(k.x - x, k.y - y) < 60); if (!n) X.push(n = { x, y, roads: new Set() });
+        n.roads.add(roads[i]); n.roads.add(roads[j]);
+      }
+    }
+    return X;
+  }
+  function roundArms(n, cut) {                             // a karok a cut távolságban; null, ha két kar túl közel van egymáshoz vagy kevesebb mint 3
+    const arms = [];
+    for (const road of n.roads) {
+      const P = road.pts, cum = lens(P);
+      for (let i = 1; i < P.length; i++) {
+        const a = P[i - 1], b = P[i], da = Math.hypot(a.x - n.x, a.y - n.y), db = Math.hypot(b.x - n.x, b.y - n.y); if ((da < cut) === (db < cut)) continue;
+        let lo = 0, hi = 1; for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2, d = Math.hypot(a.x + (b.x - a.x) * m - n.x, a.y + (b.y - a.y) * m - n.y); if ((d < cut) === (da < cut)) lo = m; else hi = m; }
+        const x = a.x + (b.x - a.x) * lo, y = a.y + (b.y - a.y) * lo, ang = Math.atan2(y - n.y, x - n.x), one = Object.freeze({ id: road.id, w: road.w, out: da < cut ? 1 : -1, s: cum[i - 1] + (cum[i] - cum[i - 1]) * lo });
+        const arm = arms.find((q) => Math.abs(Math.atan2(Math.sin(q.ang - ang), Math.cos(q.ang - ang))) < 0.35); if (arm) arm.roads.push(one); else arms.push({ ang, roads: [one] });
+      }
+    }
+    arms.sort((p, q) => p.ang - q.ang); let sep = 9;
+    arms.forEach((p, i) => { const q = arms[(i + 1) % arms.length]; sep = Math.min(sep, i + 1 < arms.length ? q.ang - p.ang : q.ang + 2 * Math.PI - p.ang); });
+    return arms.length >= 3 && sep > 1.15 ? { arms, sep } : null;
+  }
+  function buildRounds() {
+    roundList = []; const c = (ISLE.x0 + ISLE.x1) / 2, roads = isleRoadsNear(c, (ISLE.y0 + ISLE.y1) / 2, ISLE.x1 - ISLE.x0), X = roadJunctions(roads), sp = spawnPoint(), found = [];
+    for (const n of X) {
+      const town = isleTownAt(n.x, n.y); if (town && isleTownKindAt(n.x, n.y) !== 'varos') continue;
+      for (const r of town ? ROUND.R_VAROS : ROUND.R_UT) {
+        const rho = r - ROUND.EDGE, delta = 0.78, cut = rho * Math.cos(delta) + 62;
+        if (!inIsland(n.x, n.y, r + 90) || inBeachSand(n.x, n.y, r + 10) || Math.hypot(sp.x - n.x, sp.y - n.y) < r + 90) continue;
+        if (isleCirclesIn(n.x, n.y, r + 20).length || isleZebrasIn(n.x, n.y, r + 60).length || isleCrossingsIn(n.x, n.y, r + 180).length || gatesIn(n.x, n.y, r + 330).length || nearStation(n.x, n.y)) continue;
+        let bad = false; for (let k = 0; k < 24 && !bad; k++) for (const f of [0.4, 0.75, 1]) if (onTracks(n.x + Math.cos(k * Math.PI / 12) * r * f, n.y + Math.sin(k * Math.PI / 12) * r * f, 12)) bad = true;
+        if (bad || X.some((o) => o !== n && Math.hypot(o.x - n.x, o.y - n.y) < r + 170)) continue;
+        if (roads.some((o) => !n.roads.has(o) && o.pts.some((p, i) => i && segDist(n.x, n.y, o.pts[i - 1], p) < r + o.w / 2 + 10))) continue;
+        const A = roundArms(n, cut); if (!A) continue;
+        if (isleHousesIn(n.x, n.y, r + 160).some((h) => Math.hypot(Math.max(Math.abs(h.x - n.x) - h.w / 2, 0), Math.max(Math.abs(h.y - n.y) - h.h / 2, 0)) < r + 5 || Math.hypot(h.door.x - n.x, h.door.y - n.y) < r + 15)) continue;
+        found.push({ n, r, rho, cut, town, A, delta: Math.min(delta, A.sep / 2) }); break;
+      }
+    }
+    found.sort((p, q) => q.A.arms.length - p.A.arms.length || q.r - p.r || p.n.x - q.n.x);   // a több ágú, tágasabb nyer; városonként egy
+    let ut = 0;
+    for (const f of found) {
+      if (roundList.some((o) => Math.hypot(o.x - f.n.x, o.y - f.n.y) < ROUND.GAP || (f.town && o.town === f.town.name)) || (!f.town && ut >= ROUND.MAX_UT)) continue;
+      if (!f.town) ut++;
+      const isle = f.rho - ROUND.KERB, id = `k_${roundList.length}`;
+      const R = Object.freeze({ id, x: f.n.x, y: f.n.y, r: f.r, rho: f.rho, isle, basin: Math.min(46, isle * 0.52), delta: f.delta, cut: f.cut, town: f.town ? f.town.name : null, seed: hash32(Math.round(f.n.x), Math.round(f.n.y)), arms: Object.freeze(f.A.arms.map((a) => Object.freeze({ ang: a.ang, roads: Object.freeze(a.roads) }))) });
+      roundList.push(R);
+      R.arms.forEach((a, arm) => a.roads.forEach((q) => { if (!roundRoads.has(q.id)) roundRoads.set(q.id, []); roundRoads.get(q.id).push(Object.freeze({ round: R, arm, out: q.out, s: q.s })); }));
+    }
+    Object.freeze(roundList);
+  }
+  function roundsIn(x, y, r) { if (!roundList) buildRounds(); return roundList.filter((t) => Math.hypot(t.x - x, t.y - y) < r + t.r); }
+  function roundsOn(roadId) { if (!roundList) buildRounds(); return roundRoads.get(roadId) || NO_ROUNDS; }   // az úton lévő be- / kihajtások: [{ round, arm, out, s }]
+  const NO_ROUNDS = Object.freeze([]), roundPaths = new Map();
+  // az autó útja az i. karból a j.-be (i = j: teljes kör, visszafordulás): a be- és kihajtó sáv között a körön, csökkenő szög felé
+  // wi, wj: a behajtó / kihajtó út szélessége (egy karon több, eltérő széles út is lehet)
+  function roundPath(R, i, j, wi = R.arms[i].roads[0].w, wj = R.arms[j].roads[0].w) {
+    const key = [R.id, i, j, wi, wj].join('|'); if (roundPaths.has(key)) return roundPaths.get(key);
+    const out = [], ti = R.arms[i].ang, tj = R.arms[j].ang, a0 = ti - R.delta; let span = (a0 - (tj + R.delta)) % (2 * Math.PI); if (span < -1e-6) span += 2 * Math.PI;
+    const P = (ang, side) => { const w = Math.max((side > 0 ? wj : wi) * 0.25, 26); return { x: R.x + Math.cos(ang) * R.cut - Math.sin(ang) * w * side, y: R.y + Math.sin(ang) * R.cut + Math.cos(ang) * w * side }; };   // side: +1 kihajtó, −1 behajtó sáv
+    const C1 = (a) => ({ x: R.x + Math.cos(a) * R.rho, y: R.y + Math.sin(a) * R.rho }), bez = (p, q, s, e) => { for (let k = 0; k < 8; k++) { const t = k / 8, m = 1 - t; out.push(Object.freeze({ x: m * m * m * p.x + 3 * m * m * t * q.x + 3 * m * t * t * s.x + t * t * t * e.x, y: m * m * m * p.y + 3 * m * m * t * q.y + 3 * m * t * t * s.y + t * t * t * e.y })); } };
+    const h = R.cut * 0.2, E = P(ti, -1), Q = C1(a0); bez(E, { x: E.x - Math.cos(ti) * h, y: E.y - Math.sin(ti) * h }, { x: Q.x - Math.sin(a0) * h, y: Q.y + Math.cos(a0) * h }, Q);
+    const n = Math.max(1, Math.ceil(span / 0.2)); for (let k = 0; k < n; k++) out.push(Object.freeze(C1(a0 - span * k / n)));
+    const a1 = a0 - span, Z = C1(a1), F = P(tj, 1); bez(Z, { x: Z.x + Math.sin(a1) * h, y: Z.y - Math.cos(a1) * h }, { x: F.x - Math.cos(tj) * h, y: F.y - Math.sin(tj) * h }, F); out.push(Object.freeze(F));
+    const o = Object.freeze({ id: R.id, key, round: R, from: i, to: j, pts: Object.freeze(out) }); roundPaths.set(key, o); return o;
+  }
 
   // a szűretlen (végtelen) generátor – csak a teszteknek, a játék a szigetre szűrt lekérdezéseket használja
   const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, crossingAnimal, lightsIn, terrainIn, circlesIn });
@@ -1998,7 +2090,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal: isleCrossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd, roundsIn, roundsOn, roundPath,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

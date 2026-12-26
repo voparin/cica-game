@@ -26,7 +26,7 @@ if (typeof global !== 'undefined') {
     detectTouch, makeTapTracker, screenToWorld, isTap, handleTap, navSet, navClear, get nav() { return nav; }, resize, setTouchMode, controlsHint,
     get canvas() { return canvas; }, buildDrop, buildTake, get localDropped() { return localDropped; }, dropHere, takeItem, groundItems, hash32, rand01,
     onRoad, spawnPoint, housesIn, coversDoor, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS, HOUSE_TYPES, houseType, houseSign, pushOutOfRect,
-    collideHouses, collectObstacles, vehiclesIn, treesIn, collideTrees, TREE_R, treeBlocksDoor, animalFor, animalPose, animalsIn, BARK_RANGE,
+    collideHouses, collideTerrain, collectObstacles, vehiclesIn, treesIn, collideTrees, TREE_R, treeBlocksDoor, animalFor, animalPose, animalsIn, BARK_RANGE,
     get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficGhosts, crossingAnimalsIn, checkAnimalHits, setWorldClock,
     clockFromSearch, get worldClock() { return worldClock; }, cycleClock, toggleTimeFreeze, loadTimeFreeze, timeButton,
     get timeFrozen() { return timeFrozen; }, nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, draw,
@@ -39,6 +39,7 @@ if (typeof global !== 'undefined') {
     snowCover, windInfo, checkTransitHits, gateAhead, drawCrossingGate, BLOSSOM_RGB, particles, updateLeaves, drawLeaves, resetLeaves, LEAF_MAX, FLAKE_MAX, FLAKE_COLOR, drawAnimal, drawDog, drawCat,
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
+    roundLayout, roundSolids, roundGoal, roundDetour, drawFountain, drawStatue, drawRound, drawRoundSign,
     RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideBind, rideViewSync, rvLandQuery, rideCamera,
     ridePathAt, rvSetCam, rvPt, rvPath, rvFill, rvSeg, rvBox, rvCol, rvSky, rideItems, drawRideView,
     trackAlpha, get tracks() { return tracks; }, TRACK_STEP, TRACK_HALF, TRACK_MAX, TRACK_FADE, drawCity, get W() { return W; }, get H() { return H; }

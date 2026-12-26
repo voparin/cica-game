@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.51.0 – 2026-12-26
+
+- Körforgalmak: három országúti kereszteződésben és négy városban (Kisvölgy, Tölgyhely, Kisdomb, Mezőtelek). Középen működő szökőkút, évszakonként más színű virágágyás és négy állatszobor: cica, kapibara, ló, nyuszi. Éjjel a kút világít (ADR-0057).
+- Az autók a körben egymásnak elsőbbséget adnak, és minden irányba kihajtanak; a körforgalmat kék tábla jelzi. Gyalog be lehet menni a virágokhoz.
+
 ## 0.50.0 – 2026-12-26
 
 - Bolt: minden nap 4 akciós termék, 40%-kal olcsóbban. A polcok mellett balra és jobbra színes plakátokon látszanak, a régi ár áthúzva; a polcon sárga háttér és piros ár jelzi őket. A plakátra koppintva a játékos odamegy az áruhoz (ADR-0056).

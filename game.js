@@ -156,7 +156,7 @@ function collideTrees(p, pad) { for (const t of treesIn(p.x, p.y, pad + 60)) pus
 // tó- és hegykörök (World.circlesIn): a fákhoz hasonlóan kitolnak; az egymásba lógó körök miatt
 // néhány kört megyünk, amíg egyikben sem vagyunk
 function collideTerrain(p, pad) {
-  const cs = World.circlesIn(p.x, p.y, pad + 40);
+  const cs = World.circlesIn(p.x, p.y, pad + 40).concat(roundSolids(p.x, p.y, pad + 40, pad >= 14));   // + a körforgalom szigete (jármű) / kútja, szobrai (gyalogos)
   for (let k = 0; k < 4; k++) { let moved = false; for (const c of cs) if (pushOutOfCircle(p, c, pad)) moved = true; if (!moved) break; }
 }
 
@@ -280,6 +280,7 @@ function collectObstacles(cx, cy, r) {
 }
 function isBlocked(o, x, y, clear) {
   if (pastCoast(x, y)) return true;                      // a part előtti sáv és a tenger
+  if (roundBlocked(x, y, clear)) return true;            // körforgalom (ADR-0057)
   for (const h of o.houses) if (Math.abs(x - h.x) < h.w / 2 + clear && Math.abs(y - h.y) < h.h / 2 + clear) return true;
   for (const t of o.trees) if (Math.hypot(x - t.x, y - t.y) < t.r + clear) return true;
   for (const c of o.circles || []) if (Math.hypot(x - c.x, y - c.y) < c.r + clear) return true;   // tó, hegy
@@ -3772,6 +3773,7 @@ function buildDrawList() {
   const R = viewRadius();                               // izo-látótér sugara világban (a lábrész VIEW_PAD)
   const list = [];
   for (const c of viewQuery().terrain.peaks) list.push({ type: 'hegy', wx: c.x, wy: c.y, r: c.r, h: c.h, key: depthKey(c.x, c.y) });
+  pushRoundItems(list);
   for (const s of World.signsIn(player.x, player.y, R)) list.push({ type: 'tabla', wx: s.x, wy: s.y, kind: s.kind, text: s.text, key: depthKey(s.x, s.y) });
   for (const h of housesIn(player.x, player.y, R)) list.push({ type: 'house', wx: h.x, wy: h.y, key: depthKey(h.x, h.y), h });
   for (const t of treesIn(player.x, player.y, R)) list.push({ type: 'fa', wx: t.x, wy: t.y, big: t.big, seed: hash32(Math.round(t.x), Math.round(t.y)), key: depthKey(t.x, t.y) });
@@ -4069,7 +4071,7 @@ function drawRoads() {
     const o = roadOutline(road);
     if (!boxOffScreen(o.x0, o.y0, o.x1, o.y1, 4)) { roadPath(o); fn(); }
   } };
-  ctx.strokeStyle = ROAD_EDGE; ctx.lineWidth = 3; each('ut', () => ctx.stroke());
+  ctx.strokeStyle = ROAD_EDGE; ctx.lineWidth = 3; each('ut', () => ctx.stroke()); drawRoundEdges();
   ctx.fillStyle = ROAD_COLOR; each('ut', () => ctx.fill());
   ctx.fillStyle = STREET_COLOR; each('utca', () => ctx.fill());
   for (const t of World.turnsIn(player.x, player.y, viewRadius())) drawTurn(t);
@@ -4081,6 +4083,7 @@ function drawRoads() {
     road.pts.forEach((p, i) => i ? ctx.lineTo(scrX(p.x, p.y), scrY(p.x, p.y)) : ctx.moveTo(scrX(p.x, p.y), scrY(p.x, p.y)));
   }
   ctx.stroke(); ctx.setLineDash(NO_DASH);
+  drawRounds();
 }
 
 // ===== Keréknyom a mezőn (ADR-0021) + táblák, lámpák, hegy, házrajz (drawHouse, tető-felépítmények, falrészletek) =====
@@ -4258,6 +4261,7 @@ function drawSign(sx, sy, kind, text) {
   ctx.fillStyle = '#8d9399'; ctx.fillRect(sx - 1.5, sy - post, 3, post);   // oszlop
   if (warn) { drawWarnSign(sx, sy, kind); return; }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (kind === 'kor') { drawRoundSign(sx, sy); ctx.textBaseline = 'alphabetic'; return; }
   if (kind === 'stop' || kind === 'fout' || kind === 'kanyar') { drawRoadRuleSign(sx, sy, kind, text); ctx.textBaseline = 'alphabetic'; return; }
   if (kind === 'telepules') {
     ctx.font = 'bold 12px sans-serif';
@@ -4765,6 +4769,7 @@ function nightLights(list, dark) {
     const on = e.self || e.traffic || e.moving;          // használt jármű (saját / forgalmi / más játékosé); a parkoló sötét
     let color = null;
     if (e.type === 'lampa') color = LIGHT_COLORS[e.state];
+    else if (e.type === 'szokokut') color = '#bfe6ff';
     else if (e.type === 'sorompo') { if (e.st.red) color = LIGHT_COLORS.piros; else if (gateWhite(e.g, e.st)) color = '#f4f8ff'; }
     else if (e.type === 'transit') color = e.loco ? GLOW.car : GLOW.house;
     else if (e.type === 'house') { if (houseLit(e.h)) color = GLOW.house; }
@@ -4774,7 +4779,7 @@ function nightLights(list, dark) {
     if (!color) continue;
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (sx < -NIGHT_PAD || sx > W + NIGHT_PAD || sy < -NIGHT_PAD || sy > H + NIGHT_PAD) continue;
-    out.push({ type: e.type === 'sorompo' ? 'lampa' : e.type, wx: e.wx, wy: e.wy, a: e.a, h: e.h, color, cone: e.type === 'car' || (e.type === 'transit' && e.loco), d: Math.hypot(e.wx - player.x, e.wy - player.y), k: dark * (e.alpha != null ? e.alpha : 1) });
+    out.push({ type: e.type === 'sorompo' || e.type === 'szokokut' ? 'lampa' : e.type, wx: e.wx, wy: e.wy, a: e.a, h: e.h, color, cone: e.type === 'car' || (e.type === 'transit' && e.loco), d: Math.hypot(e.wx - player.x, e.wy - player.y), k: dark * (e.alpha != null ? e.alpha : 1) });
   }
   out.sort((p, q) => p.d - q.d);
   if (out.length > NIGHT_MAX) {                          // a levágás határán elhalványul, hogy ne ugorjon be/ki
@@ -4885,6 +4890,8 @@ function drawCity() {
     }
     const [sx, sy] = worldToScreen(e.wx, e.wy);
     if (e.type === 'hegy') { if (crossesCoast(e.wx, e.wy, e.r)) drawCoastMountain(sx, sy, e); else drawMountain(sx, sy, e.r, e.h); }
+    else if (e.type === 'szokokut') drawFountainAt(sx, sy, e.R);
+    else if (e.type === 'szobor') drawStatue(sx, sy, e.kind);
     else if (e.type === 'tabla') drawSign(sx, sy, e.kind, e.text);
     else if (e.type === 'lampa') drawLight(sx, sy, e.state);
     else if (e.type === 'fa') {
@@ -5272,6 +5279,7 @@ function buildMapBase() {
     for (const [kind, w, col] of [['ut', 20, ROAD_EDGE], ['ut', 14, '#f3e3b0'], ['utca', 7, '#f3e3b0']]) {   // világos, vastag utak: kicsiben is látszanak
       g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const q of roads) if (q.kind === kind) line(q.pts); g.stroke();
     }
+    const rounds = World.roundsIn(mx, my, r); discs(rounds, 40, ROAD_EDGE); discs(rounds, 15, '#f3e3b0'); discs(rounds.map((q) => ({ x: q.x, y: q.y, r: q.isle })), 0, '#6fae58');   // körforgalmak
     for (const l of transitLines()) for (const [w, col, dash] of l.kind === 'bus' ? [[6, '#ffffff', []], [4, l.color, []]] : [[7, '#4a4d55', []], [3, '#ffffff', [10, 10]]]) {   // a busz és a vonat vonala
       g.strokeStyle = col; g.lineWidth = w; if (g.setLineDash) g.setLineDash(dash); g.beginPath(); line(l.path); g.stroke(); if (g.setLineDash) g.setLineDash([]);
     }
@@ -5401,12 +5409,12 @@ function navRetry() {
   return !!nav.goal && nav.pts.length > 0;
 }
 function navTownPath(t, lane) {
-  const goal = clampToIsland(t.x, t.y), v = player.riding;
+  const node = clampToIsland(t.x, t.y), v = player.riding, goal = v && v.kind === 'csonak' ? node : roundGoal(node);
   if (v && v.kind === 'csonak') { const w = clampToWater(goal.x, goal.y, v); if (w) navSet(w, [w]); else navClear(); return; }   // a csónak a tavon marad
   const clear = v ? CLEAR_VEH : CLEAR_FOOT, near = Math.hypot(goal.x - player.x, goal.y - player.y) <= ROAD_DIRECT;
-  navSet(goal, (near && findPath(player.x, player.y, goal.x, goal.y, clear)) || roadRoute(player.x, player.y, goal, clear, lane) || findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);
+  navSet(goal, (near && findPath(player.x, player.y, goal.x, goal.y, clear)) || roadRoute(player.x, player.y, goal, clear, lane, node) || findPath(player.x, player.y, goal.x, goal.y, clear) || [goal]);
 }
-function roadRoute(x, y, goal, clear, lane = 1) {
+function roadRoute(x, y, goal, clear, lane = 1, node = goal) {   // node: a cél melletti útcsomópont (a település közepe)
   const roads = World.roadsNear((ISLE.x0 + ISLE.x1) / 2, (ISLE.y0 + ISLE.y1) / 2, ISLE.x1 - ISLE.x0).filter(q => q.kind === 'ut');
   const id = p => Math.round(p.x) + ',' + Math.round(p.y);
   let on = null, bd = Infinity;                          // a legközelebbi útpont: innen indulunk az úton
@@ -5417,7 +5425,7 @@ function roadRoute(x, y, goal, clear, lane = 1) {
   const edge = (from, pts, w) => edges.push({ from, to: id(pts[pts.length - 1]), pts, w, l: len(pts) });
   edge('start', on.q.pts.slice(on.i), on.q.w); edge('start', on.q.pts.slice(0, on.i + 1).reverse(), on.q.w);
   for (const q of roads) { edge(id(q.pts[0]), q.pts, q.w); edge(id(q.pts[q.pts.length - 1]), q.pts.slice().reverse(), q.w); }
-  const dist = new Map([['start', 0]]), via = new Map(), done = new Set(), end = id(goal);
+  const dist = new Map([['start', 0]]), via = new Map(), done = new Set(), end = id(node);
   for (;;) {
     let at = null; for (const [k, d] of dist) if (!done.has(k) && (at === null || d < dist.get(at))) at = k;
     if (at === null) return null;                        // a célhoz nem vezet országút
@@ -5432,8 +5440,9 @@ function roadRoute(x, y, goal, clear, lane = 1) {
     out.push(clampToIsland(pts[i].x - dy / l * o, pts[i].y + dx / l * o));
   }
   out.push(goal);
-  const first = out[0];
-  return (findPath(x, y, first.x, first.y, clear) || [first]).concat(out.slice(1));
+  let pts = roundDetour({ x, y }, out); const first = pts[0], L = pts.length;
+  if (goal !== node && L > 1) { const far = World.roundsIn(node.x, node.y, 0)[0], k = far ? pts.findIndex((p, i) => i < L - 1 && Math.hypot(p.x - far.x, p.y - far.y) < far.r) : -1, from = k > 0 ? pts[k - 1] : null, end = from && findPath(from.x, from.y, goal.x, goal.y, clear); if (end) pts = pts.slice(0, k).concat(end); }   // körforgalmas főtér: az utolsó szakasz a házakat is kikerüli
+  return (findPath(x, y, first.x, first.y, clear) || [first]).concat(pts.slice(1));
 }
 
 // pénz/szatyor/kosár (kint jobb felül, házban rövid sor bal alul), középen felül a rövid üzenet
