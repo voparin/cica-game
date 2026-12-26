@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.54.0 – 2026-12-26
+
+- TÁSKÁM: a Belépés alatt a pénz és egy sárga táskagomb látszik, rajta, hány dolog van nálad. Koppintásra (gépen `B`) nyílik a lap: pénztárca címletekkel, a kézben tartott dolog, a szatyor, a takarmány és a termények rekeszei, mindenhol nagy képpel, névvel, darabszámmal, eladási árral és azzal, hogy mire jó (ADR-0060).
+- Ha kapsz valamit, a táskába repül („+1 TEJ”); a pénz változása zölden vagy pirosan jelenik meg. A tanyán a két zsák, a boltban a kosár és a végösszeg a gomb mellett is látszik.
+
 ## 0.53.0 – 2026-12-26
 
 - Súgó mindenütt: a sárga ? gomb (jobb felül) vagy a `H` billentyű nyitja. Megmutatja, mit csinál most az E, mi minden érhető el ott, ahol épp vagyunk, és hogyan kell irányítani; az alján a verzió és a kiadás napja áll. Amíg nyitva van, a játék megáll; csak a busz és a vonat megy tovább a menetrend szerint (ADR-0059).

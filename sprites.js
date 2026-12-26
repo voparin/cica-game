@@ -361,11 +361,12 @@ function drawBoatSprite(sx, sy, a, color, name, flags) {
 }
 
 function draw() {
+  bagBox = null;                                       // csak az ebben a képkockában kirajzolt táskagomb koppintható
   if (mapOpen) { drawFullMap(); return; }              // a teljes térkép mindent elfed
-  if (player.inHouse) { drawInterior(); return; }
+  if (player.inHouse) { drawInterior(); drawBagFx(); return; }
   if (rideViewSync()) drawRideView();                  // utazás: a táj a jármű ablakából (ADR-0051)
   else { drawCity(); drawNavMark(); }                  // a talaj az egész képet kitölti
-  drawHud();
+  drawHud(); drawBagFx();
 }
 // HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
 function drawHud() {

@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.53.0', GAME_DATE = '2026-12-26';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.54.0', GAME_DATE = '2026-12-26';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -164,6 +164,7 @@ function helpControls(place = helpPlace()) {             // az irányítás: csa
   const rows = t ? [['👆', place === 'kifuto' || menu ? 'KOPPINTS ARRA, AMIT VÁLASZTASZ' : ride ? 'HÚZD EL A KÉPET: KÖRÜLNÉZEL' : 'KOPPINTS ODA, AHOVÁ MENNI SZERETNÉL'], ['E', 'CSINÁLD! (A NAGY GOMB)']]
     : [['← ↑ ↓ →', menu ? 'VÁLASZTÁS' : ride ? 'KÖRÜLNÉZÉS' : player.riding ? 'VEZETÉS' : 'SÉTA'], ['E', 'CSINÁLD!']];
   if (ride) rows.push(t ? ['🗺️', 'KÉP FELÜLRŐL VAGY BELÜLRŐL (JOBBRA FENT)'] : ['V', 'KÉP FELÜLRŐL VAGY BELÜLRŐL']);
+  rows.push([t ? '🎒' : 'B', t ? (out ? 'TÁSKÁM (JOBBRA FENT): MI VAN NÁLAD' : 'TÁSKÁM (BALRA LENT): MI VAN NÁLAD') : 'TÁSKÁM: MI VAN NÁLAD']);
   if (!t) rows.push(['M', 'TÉRKÉP'], ['T', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
   else if (out) rows.push(['🗺️', 'KIS TÉRKÉP (BALRA FENT): MEGNYÍLIK A NAGY'], [timeFrozen ? '▶' : '⏸', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
   if (!t) rows.push(['H', 'SÚGÓ']);
@@ -179,10 +180,11 @@ function helpNowFill() {                                 // a MOST sáv szövege
   N.icon.textContent = now ? now.icon : '🚶'; N.head.textContent = !now || now.k === 'var' ? 'MOST' : touchMode ? 'MOST AZ E GOMB:' : 'MOST AZ E BETŰ:';
   N.text.textContent = now ? now.text : player.inHouse ? 'MENJ KÖZELEBB VALAMIHEZ' : 'MENJ EGY AJTÓHOZ, AUTÓHOZ VAGY MEGÁLLÓHOZ';
 }
-function helpTick(dt) {                                  // nyitott súgónál képkockánként: a bérlés ideje is áll; a busz / vonat a menetrend szerint megy tovább
-  if (!helpUi.on) return;
+function helpTick(dt) {                                  // nyitott súgónál / táskánál képkockánként: a bérlés ideje is áll; a busz / vonat a menetrend szerint megy tovább
+  if (!helpUi.on && !bagOpen()) return;
   if (rental) rental.until += dt;
   if (player.ride) transitTick();
+  if (!helpUi.on) return;
   helpUi.t += dt; if (helpUi.t >= 1) { helpUi.t = 0; helpNowFill(); }
 }
 function helpFill() {
@@ -201,7 +203,7 @@ function helpFill() {
   const k = add(B, 'div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:6px 12px;');
   for (const [i, w] of helpControls(place)) { const c = add(k, 'div', 'display:flex;align-items:center;gap:10px;font:bold 14px sans-serif;'); add(c, 'div', key, i); add(c, 'div', '', w); }
 }
-function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); helpUi.on = true; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
+function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); helpUi.on = true; helpUi.panel.armed = false; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
 function closeHelp() { if (!helpUi.panel) return; helpUi.on = false; helpUi.panel.style.display = 'none'; }
 function helpKey(e) {                                    // igaz, ha a súgóé volt a billentyű (nyitva mindent elnyel)
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, k = e.key;
@@ -215,18 +217,26 @@ function helpBtnPlace(acctW) {                           // a Belépés-gomb bal
   if (acctW > 0) helpUi.right = acctW + 16;
   if (helpUi.btn) helpUi.btn.style.right = `calc(${helpUi.right}px + env(safe-area-inset-right))`;
 }
-function initHelpUi() {
-  if (typeof document === 'undefined' || !document.body || !document.body.appendChild || !document.createElement) return;
-  const btn = helpEl('button', 'position:fixed;top:calc(6px + env(safe-area-inset-top));z-index:5;width:40px;height:40px;padding:0;border-radius:50%;border:2px solid #fff;background:#ffd84a;color:#2a2210;font:bold 24px sans-serif;cursor:pointer;touch-action:manipulation;', '?');
-  btn.title = 'Súgó (H)'; btn.ariaLabel = 'Súgó';
+function panelShell(onClose, footText) {                  // közös DOM-panel (súgó, táska): fejléc ✕-szel, görgethető törzs, lábléc; null, ha nincs DOM
+  if (typeof document === 'undefined' || !document.body || !document.body.appendChild || !document.createElement) return null;
   const panel = helpEl('div', 'display:none;position:fixed;inset:0;z-index:20;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;touch-action:manipulation;');
   const box = helpEl('div', 'display:flex;flex-direction:column;box-sizing:border-box;width:min(760px,calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));max-height:calc(100% - 16px);border-radius:16px;border:2px solid rgba(255,255,255,.5);background:rgba(20,24,36,.97);overflow:hidden;');
   const top = helpEl('div', 'flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 14px;background:rgba(255,255,255,.07);'), title = helpEl('div', 'font:bold 20px sans-serif;');
   const x = helpEl('button', 'flex:none;width:44px;height:44px;border:0;border-radius:10px;background:#c7563f;color:#fff;font:bold 22px sans-serif;cursor:pointer;touch-action:manipulation;', '✕'); x.ariaLabel = 'Bezár';
   const body = helpEl('div', 'flex:1 1 auto;min-height:0;overflow-y:auto;padding:12px 14px;-webkit-overflow-scrolling:touch;touch-action:pan-y;');
-  const foot = helpEl('div', 'flex:none;padding:7px 14px;text-align:center;font:13px sans-serif;color:#c3cad8;background:rgba(255,255,255,.07);', helpVersion());
+  const foot = helpEl('div', 'flex:none;padding:7px 14px;text-align:center;font:13px sans-serif;color:#c3cad8;background:rgba(255,255,255,.07);', footText);
   top.appendChild(title); top.appendChild(x); box.appendChild(top); box.appendChild(body); box.appendChild(foot); panel.appendChild(box);
-  Object.assign(helpUi, { btn, panel, body, title, on: false }); helpBtnPlace(0);
-  btn.onclick = () => { if (btn.blur) btn.blur(); openHelp(); }; x.onclick = closeHelp; panel.onclick = (e) => { if (e.target === panel) closeHelp(); };
-  document.body.appendChild(btn); document.body.appendChild(panel);
+  // a vászonra koppintva nyíló lap a pointerup-ra jelenik meg, és ugyanannak a koppintásnak a click-je már a lapra esik: csak az a kattintás zár,
+  // amelyik a lapon is kezdődött (panel.armed; nyitáskor hamis), vagy billentyűről jött (detail 0)
+  panel.armed = false; panel.onpointerdown = () => { panel.armed = true; };
+  const ok = (e) => panel.armed || (e && e.detail === 0);
+  x.onclick = (e) => { if (ok(e)) onClose(); }; panel.onclick = (e) => { if (e.target === panel && ok(e)) onClose(); }; document.body.appendChild(panel);
+  return { panel, body, title };
+}
+function initHelpUi() {
+  const S = panelShell(closeHelp, helpVersion()); if (!S) return;
+  const btn = helpEl('button', 'position:fixed;top:calc(6px + env(safe-area-inset-top));z-index:5;width:40px;height:40px;padding:0;border-radius:50%;border:2px solid #fff;background:#ffd84a;color:#2a2210;font:bold 24px sans-serif;cursor:pointer;touch-action:manipulation;', '?');
+  btn.title = 'Súgó (H)'; btn.ariaLabel = 'Súgó';
+  Object.assign(helpUi, { btn, panel: S.panel, body: S.body, title: S.title, on: false }); helpBtnPlace(0);
+  btn.onclick = () => { if (btn.blur) btn.blur(); openHelp(); }; document.body.appendChild(btn);
 }

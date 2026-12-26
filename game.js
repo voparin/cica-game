@@ -4,7 +4,7 @@
 // Egy közös globális tér: a szakaszokat a „// =====” fejlécek jelölik (a szétvágás terve: docs/nyitott.md).
 
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
+let ctx = canvas.getContext('2d');                       // a bag.js withCtx-e rövid időre más vászonra állítja (ikonok a táska lapján)
 let W = 0, H = 0, DPR = 1;
 // A logikai méret (W×H) CSS-pixel; a vászon belső felbontása a képernyő sűrűségét követi (max. 2×),
 // így telefonon éles a kép. A layout-viewport méretét használjuk, hogy a böngészős csippentéses
@@ -1701,7 +1701,7 @@ function unpackFarm(o) {                              // tisztított betöltés:
 }
 function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
   src = src && typeof src === 'object' ? src : {};
-  player.money = START_MONEY; player.holding = '';
+  player.money = START_MONEY; player.holding = ''; bagReset();
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
   for (const k of Object.keys(xmas)) delete xmas[k];
@@ -1756,7 +1756,7 @@ function saveEconomy() {
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
-  if (helpKey(e)) return;                                // a súgó (H / Esc); nyitva minden más parancs áll
+  if (bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
   if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
   if (e.key === 'Escape' && player.pen && !mapOpen) { leavePen(); return; }   // Esc: ki a kifutóból
   if (mapOpen) { if (e.key === 'Escape') closeMap(); return; }   // nyitott térképnél nincs más parancs
@@ -1809,6 +1809,7 @@ function screenToWorld(sx, sy) {
 // koppintás = rövid, kis mozgású érintés (a húzás/nagyítás/mozgatás nem az)
 function isTap(down, up) { return Math.hypot(up.x - down.x, up.y - down.y) < 10 && up.t - down.t < 400; }
 function handleTap(sx, sy) {
+  if (bagTap(sx, sy)) return;                            // a táskagomb
   if (!mapOpen && rideTap(sx, sy)) return;               // a nézetváltó gomb
   if (player.ride && !mapOpen) {                         // a HUD-gombok utazás közben is élnek
     if (timeButtonHit(sx, sy)) toggleTimeFreeze(); else if (inBox(miniMapBox(), sx, sy)) openMap();
@@ -1863,9 +1864,16 @@ function makeTapTracker() {
 if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu böngészőben nincs
   const tracker = makeTapTracker();
   const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
-  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); });
+  let mouseIn = false, curT = 0;                         // az egér a táskagombon nyomódott-e le; a mutató rejtve van, mozgatáskor rövid időre előjön
+  const onBag = p => !!bagBox && !mapOpen && inBox(bagBox, p.x, p.y);
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || !canvas.style || mapOpen || player.ride) return;   // a térkép és az utazás maga állítja a mutatót
+    canvas.style.cursor = onBag(pos(e)) ? 'pointer' : 'default';
+    clearTimeout(curT); curT = setTimeout(() => { if (!mapOpen && canvas.style.cursor !== 'grab') canvas.style.cursor = ''; }, 2500);
+  });
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); else mouseIn = e.button === 0 && onBag(pos(e)); });
   canvas.addEventListener('pointerup', e => {
-    if (e.pointerType === 'mouse') { if (mapOpen) { const p = pos(e); mapTap(p.x, p.y); } return; }   // az egér csak a nyitott térképen él
+    if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) bagTap(p.x, p.y); mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
     const tap = tracker.up(pos(e));
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
@@ -2263,7 +2271,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
-  if (helpOpen()) return;
+  if (helpOpen() || bagOpen()) return;
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
   if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
@@ -3697,7 +3705,8 @@ function drawInterior() {
   ctx.fillStyle = '#4b3f36'; ctx.fillRect(ox, oy, r.rw, r.rh);
   ctx.fillStyle = '#e8d9a0'; ctx.fillRect(ox + r.exit.x - 26, oy + r.exit.y - 14, 52, 20);   // ajtókeret (nagy)
   ctx.fillStyle = '#4a2f1c'; ctx.fillRect(ox + r.exit.x - 22, oy + r.exit.y - 10, 44, 16);   // ajtólap
-  ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('KIJÁRAT (E)', ox + r.exit.x, oy + r.exit.y + 20);
+  ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif'; if (r.room && r.room.farm) { ctx.textAlign = 'left'; ctx.fillText('KIJÁRAT (E)', ox + r.exit.x + 32, oy + r.exit.y + 5); }   // a tanyán az ajtó mellett: alatta a zsákok rekeszei vannak
+  else { ctx.textAlign = 'center'; ctx.fillText('KIJÁRAT (E)', ox + r.exit.x, oy + r.exit.y + 20); }
   if (r.room && r.room.furnished) drawBedroom(ox, oy, r.rw, r.rh, npcs);          // lakóház: berendezés (felirat nélkül)
   else if (r.room && r.room.school) drawSchool(ox, oy, r.rw, r.rh);         // iskolaterem: padok + tábla
   else if (r.room && r.room.dining) drawRestaurant(ox, oy, r.rw, r.rh, npcs);     // étterem: asztalok
@@ -5473,16 +5482,14 @@ function drawHudMsg() {
     ctx.fillStyle = '#fff'; ctx.fillText(hudMsg.text, W / 2, y + 21); ctx.textAlign = 'left';
   }
 }
-// ===== Ami nálad van (ADR-0052): a kosár, a szatyor, a takarmány-zsák és a termék-zsák tartalma mindig látszik ikonokkal, darabszámmal =====
+// ===== Ami a táskagomb mellett is kint marad (ADR-0060): a boltban a kosár, a tanyán a két zsák rekeszei =====
 function packs() {
   const r = player.inHouse, shop = !!(r && r.room && r.room.shop), farmRoom = !!(r && r.room && r.room.farm), out = [];
-  if (shop || countSum(player.basket)) out.push({ id: 'kosar', icon: '🧺', o: player.basket, tail: countSum(player.basket) ? `${basketTotal()} Ft` : '' });
-  if (countSum(player.bag)) out.push({ id: 'szatyor', icon: '🛍️', o: player.bag, tail: '' });
-  if (farmRoom || player.feedSack) out.push({ id: 'takarmany', icon: '🌾', o: player.feedSack ? { [FEED]: player.feedSack } : {}, tail: '' });
-  if (prodCount()) out.push({ id: 'zsak', icon: '🎒', o: player.prodSack, tail: '' });
+  if (shop) out.push({ id: 'kosar', icon: '🧺', o: player.basket, tail: `${basketTotal()} Ft` });
+  if (farmRoom) out.push({ id: 'takarmany', icon: '🌾', slots: Array(player.feedSack).fill(FEED), cap: FEED_SACK_MAX }, { id: 'zsak', icon: '🥚', slots: slotList(player.prodSack), cap: PROD_SACK_MAX });
   return out;
 }
-const packCells = q => [{ t: q.icon, w: 24 }, ...Object.keys(q.o).filter(k => q.o[k] > 0).flatMap(k => [{ id: k, w: 21 }, ...(q.o[k] > 1 ? [{ n: String(q.o[k]), w: 4 + 8 * String(q.o[k]).length }] : [])]), ...(q.tail ? [{ n: q.tail, w: 8 + 8 * q.tail.length }] : [])];
+const packCells = (q, short) => q.slots && short ? [{ t: q.icon, w: 24 }, { n: `${q.slots.length}/${q.cap}`, w: 6 + 8 * `${q.slots.length}/${q.cap}`.length }] : q.slots ? [{ t: q.icon, w: 24 }, ...Array.from({ length: q.cap }, (_, i) => ({ slot: q.slots[i] || '', w: 17 }))] : [{ t: q.icon, w: 24 }, ...Object.keys(q.o).filter(k => q.o[k] > 0).flatMap(k => [{ id: k, w: 21 }, ...(q.o[k] > 1 ? [{ n: String(q.o[k]), w: 4 + 8 * String(q.o[k]).length }] : [])]), ...(q.tail ? [{ n: q.tail, w: 8 + 8 * q.tail.length }] : [])];
 const cellsW = cs => cs.reduce((a, c) => a + c.w, 0);
 // a cellák maxW-be zsugorítva (≥ 0,6-szoros); ami így sem fér ki, helyette „+N” áll (N = a nem látszó fajták száma)
 function fitCells(cs, maxW) {
@@ -5494,6 +5501,7 @@ function drawCells(f, x, cy) {                           // x = bal szél, cy = 
   ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
   for (const c of f.list) {
     if (c.id) { ctx.save(); ctx.translate(x + 10.5 * f.k, cy + 1); ctx.scale(0.85 * f.k, 0.85 * f.k); if (isFood(c.id) || c.id === FEED) drawItem(0, 0, c.id); else drawWare(c.id, 0, 0, 22); ctx.restore(); }
+    else if (c.slot != null) { ctx.strokeStyle = c.slot ? '#ffd84a' : 'rgba(255,255,255,.45)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, cy - 8 * f.k, 15 * f.k, 16 * f.k); if (c.slot) drawWare(c.slot, x + 8 * f.k, cy, 13 * f.k); }
     else { ctx.fillStyle = '#fff'; ctx.font = `bold ${c.t ? Math.round(16 * f.k) : Math.round(13 * f.k)}px sans-serif`; ctx.fillText(c.t || c.n, x + 1, cy + 5 * f.k); }
     x += c.w * f.k;
   }
@@ -5502,26 +5510,28 @@ let basketHud = null;                                    // a kosár doboza a k�
 // házban egyetlen sor (pénz + ami nálad van) bal alul, a szoba alatti sávban (roomScale: legalább 31 px marad),
 // hogy telefonon se takarja a szobát; nyitott menünél a panel mellé kerül
 function drawIndoorEconomy() {
-  const text = `💰 ${player.money} Ft`, font = 'bold 17px sans-serif'; ctx.font = font; ctx.textAlign = 'left';
-  const M = menuActive() ? menuLayout(W, H) : null, x = M ? M.x + M.w + 8 : 6, tw = ctx.measureText(text).width, P = packs(), room = W - x - tw - 24 - 10 * P.length;
-  const all = P.map(q => packCells(q)), fits = []; let left = room;      // a kevés holmi elfér egészben, a maradék hely a teli szatyoré
-  all.map((c, i) => i).sort((i, j) => cellsW(all[i]) - cellsW(all[j])).forEach((i, k) => { fits[i] = fitCells(all[i], Math.max(24, left / (P.length - k))); left -= fits[i].w; });
-  ecoBox = { x, y: H - 29, w: tw + 14 + fits.reduce((a, f) => a + f.w + 10, 0), h: 25 };
+  const text = `💰 ${player.money} Ft`, font = 'bold 17px sans-serif', h = 25; ctx.font = font; ctx.textAlign = 'left';
+  const M = menuActive() ? menuLayout(W, H) : null, x = M ? M.x + M.w + 8 : 6, tw = ctx.measureText(text).width, bw = bagButtonW(h), P = packs(), room = (touchMode ? W - 104 : W) - x - tw - bw - 36 - 10 * P.length;   // érintős módban jobbra az E-gomb áll
+  const sum = (s) => P.reduce((a, q) => a + cellsW(packCells(q, s)), 0), slots = P.some(q => q.slots), short = slots && sum(false) * 0.6 > room;   // nem férnek ki a rekeszek → „8/8”
+  if (slots ? short && sum(true) * 0.6 > room : M && sum(false) * 0.6 > room) P.length = 0;     // az sem fér ki (kis telefon, nyitott menü): csak a táskagomb marad
+  const all = P.map(q => packCells(q, short)), fits = [], total = Math.max(1, sum(short)); let left = room;
+  if (slots) all.forEach((c, i) => { fits[i] = fitCells(c, cellsW(c) * Math.min(1, room / total) + 0.01); });   // a zsákok egyforma kicsinyítéssel
+  else all.map((c, i) => i).sort((i, j) => cellsW(all[i]) - cellsW(all[j])).forEach((i, k) => { fits[i] = fitCells(all[i], Math.max(24, left / (P.length - k))); left -= fits[i].w; });
+  ecoBox = { x, y: H - 29, w: tw + 24 + bw + fits.reduce((a, f) => a + f.w + 10, 0), h };
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(ecoBox.x, ecoBox.y, ecoBox.w, ecoBox.h);
-  ctx.fillStyle = '#fff'; ctx.fillText(text, ecoBox.x + 7, ecoBox.y + 18);
-  let cx = ecoBox.x + 7 + tw + 10; basketHud = null;
+  ctx.font = font; ctx.fillStyle = '#fff'; ctx.fillText(text, ecoBox.x + 7, ecoBox.y + 18);
+  drawBagButton(ecoBox.x + 14 + tw, ecoBox.y, bw, h);
+  let cx = ecoBox.x + 24 + tw + bw; basketHud = null;
   fits.forEach((f, i) => { drawCells(f, cx, ecoBox.y + 12.5); if (P[i].id === 'kosar') basketHud = { x: cx - 4, y: ecoBox.y, w: f.w + 8, h: 29 }; cx += f.w + 10; });
 }
 const MONEY_FONT = 'bold 20px sans-serif';                 // a pénz nagy számmal
-function drawOutdoorEconomy() {                          // jobb felül: pénz, alatta soronként a szatyor / zsákok tartalma ikonokkal
-  const text = `💰 ${player.money} Ft`, maxW = Math.max(60, W - 32 - miniMapBox().w), fits = packs().map(q => fitCells(packCells(q), maxW));   // ennyi fér a kis térkép mellé
-  ctx.font = MONEY_FONT;                                   // a pénzt a saját (nagyobb) betűjével mérjük
-  const ew = Math.min(maxW + 14, Math.max(ctx.measureText(text).width, ...fits.map(f => f.w)) + 14), top = ACCT_BTN_BOTTOM + 4;   // a DOM-os fiók-gomb (jobb felül) alatt, hogy ne fedjék egymást
-  ecoBox = { x: W - ew - 6, y: top, w: ew, h: 36 + fits.length * 26 };
+function drawOutdoorEconomy() {                          // jobb felül: pénz, alatta a táskagomb (a tartalma a lapon: bag.js)
+  const text = `💰 ${player.money} Ft`, h = 34, bw = bagButtonW(h); ctx.font = MONEY_FONT;   // a pénzt a saját (nagyobb) betűjével mérjük
+  const ew = Math.max(ctx.measureText(text).width + 14, bw), top = ACCT_BTN_BOTTOM + 4;   // a DOM-os fiók-gomb (jobb felül) alatt, hogy ne fedjék egymást
+  ecoBox = { x: W - ew - 6, y: top, w: ew, h: 34 + h };
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(ecoBox.x, ecoBox.y, ecoBox.w, ecoBox.h);
   ctx.textAlign = 'right'; ctx.fillStyle = '#fff'; ctx.fillText(text, W - 12, top + 24);
-  fits.forEach((f, i) => drawCells(f, W - 12 - f.w, top + 46 + i * 26));
-  ctx.textAlign = 'left';
+  drawBagButton(ecoBox.x, top + 34, ew, h);
 }
 
 // ===== Többjátékos mód (ADR-0002) =====
@@ -5764,7 +5774,7 @@ function frame(now) {
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
-  if (!mapOpen && !helpOpen()) {                      // nyitott térképnél / súgónál a játék áll (a hálózat él)
+  if (!mapOpen && !helpOpen() && !bagOpen()) {        // nyitott térképnél / súgónál / táskánál a játék áll (a hálózat él)
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
@@ -5788,6 +5798,7 @@ loadTimeFreeze();                                     // a megállított idő (a
 loadSnowmen();                                        // a téli hóemberek (csak az érvényesek)
 acctRestore();                                        // a mentett belépés (token); a kapcsolódáskor a szerver állásával egyeztet
 initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
+initBagUi();                                          // a TÁSKÁM lap (csak böngészőben)
 initHelpUi();                                         // a ❓ gomb és a súgó (csak böngészőben)
 if (typeof window !== 'undefined') window.addEventListener('pagehide', acctFlush);
 loadVehicles();                                       // a korábban mozgatott járművek helye

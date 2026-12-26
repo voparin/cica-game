@@ -2899,7 +2899,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
     const keys = Object.keys(E.fridges);
     clearLS(); return clean && keys.length === 1 && keys[0] === '7' && E.fridges[7].uborka === 2;
   });
-  test('HUD: szűk vásznon (360 px) a szatyor-sor nem lóg ki, nincs NaN/undefined', () => {
+  test('HUD: szűk vásznon (360 px) a táskagomb nem lóg ki, a darabszám rajta van, nincs NaN/undefined', () => {
     const oldW = window.innerWidth, oldH = window.innerHeight, texts = [];
     try {
       window.innerWidth = 360; window.innerHeight = 200; E.resize();
@@ -2908,7 +2908,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
       E.drawHud();
       delete ctxStub.fillText;
       const b = E.ecoHudBox();
-      return texts.some(t => /Ft/.test(t)) && texts.includes('🛍️') && texts.includes('12') && b.x >= 0 && b.x + b.w <= E.W && !texts.some(t => /NaN|undefined/.test(t));
+      return texts.some(t => /Ft/.test(t)) && texts.includes('TÁSKÁM ' + E.bagCount()) && E.bagCount() >= 84 && b.x >= 0 && b.x + b.w <= E.W && !texts.some(t => /NaN|undefined/.test(t));
     } finally { delete ctxStub.fillText; window.innerWidth = oldW; window.innerHeight = oldH; E.resize(); }
   });
   test('HUD: a boltban nincs külön „Kosár:” sor (a drawShop mutatja)', () => {
@@ -4897,6 +4897,50 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     return [300, 1300].every((d) => ['nyul', 'oz', 'roka'].every((kind) => { al = []; ctxStub.globalAlpha = 1; G.RIDE_DRAW.allat({ type: 'allat', kind, wx: G.RV.x + G.RV.c * d, wy: G.RV.y + G.RV.s * d, a: 0, moving: true, hop: 0.5, alpha: 0.1 }, d); return al.length > 3 && al[al.length - 1] === 0.1 && ctxStub.globalAlpha === 1; }));
   } catch (e) { console.error(e); return false; } finally { ctxStub.fill = fill; ctxStub.globalAlpha = 1; Object.assign(P, was); }
 })());
+// ---- TÁSKÁM (ADR-0060) ----
+{
+  const P = G.player, was = { money: P.money, feedSack: P.feedSack, holding: P.holding, inHouse: P.inHouse, x: P.x, y: P.y }, bag0 = { ...P.bag }, prod0 = { ...P.prodSack };
+  const put = (o, src) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, src); }, texts = (fn) => { const T = []; ctxStub.fillText = (t) => T.push(String(t)); try { fn(); } finally { delete ctxStub.fillText; } return T; };
+  const mk = () => ({ style: {}, textContent: '', kids: [], appendChild(c) { this.kids.push(c); }, getContext: () => ctxStub }), all = (e) => [e.textContent, ...e.kids.flatMap(all)];
+  const withUi = (fn) => { const doc = global.document, ui = { ...G.bagUi }; global.document = { ...doc, createElement: mk }; Object.assign(G.bagUi, { panel: mk(), body: mk(), on: false }); try { return fn(); } catch (e) { console.error(e); return false; } finally { global.document = doc; Object.assign(G.bagUi, ui); } };
+  const key = (k) => { listeners.keydown({ key: k, preventDefault() {} }); listeners.keyup({ key: k }); }, S = World.spawnPoint();
+  P.inHouse = null; P.x = S.x; P.y = S.y; P.holding = ''; put(P.bag, { repa: 3, kifli: 2 }); put(P.prodSack, { tej: 2 }); P.feedSack = 4; P.money = 3785;
+  check('táska: a pénz címletekben pontosan kiadja az összeget (5 Ft-ig)', [0, 5, 500, 3785, 123455, 1e9].every((v) => G.moneyPieces(v).reduce((a, q) => a + q.v * q.n, 0) === v) && G.moneyPieces(3785).length === 8);
+  check('táska: a gomb a darabszámot mutatja, kint és házban is; a tanyán a két zsák, a boltban a kosár is látszik', (() => {
+    const out = texts(() => G.drawEconomyHud()), h = (t) => World.housesIn(0, 0, 20000).find((q) => q.type === t); const a = G.bagCount() === 11 && out.includes('TÁSKÁM 11') && out.some((t) => /3785 Ft/.test(t)) && G.packs().length === 0;
+    G.enterHouse(h('tanya')); const f = G.packs(), b = f.length === 2 && f[0].cap === G.FEED_SACK_MAX && f[0].slots.length === 4 && f[1].slots.join() === 'tej,tej' && texts(() => G.drawEconomyHud()).includes('TÁSKÁM 11'); G.leaveHouse();
+    G.enterHouse(h('bolt')); const c = G.packs().length === 1 && G.packs()[0].id === 'kosar'; G.leaveHouse(); return a && b && c;
+  })());
+  check('táska: a lap részei: pénztárca, kéz, szatyor, takarmány, termények; darabszám, eladási ár, üres helyzetben útmutatás', (() => {
+    const s = Object.fromEntries(G.bagSections().map((q) => [q.k, q])), a = s.szatyor.things.find((q) => q.id === 'repa'), b = s.szatyor.things.find((q) => q.id === 'kifli');
+    return Object.keys(s).join() === 'penz,kez,szatyor,takarmany,termeny' && a.n === 3 && a.price === G.SELL_PRICE.repa && b.price === 0 && s.takarmany.slots.length === 4 && s.termeny.slots.length === 2 && Object.values(s).every((q) => q.icon && q.title && q.empty) &&
+      ['konyv', 'ceruza', 'tarsas', 'maci', 'disz1', 'takarmany', ...Object.keys(G.FOODS), G.BEACH_ICE[0].id].every((k) => G.thingLabel(k) !== 'TÁRGY');
+  })());
+  check('táska: B nyitja, B és Esc zárja; a gombra koppintva is nyílik; nyitva a játék áll, az E, az M és a H nem csinál semmit', withUi(() => {
+    P.x = S.x; P.y = S.y; key('b'); const a = G.bagOpen(), T = all(G.bagUi.body); key('e'); key('m'); key('h'); const b = !P.inHouse && !G.mapOpen && !G.helpOpen(); listeners.keydown({ key: 'ArrowRight', preventDefault() {} }); const x0 = P.x; for (let i = 0; i < 5; i++) { now += 40; rafCb(now); } const c = P.x === x0;
+    key('Escape'); const d = !G.bagOpen(); G.drawEconomyHud(); const q = G.bagButton(); G.handleTap(q.x + q.w / 2, q.y + q.h / 2); const e = G.bagOpen(); key('B'); G.openMap(); key('b'); const f = !G.bagOpen(); G.closeMap();
+    G.enterHouse(World.housesIn(0, 0, 20000).find((h) => h.type === 'allatkert')); G.drawEconomyHud(); G.enterPen(0); G.draw(); const g = G.bagButton() === null; G.leavePen(); G.leaveHouse();
+    return a && b && c && d && e && f && g && T.some((t) => t === 'RÉPA ×3') && T.some((t) => /ELADVA: 25 Ft/.test(t)) && T.some((t) => t === 'TAKARMÁNY: 4 / 8') && ctxStub === G.ctx;
+  }));
+  check('táska: szerzéskor „+N”, pénznél zöld / piros összeg jelenik meg, majd eltűnik; betöltéskor és fogyáskor nem', (() => {
+    G.drawEconomyHud(); G.bagReset(); G.bagWatch(); const a = G.bagFx().length === 0; P.prodSack.tej = 3; P.money += 30; const T = texts(() => G.drawBagFx()), b = T.includes('+1 TEJ') && T.includes('+30 Ft'); P.money -= 150; const c = texts(() => G.drawBagFx()).includes('−150 Ft');
+    delete P.bag.kifli; const n = G.bagFx().length; G.bagWatch(); const d = G.bagFx().length === n; G.setTime(G.time + 5); G.bagWatch(); const e = G.bagFx().length === 0; P.bag.alma = 2; G.bagReset(); G.bagWatch(); return a && b && c && d && e && G.bagFx().length === 0 && ctxStub.globalAlpha === 1;
+  })());
+  check('táska: a megnyitó koppintás click-je nem zárja be; a lapon kezdett kattintás a háttéren és az ✕-en igen', withUi(() => {
+    const top = []; global.document.body = { appendChild: (e) => top.push(e) }; G.initBagUi(); const p = top[0], x = p.kids[0].kids[0].kids[1]; G.openBag(); if (!G.bagOpen()) return false;
+    p.onclick({ target: p, detail: 1 }); x.onclick({ target: x, detail: 1 }); const a = G.bagOpen(); p.onpointerdown(); p.onclick({ target: p, detail: 1 }); const b = !G.bagOpen(); G.openBag(); p.onclick({ target: p, detail: 1 }); const c = G.bagOpen(); p.onpointerdown(); x.onclick({ target: x, detail: 1 }); return a && b && c && !G.bagOpen();
+  }));
+  check('táska: sok dolog egyszerre: a pénz akkor is látszik; a kézből eltett étel nem „+1”', (() => {
+    G.drawEconomyHud(); put(P.bag, {}); P.holding = ''; G.bagReset(); G.bagWatch(); for (const k of ['repa', 'kifli', 'alma', 'banan', 'eper', 'szolo', 'narancs']) P.bag[k] = 1; P.money -= 350; const T = texts(() => G.drawBagFx()), a = T.includes('−350 Ft') && T.filter((t) => t[0] === '+').length === 5;
+    G.setTime(G.time + 5); P.holding = 'alma'; G.bagReset(); G.bagWatch(); P.holding = ''; P.bag.alma = 2; G.bagWatch(); return a && G.bagFx().length === 0;
+  })());
+  check('táska: a tanyán a zsákok sora nem csúszik az E-gomb alá; ha a rekeszek nem férnek ki, szám áll helyettük', (() => {
+    const old = [window.innerWidth, window.innerHeight], h = World.housesIn(0, 0, 20000).find((q) => q.type === 'tanya'); let ok = true; P.feedSack = 8; put(P.prodSack, { tej: 12 }); P.money = 3785; G.setTouchMode(true);
+    try { for (const [w, hh] of [[568, 320], [667, 375], [844, 390], [1280, 720]]) for (const seed of [null, 0]) { window.innerWidth = w; window.innerHeight = hh; G.resize(); G.enterHouse(h); P.seedPlot = seed; P.seedYard = seed == null ? null : h.seed; let slots = 0; ctxStub.strokeRect = (x, y, a, c) => { if (Math.abs(a / c - 15 / 16) < 0.01) slots++; }; const T = texts(() => G.drawEconomyHud()); delete ctxStub.strokeRect; const b = G.ecoHudBox(); if (b.x + b.w > w - 100 || !(slots === 20 || (T.includes('8/8') && T.includes('12/12')) || (w === 568 && seed === 0 && T.length === 3))) { ok = false; console.log('  ', w, seed, b, slots, T.join('|')); } P.seedPlot = null; G.leaveHouse(); } }
+    finally { G.setTouchMode(false); window.innerWidth = old[0]; window.innerHeight = old[1]; G.resize(); } return ok;
+  })());
+  put(P.bag, bag0); put(P.prodSack, prod0); Object.assign(P, was); G.bagReset();
+}
 // ---- súgó (ADR-0059) ----
 {
   const P = G.player, fields = ['x', 'y', 'inHouse', 'ix', 'iy', 'holding', 'riding', 'ride', 'sitting', 'seat', 'inBed', 'eating', 'pen', 'list', 'fridgeOpen', 'salonOpen', 'seedPlot', 'seedYard', 'lounge', 'bounce', 'isle', 'game', 'money', 'feedSack'];
