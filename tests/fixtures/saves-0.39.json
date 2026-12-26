@@ -8,6 +8,7 @@
   "cica.clothes": "{\"own\":[\"sapka\",\"pulover\"],\"wear\":{\"fej\":\"sapka\",\"top\":\"pulover\"}}",
   "cica.home": "null",
   "cica.school": "7",
+  "cica.shops": "{\"cukraszda\":7,\"pizzeria\":0}",
   "cica.decor": "{\"own\":[],\"placed\":[null,null,null,null,null,null]}",
   "cica.castle": "[0,3,0,8]",
   "cica.snowmen": "[]",
@@ -16,7 +17,7 @@
   "cica.vehicles2": "{}",
   "cica.items2": "[]"
  },
- "varhato": { "money": 4550, "bag": { "kifli": 1, "alma": 3 }, "wear": { "fej": "sapka", "top": "pulover" }, "castle": [0, 3, 0, 8] },
+ "varhato": { "money": 4550, "bag": { "kifli": 1, "alma": 3 }, "wear": { "fej": "sapka", "top": "pulover" }, "castle": [0, 3, 0, 8], "shops": { "cukraszda": 7, "pizzeria": 0 } },
  "regi_farm_3_allat": "{\"4711\":[[null,null,null,null,null,null],[[1,0],[0,0],[0,0]]]}",
  "serult": { "cica.wallet": "nem szám", "cica.bag": "{[", "cica.clothes": "[]", "cica.castle": "\"x\"", "cica.farm": "42", "cica.fridge": "null", "cica.decor": "7" }
 }

@@ -264,7 +264,7 @@ check('a lakóház a leggyakoribb típus', (() => {
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
 check('minden háznak van type mezője (a hat városi típus vagy a falusi tanya)', (() => {
-  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'].includes(h.type));
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
   const hs = G.housesIn(SP.x, SP.y, 4000);
@@ -281,7 +281,7 @@ check('houseSign a típushoz címkét és színt ad', (() => {
   return s && typeof s.label === 'string' && s.label.length >= 1 && typeof s.color === 'string';
 })());
 check('minden speciális típushoz van jel, a lakóházhoz nincs', (() => {
-  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'];
+  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'];
   return special.every(t => { const s = G.houseSign(t); return s && s.label && s.color; }) && G.houseSign('lakohaz') === null;
 })());
 check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad', (() => {
@@ -290,7 +290,7 @@ check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad'
 })());
 check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   if (typeof G.drawHouseIcon !== 'function') return false;
-  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
+  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
 // --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
@@ -309,7 +309,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   }
   const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
     wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
-  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert'];
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'];
   check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
   check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
     if (typeof G.drawRoofFeatures !== 'function') return false;
@@ -760,7 +760,7 @@ check('a belső szoba mérete mindig elég nagy (a seed előjeles eltolása nem 
   return G.housesIn(SP.x, SP.y, 4000).every(h => {
     G.enterHouse(h); const r = G.player.inHouse; G.leaveHouse();
     return r.type === 'lakohaz' ? r.rw >= 620 && r.rw <= 720 && r.rh >= 440 && r.rh <= 520
-      : r.type === 'bolt' ? r.rw >= 760 && r.rw <= 820 && r.rh >= 560 && r.rh <= 600 : r.type === 'allatkert' ? r.rw >= 720 && r.rw <= 820 && r.rh >= 520 && r.rh <= 600 : r.rw >= 520 && r.rw <= 640 && r.rh >= 380 && r.rh <= 480;
+      : r.type === 'bolt' ? r.rw >= 760 && r.rw <= 820 && r.rh >= 560 && r.rh <= 600 : r.type === 'allatkert' || r.type === 'uzlet' ? r.rw >= 720 && r.rw <= 820 && r.rh >= 520 && r.rh <= 600 : r.rw >= 520 && r.rw <= 640 && r.rh >= 380 && r.rh <= 480;
   });
 })());
 check('egyetlen háztípus berendezése sem lóg ki a szobából', (() => {
@@ -904,7 +904,7 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
 })());
 check('a speciális típusok belseje sem dob hibát (mind a 6)', (() => {
   let ok = true;
-  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert']) {
+  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet']) {
     const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
@@ -4941,13 +4941,74 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
   })());
   put(P.bag, bag0); put(P.prodSack, prod0); Object.assign(P, was); G.bagReset();
 }
+// ---- saját boltok (ADR-0061) ----
+{
+  const P = G.player, uh = World.townsOnIsland().flatMap((t) => World.housesIn(t.x, t.y, t.r + 300)).find((h) => h.type === 'uzlet'), ids = G.BIZ.map((b) => b.id), was = { money: P.money, x: P.x, y: P.y }, bag0 = { ...P.bag }, prod0 = { ...P.prodSack }, own0 = { ...G.bizOwn };
+  const put = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
+  const reset = () => { if (P.inHouse) G.leaveHouse(); G.applyBiz({}); P.money = 500; P.holding = ''; put(P.bag, {}); put(P.prodSack, {}); };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check('saját bolt: ' + name, ok); };
+  const at = (id) => { G.enterHouse(uh); const r = P.inHouse, z = G.bizLayout(r.rw, r.rh).units.find((q) => q.id === id); P.ix = z.x; P.iy = z.y + z.h / 2 + 10; return z; };
+  const wait = (n) => { for (let i = 0; i < n; i++) { now += 50; rafCb(now); } }, skip = () => { P.shop.ovenT = P.shop.okT = P.shop.t0 = -Infinity; }, goIn = (id) => { G.enterBiz(id); skip(); }, pick = (k) => { skip(); return G.bizPick(k); };
+  const serve = (last) => { for (let i = 0; i < 40; i++) { skip(); const st = G.bizStage(P.shop.o, P.shop.got); if (st.end) return G.bizPick(last || st.ok[0]); if (!G.bizPick(st.ok[0])) return false; } return false; };
+  test('a sziget minden városában van egy BOLTSOR, faluban nincs', () => World.townsOnIsland().every((t) => World.housesIn(t.x, t.y, t.r + 300).filter((h) => h.type === 'uzlet' && World.townAt(t.x, t.y).rx === h.town.rx && World.townAt(t.x, t.y).ry === h.town.ry).length === (t.kind === 'varos' ? 1 : 0)));
+  test('öt üzlet, a szobán belül, átfedés nélkül; a kijárat és a belépési pont nem esik üzlet hatókörébe', () => {
+    for (const [rw, rh] of [[720, 520], [820, 600]]) { const L = G.bizLayout(rw, rh), U = L.units; if (U.length !== 5 || U.some((z) => z.x - z.w / 2 < 8 || z.x + z.w / 2 > rw - 8 || z.y - z.h / 2 < 8 || z.y + z.h / 2 > rh - 20) || U.some((a, i) => U.some((b, j) => j > i && Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 26)) || G.bizTarget({ rw, rh }, rw / 2, rh - 40) || G.bizTarget({ rw, rh }, rw / 2, rh - 10)) return false; } return true;
+  });
+  test('megnyitás: E → kérdés → KINYITOM; az első 200 Ft, az induló pénzből telik; a következő drágább; kevés pénznél nem nyílik és nem fogy', () => {
+    at('allatorvos'); G.onUse(); if (!P.list || P.list.kind !== 'nyitas' || P.money !== 500) return false; G.drawInterior(); G.onUse(); if (P.list || P.money !== 500) return false; G.onUse(); G.menuNav(-1); G.onUse(); if (P.money !== 300 || G.bizOwn.allatorvos !== 0 || !P.shop || P.shop.id !== 'allatorvos' || G.menuKind() !== 'sajat') return false;
+    listeners.keydown({ key: 'Escape', preventDefault() {} }); listeners.keyup({ key: 'Escape' }); if (P.shop || !P.inHouse) return false;
+    at('pizzeria'); G.onUse(); G.menuNav(-1); if (!/GYŰJTS/.test(G.helpNow().text)) return false; G.onUse(); if (P.shop || P.money !== 300 || 'pizzeria' in G.bizOwn || G.bizPrice() !== 500) return false; G.closeList();
+    at('allatorvos'); G.onUse(); return !!P.shop && P.money === 300 && G.openBiz('allatorvos').ok === false && P.money === 300;
+  });
+  test('minden bolt első 40 rendelése végigvihető, a jó gomb mindig a gombok közt van, legfeljebb 14 lépés; a rendelés kilépve is ugyanaz', () => {
+    for (const id of ids) for (let n = 0; n < 40; n++) { const o = G.bizOrder(id, n), got = []; if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st; for (let k = 0; ; k++) { st = G.bizStage(o, got); if (!st.ok.length || !st.ok.every((q) => st.opts.includes(q)) || !st.opts.every((q) => G.BIZ_THING[q]) || st.opts.length > 6 || !st.ask) return false; if (st.end) break; if (k > 14) return false; got.push(st.ok[k % st.ok.length]); } } return true;
+  });
+  test('kiszolgálás: +pénz, +1 szív, mentődik, majd jön a következő vevő; közben a dupla nyomás nem fizet kétszer', () => {
+    for (const id of ids) { G.applyBiz({ [id]: 0 }); P.money = 0; G.enterHouse(uh); goIn(id); if (!serve() || !(P.money >= 40) || G.bizOwn[id] !== 1 || JSON.parse(lsStore['cica.shops'])[id] !== 1) return false; const m = P.money; G.onUse(); G.bizPick('AD'); G.bizPick('SIMI'); if (P.money !== m || G.bizOwn[id] !== 1) return false; wait(60); if (!P.shop || P.shop.o.n !== 1 || P.shop.got.length || P.shop.doneT !== -Infinity) return false; G.leaveHouse(); if (P.shop) return false; } return true;
+  });
+  test('rossz gomb: nincs büntetés, semmi nem vész el, csak jelzés; a pizzára nem kerül több, mint amit kért', () => {
+    G.applyBiz({ burgeres: 0, pizzeria: 0 }); G.enterHouse(uh); goIn('burgeres'); pick('ALJA'); const m = P.money; if (pick('ALJA') || P.shop.got.length !== 1 || P.money !== m || !(P.shop.badT > -Infinity)) return false;
+    goIn('pizzeria'); const k = Object.keys(P.shop.o.need)[0]; for (let i = 0; i < P.shop.o.need[k]; i++) if (!pick(k)) return false; return !pick(k) && !pick('SUTO') && P.shop.got.length === P.shop.o.need[k];
+  });
+  test('friss hozzávaló: csak ha van nálad; egy darab fogy, több pénz jár érte; a felár több, mint a bolti eladás, de kevesebb, mint a bolti ár', () => {
+    const go = () => { G.applyBiz({ cukraszda: 0 }); P.money = 0; G.enterHouse(uh); goIn('cukraszda'); return serve('FRISS'); };
+    if (go() || P.money) return false; reset(); P.prodSack.tojas = 2; if (!go() || P.prodSack.tojas !== 1 || !(P.money >= 90)) return false;
+    return G.BIZ.every((b) => b.fresh.every((f) => G.bizBonus(f) > G.SELL_PRICE[f] && G.bizBonus(f) < G.FOODS[f].price));
+  });
+  test('billentyű és koppintás: nyíl körbe lép a gombokon és a KI-n; a gombok a képen vannak, nem fedik egymást, sem az E-gombot, és elég nagyok', () => {
+    const old = [window.innerWidth, window.innerHeight]; let ok = true; G.applyBiz(Object.fromEntries(ids.map((k) => [k, 0]))); G.enterHouse(uh);
+    try { for (const touch of [true, false]) for (const [w, h] of [[568, 320], [667, 375], [844, 390], [1180, 820], [1920, 1080]]) { window.innerWidth = w; window.innerHeight = h; G.setTouchMode(touch); G.resize(); for (let n = 2; n <= 6; n++) { const V = G.bizView(w, h, n), B = [...V.btn, V.exit]; if (B.some((b, i) => b.x < 0 || b.y < 0 || b.x + b.w > w || b.y + b.h > h || b.w < 44 || b.h < 44 || (touch && b.x + b.w > w - 104 && b.y + b.h > h - 104) || B.some((c, j) => j > i && b.x < c.x + c.w && c.x < b.x + b.w && b.y < c.y + c.h && c.y < b.y + b.h)) || V.cy > V.ask.y || V.item.s < 90 || V.bubble.y < V.exit.y + V.exit.h) { ok = false; console.log('  ', w, h, n, touch, JSON.stringify(V)); } }
+      for (const id of ids) { goIn(id); const L = G.bizOpts(P.shop), V = G.bizView(w, h, L.length), i = L.indexOf(G.bizStage(P.shop.o, []).ok[0]); G.handleTap(V.btn[i].x + 5, V.btn[i].y + 5); if (P.shop.got.length !== 1) ok = false; G.handleTap(w - 30, 70); if (!P.shop || P.shop.got.length !== 1 || G.mapOpen) ok = false; G.handleTap(V.exit.x + 5, V.exit.y + 5); if (P.shop || !P.inHouse) ok = false; } }
+    } finally { G.setTouchMode(false); [window.innerWidth, window.innerHeight] = old; G.resize(); }
+    goIn('cukraszda'); for (let i = 0; i < 3; i++) G.menuNavSide(1); if (P.shop.sel !== 3) return false; G.menuNav(1); if (P.shop.sel !== 0) return false; G.menuNavSide(-1); G.onUse(); return ok && P.shop === null && !!P.inHouse;
+  });
+  test('dupla koppintás: egy jó választás után a második nem lép tovább; kicsit később már igen; új vevőnél sem ragad át', () => {
+    G.applyBiz({ cukraszda: 0 }); G.enterHouse(uh); G.enterBiz('cukraszda'); if (G.bizPick('TORTA')) return false; wait(10); if (!G.bizPick('TORTA') || G.bizPick('CSOKIS') || P.shop.got.length !== 1) return false; wait(10); return G.bizPick('CSOKIS') && P.shop.got.length === 2;
+  });
+  test('bevágásos telefon: a gombok az E-gombtól balra maradnak, a KI a bal oldali sávon kívül', () => {
+    try { G.setTouchMode(true); for (const [w, h] of [[812, 375], [844, 390], [932, 430]]) for (let n = 1; n <= 6; n++) { const V = G.bizView(w, h, n, 159); if (V.btn.some((b) => b.x < 47 || b.x + b.w > w - 147 || b.w < 44) || V.exit.x < 47 || V.head.x + V.head.w > w - 47 - 150) return false; } return true; } finally { G.setTouchMode(false); }
+  });
+  test('fiókbetöltés nyitott boltban: a pult bezárul, a betöltött állás él, a játék megy tovább', () => { G.applyBiz({ cukraszda: 3 }); G.enterHouse(uh); goIn('cukraszda'); G.applyProgress({ money: 777, shops: { burgeres: 4 } }); wait(3); return !P.shop && !!P.inHouse && P.money === 777 && G.bizOwn.burgeres === 4 && !('cukraszda' in G.bizOwn); });
+  test('a BOLTSOR-ok nem állnak sínen, buszsávon, megállóban, körforgalmon', () => World.townsOnIsland().filter((t) => t.kind === 'varos').every((t) => { const h = World.housesIn(t.x, t.y, t.r + 300).find((q) => q.type === 'uzlet' && Math.hypot(q.x - t.x, q.y - t.y) < t.r + 100); for (let x = -1; x <= 1; x += 0.25) for (let y = -1; y <= 1; y += 0.25) if (World.onTracks(h.x + x * h.w / 2, h.y + y * h.h / 2, 6)) return false; return !World.onTracks(h.door.x, h.door.y, 0) && World.transit().lines.every((l) => l.stops.every((q) => Math.hypot(q.x - h.x, q.y - h.y) > 120)) && World.roundsIn(h.x, h.y, 150).length === 0; }));
+  test('mentés: a cica.shops és a fiók körútja azonos; a sérült érték kiesik; kijelentkezéskor törlődik', () => {
+    G.applyBiz({ cukraszda: 7, pizzeria: 0 }); const pr = JSON.parse(JSON.stringify(G.buildProgress())); G.saveEconomy(); G.applyBiz({}); G.loadEconomy(); if (G.bizOwn.cukraszda !== 7 || G.bizOwn.pizzeria !== 0) return false; G.applyProgress({}); if (Object.keys(G.bizOwn).length) return false; G.applyProgress(pr); if (G.bizOwn.cukraszda !== 7) return false;
+    return JSON.stringify(G.cleanBiz({ cukraszda: -1, pizzeria: 'x', burgeres: 1.5, valami: 3, viragbolt: 2, __proto__: { allatorvos: 4 } })) === '{"viragbolt":2}' && [null, [], 5, 'a'].every((v) => JSON.stringify(G.cleanBiz(v)) === '{}');
+  });
+  test('a rajz minden boltban, minden lépésnél, minden szinten lefut, véges számokkal és gyorsan; a BOLTSOR is', () => {
+    let sum = 0, n = 0; G.applyBiz(Object.fromEntries(ids.map((k) => [k, 0]))); G.enterHouse(uh); P.bag.tojas = 1; P.bag.paradicsom = 1; P.bag.repa = 1;
+    const shot = () => { const a = process.hrtime.bigint(); G.drawInterior(); sum += Number(process.hrtime.bigint() - a) / 1e6; n++; };
+    for (const id of ids) for (const hearts of [0, 1, 2, 3, 5, 6, 16, 17, 31]) { G.bizOwn[id] = hearts; goIn(id); shot(); G.bizPick('XX'); shot(); for (let i = 0; i < 20; i++) { const st = G.bizStage(P.shop.o, P.shop.got); G.bizPick(st.ok[0]); shot(); skip(); shot(); if (st.end) break; } P.shop.doneT = G.time - 2.2; shot(); } G.leaveHouse(); at('cukraszda'); shot(); G.leaveHouse(); G.applyBiz({}); at('cukraszda'); shot();
+    return sum / n < 6 * (process.env.CI ? 4 : 1);
+  });
+  put(P.bag, bag0); put(P.prodSack, prod0); G.applyBiz(own0); Object.assign(P, was); G.saveEconomy(); G.bagReset();
+}
 // ---- súgó (ADR-0059) ----
 {
   const P = G.player, fields = ['x', 'y', 'inHouse', 'ix', 'iy', 'holding', 'riding', 'ride', 'sitting', 'seat', 'inBed', 'eating', 'pen', 'list', 'fridgeOpen', 'salonOpen', 'seedPlot', 'seedYard', 'lounge', 'bounce', 'isle', 'game', 'money', 'feedSack'];
   const was = {}; for (const k of fields) was[k] = P[k];
   const clear = () => { G.leaveHouse && P.inHouse && G.leaveHouse(); Object.assign(P, { inHouse: null, holding: '', riding: null, ride: null, sitting: null, seat: null, inBed: false, eating: null, pen: null, list: null, fridgeOpen: false, salonOpen: false, seedPlot: null, seedYard: null, lounge: null, bounce: null, game: null }); };
   const effect = () => (!P.inHouse ? 'kijarat' : P.inBed ? 'agy' : P.fridgeOpen ? 'huto' : P.pen ? 'kifutoba' : P.salonOpen ? 'szalon' : P.seedPlot != null ? 'agyas' : P.list ? 'kosar' : Object.keys(P.basket).length ? 'aru' : P.game ? 'tarsas' : P.sitting != null ? 'leul' : 'mas');
-  const SURE = ['kijarat', 'agy', 'huto', 'kifutoba', 'szalon', 'agyas', 'kosar', 'aru', 'leul'], all = World.housesIn(0, 0, 20000), types = ['lakohaz', 'bolt', 'etterem', 'iskola', 'iroda', 'gyar', 'szalon', 'allatkert', 'tanya'];
+  const SURE = ['kijarat', 'agy', 'huto', 'kifutoba', 'szalon', 'agyas', 'kosar', 'aru', 'leul'], all = World.housesIn(0, 0, 20000), types = ['lakohaz', 'bolt', 'etterem', 'iskola', 'iroda', 'gyar', 'szalon', 'allatkert', 'uzlet', 'tanya'];
   const bad = [], seen = {};
   try {
     for (const type of types) {
@@ -5709,7 +5770,7 @@ check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script 
   const test = (name, f) => { let ok = false; try { ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } restore(); try { E.loadEconomy(); } catch (e) { /* alaphelyzet */ } check('mentés-kompatibilitás: ' + name, ok); };
   test('a 0.39.x mentések betöltődnek: pénz, szatyor, ruhák, homokvár', () => {
     Object.assign(lsStore, fx.saves); E.loadEconomy(); const v = fx.varhato;
-    return E.player.money === v.money && Object.keys(v.bag).every(k => E.player.bag[k] === v.bag[k]) && Object.keys(v.wear).every(k => E.wear[k] === v.wear[k]) && (E.applyProgress({ castle: v.castle }), E.castles.every((c, i) => c === v.castle[i]));
+    return E.player.money === v.money && Object.keys(v.bag).every(k => E.player.bag[k] === v.bag[k]) && Object.keys(v.wear).every(k => E.wear[k] === v.wear[k]) && E.bizOwn.cukraszda === v.shops.cukraszda && E.bizOwn.pizzeria === v.shops.pizzeria && (E.applyProgress({ castle: v.castle }), E.castles.every((c, i) => c === v.castle[i]));
   });
   test('a régi, 3 állatos tanya-mentés nem dob hibát, és hét állatra bővül vagy épen marad', () => {
     Object.assign(lsStore, fx.saves); lsStore['cica.farm'] = fx.regi_farm_3_allat; E.loadEconomy(); const f = E.farm['4711']; return !!f && f.animals.length === 7 && f.plots.length === 6 && f.animals[0].fed > 0 && f.animals[3].fed === 0;

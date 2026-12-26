@@ -1,0 +1,19 @@
+# ADR-0061: Saját boltok – a BOLTSOR öt üzlete, ahol a játékos a boltos
+
+- Állapot: Elfogadva
+- Dátum: 2026-12-26
+
+## Kontextus
+A felhasználó kérése: a játékos ne csak dolgozhasson, hanem saját üzletet is nyithasson. Elsőre öt félét: pizzéria, burgeres, virágbolt, állatorvos, cukrászda; elsősorban egy 7 éves kislánynak.
+
+## Döntés
+- Új háztípus: `'uzlet'` (jele BOLTSOR). A városokba öt külön ház nem fér, egy viszont minden szigeti városba: utolsóként, ÚJ házként kerül be (`addHouse('uzlet', [0, 40, 80], true)`, legfeljebb 80 px-szel a város korongján túl), így a meglévő házak és a hozzájuk kötött mentések nem változnak.
+- Bent öt kis üzlet áll egymás mellett (`shops.js`, `bizLayout`). A megnyitott bolt nem házhoz, hanem a játékoshoz tartozik: minden BOLTSOR-ban ugyanaz. Az első 200 Ft, a továbbiak 500 / 900 / 1400 / 2000 Ft, bármilyen sorrendben.
+- A pult mögött (`player.shop`) jönnek a vevők, a kérésüket kép mutatja. A menetet egyetlen tiszta függvény adja (`bizStage(o, got)`), a boltok ebben különböznek: cukrászda = szabad alkotás, állatorvos = hol fáj és mi segít, pizzéria = számolás, burgeres = sorrend, virágbolt = színek és mintasor.
+- Nincs idő és nincs büntetés: rossz gombnál a jó gomb villan fel. A tanyáról hozott hozzávaló nem kötelező, de több pénz jár érte (a felár az átvételi és a bolti ár közé esik, így nem lehet vele pénzt gyártani).
+- 5 / 15 / 30 szívnél új dísz kerül a boltba; az első kettőnél a rendelés is kicsit nagyobb lesz.
+
+## Következmények
+- (+) Új bolthoz egy `BIZ` sor, egy ág a `bizOrder` / `bizStage`-ben és egy termékrajz kell.
+- (+) Mentés: `cica.shops` és `buildProgress().shops` (bolt → szívek száma); szerverváltozás nincs.
+- (−) A többi játékos nem látja és nem látogathatja a boltot.

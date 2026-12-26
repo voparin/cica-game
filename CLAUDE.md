@@ -19,6 +19,7 @@ követi.
 | `transit.js` | a menetrendszerinti busz és vonat (ADR-0040) kliens-oldala: megálló, fel-/leszállás, utazás, rajz (`drawBusSprite`/`drawTrainSprite`/`drawStop`/`drawRails`, `pushTransitItems`, `drawRideHud`); a game.js előtt töltődik (kivágva: refaktor 4/…) |
 | `rideview.js` | belső nézet utazás közben (ADR-0051): perspektivikus kép a busz / vonat elejéből a 2D vásznon (`drawRideView`, `rvBox`/`rvSprite`/`rvCol`, `RIDE_DRAW`, a fülke: `drawRideCab`); a sprites.js után, a game.js előtt töltődik |
 | `zoo.js` | az állatkert (ADR-0045, 0055): `ZOO`, `zooLayout`, `drawZoo`, és a kifutó belső nézete: `PEN`, `enterPen`/`penAct`/`penNav`/`penTap`, `penLayout`, `penState`/`penMove`, `drawZooFriend`, `drawPenScene`; a game.js előtt töltődik |
+| `shops.js` | a saját boltok (ADR-0061): `BIZ`, `bizLayout`/`drawBizHall` (BOLTSOR), `bizOrder`/`bizStage` (rendelés és menete, tiszta), `bizPick`, `drawBizScene`; a zoo.js után töltődik |
 | `bag.js` | a TÁSKÁM gomb és lap (ADR-0060): `bagSections`, `bagWatch`, `drawBagFx`, `bagKey`; a help.js után, a game.js előtt töltődik |
 | `help.js` | a súgó (ADR-0059): a ❓ gomb és a panel (DOM), `helpNow`, `HELP_PLACES`, `helpControls`, `GAME_VERSION`; a game.js előtt töltődik |
 | `rounds.js` | a körforgalmak (ADR-0057) rajza (`drawRound`, `drawFountain`, `drawStatue`, `pushRoundItems`, `rideRounds`), szilárd részei (`roundSolids`, `roundBlocked`) és a koppintásos út a kör körül (`roundDetour`, `roundGoal`); a game.js előtt töltődik |
@@ -201,6 +202,7 @@ követi.
 - Iskola (ADR-0034): padhoz ülve `newQuiz()` feladat (`player.quiz`; `kep`/`betu`/`szam`, 3 válasz), `menuKind() === 'iskola'`, `drawSchoolPanel`, `answerQuiz(i)` (⭐ + `STAR_PAY`; minden `BADGE_EVERY`. csillag jelvény + `BADGE_PAY`, `schoolLevel()` 2 az első jelvénytől), `school.stars` (`cica.school`, `cleanStars`, `buildProgress().school`), a tanár 👏-buborékja (`schoolCheer`). A tanult betűk: `SCHOOL_LETTERS`/`SCHOOL_PICS`/`SCHOOL_POOL` – **új betűnél/szónál ezeket bővítsd** (a szó csak tanult betűkből álljon, a tesztben ellenőrzött). A tábla régi példái (`makeMathProblems`) díszként maradtak.
 - Otthon és bútor (ADR-0033): `home.seed` (az otthon ház-seedje, `claimHome`/`isHome`; a `homeLayout().claim` lábtörlő), `DECOR` (8 bútor, fix ár), `decor.own`/`decor.placed` (6 hely: `homeLayout().decorSlots`), `buyDecor(id)`, `useDecorSlot(i)`;
   a boltban `shopLayout().furniture` (E → bútor-panel, `menuKind() === 'butor'`, `drawFurniturePanel`); rajz `drawDecor(id, cx, cy, size)`. Mentés: `cica.home` + `cica.decor` (`cleanHomeDecor`, korlátos), `buildProgress().home/.decor`. **Új bútorhoz** a `DECOR`-ba és a `drawDecor`-ba kell felvenni.
+- Saját boltok (ADR-0061): háztípus `'uzlet'` (BOLTSOR; városonként egy, a `buildTownHouses1` utolsó lépése: ÚJ ház, `addHouse('uzlet', [0, 40, 80], true)`), `shops.js`: `bizOwn[id]` = szívek (`cica.shops`, `cleanBiz`, `buildProgress().shops`), `openBiz`, `player.shop` (`menuKind() === 'sajat'`), `bizView` (gombok: rajz + koppintás). **Új bolt:** `BIZ` + `BIZ_PRICE` + `bizLayout` hely + `bizOrder`/`bizStage` ága + `drawBizProduct`/`drawBizBubble`; új gomb a `BIZ_THING`-be (ikon vagy `drawBizThing` ág).
 - TÁSKÁM (ADR-0060): `bag.js` – `bagSections()` (a lap adata), `bagWatch`/`drawBagFx` (repülő „+N”, pénzváltozás), `drawBagButton`/`bagTap`, `B`; nyitva (`bagOpen()`) a játék áll. A `packs()` csak a boltban (kosár) és a tanyán (rekeszek) ad sort. **Új tárolót a `bagSections`-be, a `bagSnap`-be és a `bagCount`-ba, új kézbe vehető tárgyat a `HAND_LABEL`-be vegyél fel.**
 - Súgó (ADR-0059): `help.js` – `helpNow()` (mit tesz most az `E`; az `onUse` sorrendjében), `helpPlace()` → `HELP_PLACES`, `helpControls()`; a ❓ gomb / `H`, nyitva (`helpOpen()`) a játék áll. **Új `onUse`-ág: a `helpNow`-ba is; új hely / háztípus: `HELP_PLACES` + `HELP_DOOR`; új menü: `HELP_MENU`. Kiadásnál a `GAME_VERSION` / `GAME_DATE` a CHANGELOG legfelső sorával egyezzen (docs.test.js).**
 - Vadak a pályán (ADR-0058): `World.transitAnimals(t, x, y, r)` / `animalSpot(line, i)`; a jármű hátralévő távolsága vezérli őket, sosem érhetők el; a `pushTransitItems` teszi a rajzlistára (`'allat'`, `alpha`-val).
@@ -281,7 +283,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/transit.test.js

@@ -66,3 +66,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0058](0058-vadak-a-palyan.md) | Vadak ugranak a vonat és a busz elé | Elfogadva | 2026-12-26 |
 | [0059](0059-sugo.md) | Mindenütt elérhető, helyzetfüggő súgó verzióval | Elfogadva | 2026-12-26 |
 | [0060](0060-taskam.md) | TÁSKÁM: egy gomb és egy lap mutatja, mi van nálad | Elfogadva | 2026-12-26 |
+| [0061](0061-sajat-boltok.md) | Saját boltok: a BOLTSOR öt üzlete | Elfogadva | 2026-12-26 |

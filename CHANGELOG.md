@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.55.0 – 2026-12-26
+
+- Saját bolt: minden városban áll egy BOLTSOR, benne öt üzlet, amit meg lehet nyitni: CUKRÁSZDA, ÁLLATORVOS, PIZZÉRIA, BURGERES, VIRÁGBOLT. Az első 200 Ft, a többi egyre drágább (ADR-0061).
+- A boltban te vagy az eladó: a vevő képpel mutatja, mit kér, te gombokkal elkészíted és odaadod. Pénz és ❤️ jár érte; rossz gombnál a jó villan fel, büntetés nincs. Sok szívért új díszt kap a bolt.
+- Ha a tanyáról hozol hozzávalót (tojás, tej, vaj, répa, paradicsom, uborka), a FRISS gombbal több pénzt kapsz.
+
 ## 0.54.0 – 2026-12-26
 
 - TÁSKÁM: a Belépés alatt a pénz és egy sárga táskagomb látszik, rajta, hány dolog van nálad. Koppintásra (gépen `B`) nyílik a lap: pénztárca címletekkel, a kézben tartott dolog, a szatyor, a takarmány és a termények rekeszei, mindenhol nagy képpel, névvel, darabszámmal, eladási árral és azzal, hogy mire jó (ADR-0060).
