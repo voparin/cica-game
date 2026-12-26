@@ -9,14 +9,16 @@ const Sziget = require('../world.js');
 const World = { ...Sziget, ...Sziget.gen };
 
 let failed = 0;
-// WORLD_PART=k/n (pl. 2/3): a függvényként megadott ellenőrzéseknek csak a k-adik része fut (a CI a részeket egyszerre futtatja); a kész értékkel hívottak
-// minden részben. A függvényes ellenőrzések sorban váltakoznak a részek közt, a leghosszabbak megadott részbe kerülnek (`at`): így mind pontosan egy részbe esik.
-// Nélküle minden fut. Új, hosszú ellenőrzést függvényként adj át.
+// WORLD_PART=k/n (pl. 2/4): csak a k-adik rész fut, a CI a részeket egyszerre futtatja; nélküle minden. A fájl egymástól független szakaszokból áll:
+// resz(k, () => { … }) – a k. (0..3) részbe tartozik, az előkészítésével együtt. A szakaszon kívüli, gyors ellenőrzések minden részben lefutnak (a függvényként
+// megadottak csak a 3.-ban). Új, hosszabb ellenőrzést szakaszba tegyél, abba a részbe, amelyik a legrövidebb; így minden ellenőrzés legalább egy részben fut.
 const PART = /^([1-9])\/([1-9])$/.exec(process.env.WORLD_PART || '');
 if (process.env.WORLD_PART && !(PART && +PART[1] <= +PART[2])) { console.log('hibás WORLD_PART: ' + process.env.WORLD_PART); process.exit(1); }
-let lazy = 0;
-function check(name, cond, at) {
-  if (typeof cond === 'function') { const k = at === undefined ? lazy++ : at; if (PART && k % +PART[2] !== +PART[1] - 1) return; cond = cond(); }
+const mine = (k) => { if (!Number.isInteger(k) || k < 0) throw new Error('hibás rész: ' + k); return !PART || k % +PART[2] === +PART[1] - 1; };
+let bent_ = false;
+function resz(k, f) { if (!mine(k)) return; bent_ = true; f(); bent_ = false; }
+function check(name, cond) {
+  if (typeof cond === 'function') { if (!bent_ && !mine(3)) return; cond = cond(); }
   console.log(`${cond ? '✓' : '✗'} ${name}`); if (!cond) failed++;
 }
 
@@ -243,7 +245,7 @@ check('van speciális ház a központ körül és lakóház kívül', () => {
 });
 // --- településenként legalább 3 speciális ház (ha ≥ 3 háza van; különben mind speciális) ---
 const townHousesOf = (a, b) => { const g = World.regionAt(a, b); return World.housesIn(g.node.x, g.node.y, g.town.r + 400).filter((h) => h.town.rx === a && h.town.ry === b); };
-const TOWN_STATS = (() => {
+const TOWN_STATS = !mine(3) ? null : (() => {   // csak a 3. rész számolja ki; máshol null, hogy a téves használat hibát adjon
   const out = [];
   for (let a = -12; a <= 12; a++) for (let b = -12; b <= 12; b++) {
     if (!World.regionAt(a, b).town) continue;
@@ -252,6 +254,7 @@ const TOWN_STATS = (() => {
   }
   return out;
 })();
+resz(3, () => {
 check('minden településen legalább min(3, házszám) speciális ház van (±12 régió, a (0,0) is)' + (() => { const r = TOWN_STATS.filter((t) => t.sp < Math.min(3, t.n)); return r.length ? ` – ${r.length} város, pl. ${r[0].a},${r[0].b}: ${r[0].sp}/${r[0].n}` : ''; })(),
   TOWN_STATS.length > 100 && TOWN_STATS.every((t) => t.sp >= Math.min(3, t.n)));
 check('a (0,0) városban legalább 3 speciális ház van', () => { const t = TOWN_STATS.find((x) => x.a === 0 && x.b === 0); return t && t.sp >= 3; });
@@ -275,9 +278,10 @@ check('az átsorsolt városi házaknál csak a típus és a típusfüggő mezők
   }
   return atsorsolt > 20;
 });
+});
 
 // --- ipari negyed: a városok gyárai csoportosan, a seedből választott (nyugati / keleti) oldalon ---
-{
+resz(3, () => {
   const oldal = World.industrialSide || (() => '?');
   const stat = (a, b) => {   // egy város számai
     const g = World.regionAt(a, b), H = townHousesOf(a, b).filter((h) => h.type !== 'uzlet'), gy = H.filter((h) => h.type === 'gyar'), s = oldal(a, b);
@@ -303,15 +307,16 @@ check('az átsorsolt városi házaknál csak a típus és a típusfüggő mezők
   check('ipari negyed: a faluban nincs gyár', TOWN_STATS.filter((t) => World.regionAt(t.a, t.b).town.kind === 'falu').every((t) => townHousesOf(t.a, t.b).every((h) => h.type !== 'gyar')));
   { const H = NAGY.flatMap((t) => townHousesOf(t.a, t.b)), e = hazHibak(H); check('ipari negyed: a házak invariánsai a nagy mintán (átfedés, ajtó-takarás, út)' + (e ? ' – ' + e : ''), !e); }
   check('ipari negyed: a kezdőpont egyetlen házba sem esik', () => { const p = World.spawnPoint(); return World.housesIn(p.x, p.y, 600).every((h) => ptRect(p.x, p.y, rectOf(h)) > 12); });
-}
+});
 
 // --- falvak: a település típusa (town.kind), a tanya háztípus ---
-const TELEPULESEK = (() => {   // 200+ régió települései, a házaikkal
+const TELEPULESEK = !mine(3) ? null : (() => {   // 200+ régió települései, a házaikkal
   const out = [];
   for (let a = -10; a <= 10; a++) for (let b = -10; b <= 10; b++) { const g = World.regionAt(a, b); if (g.town) out.push({ a, b, g, kind: g.town.kind, H: townHousesOf(a, b) }); }
   return out;
 })();
-const FALVAK = TELEPULESEK.filter((t) => t.kind === 'falu'), VAROSOK = TELEPULESEK.filter((t) => t.kind === 'varos');
+const FALVAK = TELEPULESEK && TELEPULESEK.filter((t) => t.kind === 'falu'), VAROSOK = TELEPULESEK && TELEPULESEK.filter((t) => t.kind === 'varos');
+resz(3, () => {
 check('falu: az állandók (VILLAGE_R_MIN/MAX, VILLAGE_PROB) és a tanya a háztípusok végén', World.C.VILLAGE_R_MIN === 270 && World.C.VILLAGE_R_MAX === 350 && World.C.VILLAGE_PROB === 0.4 && World.HOUSE_TYPES[6] === 'tanya' && World.HOUSE_TYPES[7] === 'szalon' && World.HOUSE_TYPES[8] === 'allatkert' && World.HOUSE_TYPES[9] === 'uzlet' && World.HOUSE_TYPES.length === 10);
 check('falu: a (0,0) kezdő település mindig város', World.regionAt(0, 0).town.kind === 'varos');
 check('falu: minden település kind-ja varos vagy falu, a falvak aránya 5–70%', FALVAK.length + VAROSOK.length === TELEPULESEK.length && FALVAK.length / TELEPULESEK.length >= 0.05 && FALVAK.length / TELEPULESEK.length <= 0.7);
@@ -376,7 +381,8 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   const kereszt = World.roadsNear(g.node.x, g.node.y, 1).some((o) => o.kind === 'utca' && o.pts.every((p) => Math.abs(p.x - g.node.x) < 1e-6));
   return !ut || kereszt;
 }));
-{
+});
+resz(2, () => {
   // kimerítő pásztázás: sok város (negatív koordinátákon is), városonként és együtt
   const t0 = Date.now(), varosok = new Set(); let e = '';
   for (let a = -9; a <= 9 && !e; a += 3) for (let b = -9; b <= 9 && !e; b += 3) {
@@ -387,10 +393,10 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
   const varos = varosok.size;
   check(`kimerítő pásztázás: ${varos} város – nincs takarás/átfedés/úton álló ház` + (e ? ' – ' + e : ''), !e && varos >= 30);
   console.log(`  (pásztázás: ${Date.now() - t0} ms)`);
-}
+});
 
 // --- táj: tó, hegy, erdő, mező; fák; akadály-körök ---
-{
+resz(2, () => {
   const VAN = !!(World.terrainAt && World.terrainCandidate && World.terrainIn && World.circlesIn && World.treesIn);
   check('World.terrainAt, terrainCandidate, terrainIn, circlesIn, treesIn léteznek', VAN);
   if (VAN) {
@@ -528,10 +534,10 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
     });
     console.log(`  (táj: treesIn a 7×7 mintán ${tFa} ms, ${FAK.length} fa)`);
   }
-}
+});
 
 // --- városnevek, táblák, járműhelyek, kezdőpont ---
-{
+resz(2, () => {
   const NAME_RE = /^[A-ZÁÉÍÓÖŐÚÜŰ][a-záéíóöőúüű]{4,}$/;
   const towns = SAMPLE.map(([a, b]) => World.regionAt(a, b)).filter((r) => r.town);
   check('városnevek: nem üres, értelmes alak, és megegyezik a townName-mel', towns.length > 10 && towns.every((r) => NAME_RE.test(r.town.name) && r.town.name === World.townName(r.rx, r.ry)));
@@ -649,7 +655,7 @@ check('függőleges út csatlakozásakor van kereszt-utca a csomópont x-vonalá
       && !World.housesIn(p.x, p.y, 80).some((h) => inRect(p.x, p.y, h, 30)) && !World.circlesIn(p.x, p.y, 200).some((c) => Math.hypot(p.x - c.x, p.y - c.y) < c.r + 30)
       && !World.treesIn(p.x, p.y, 40).length && !World.vehicleSlotsIn(p.x, p.y, 60).length;
   });
-}
+});
 
 // --- kerti fák: a három véletlen (401/402/403) nem azonos, a fák nem mind a ház középpontjától balra állnak ---
 check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seednél)', () => {
@@ -670,7 +676,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
 });
 
 // --- átkelési helyek: az országutakon, vad/tehén; az átkelő állat helye az időből ---
-{
+resz(0, () => {
   const CR = new Map();
   for (const c of World.crossingsIn(0, 0, 9500)) CR.set(c.id, c);
   const LIST = [...CR.values()];
@@ -700,7 +706,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     for (let i = 0; i < 700; i++) World.crossingsIn(120000 + i * 1800, -90000, 10);
     const c = JSON.stringify(World.crossingsIn(-4000, -3000, 5000));
     return a === b && a === c && JSON.parse(a).length > 0 && JSON.parse(a).some((x) => x.x < 0 && x.y < 0);
-  }, 2);
+  });
   check('crossingsIn a körre szűr', () => { const l = World.crossingsIn(1200, -900, 2500); return l.length > 0 && l.every((c) => Math.hypot(c.x - 1200, c.y + 900) <= 2500); });
   // --- figyelmeztető táblák az átkelők előtt (signsIn 'vad' / 'tehen' fajtái) ---
   const WS = World.signsIn(0, 0, 9500 + 400).filter((s) => (s.kind === 'vad' || s.kind === 'tehen') && CR.has(s.id.replace(/_[ab]$/, '').replace(/^t_/, '')));   // a LIST átkelőinek táblái (a kör pereme körüli többi átkelőé nem)
@@ -742,7 +748,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     for (let i = 0; i < 700; i++) World.signsIn(120000 + i * 1800, -90000, 10);
     const b = JSON.stringify(World.signsIn(-4000, -3000, 3000));
     return a === b && l.every((s) => Math.hypot(s.x + 4000, s.y + 3000) <= 3000) && l.some((s) => (s.kind === 'vad' || s.kind === 'tehen') && s.x < 0 && s.y < 0);
-  }, 0);
+  });
   check('átkelő-táblák: nem keverednek a városi táblákkal (az id nem telepules/seb/vege végű, a városi tábla nem a_/b végű)', WS.every((s) => !/_(telepules|seb|vege|orszag)$/.test(s.id) && /_[ab]$/.test(s.id))
     && World.signsIn(0, 0, 9900).filter((s) => s.kind === 'telepules' || s.kind === 'seb' || s.kind === 'vege').every((s) => /_(telepules|seb|vege|orszag)$/.test(s.id)));
   check('a vadveszély-táblák a képernyőn nem fedik a települési táblákat (és világban ≥ 40 px-re vannak tőlük)', () => {
@@ -815,10 +821,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
       && hops.every((h) => h >= 0 && h <= 1) && Math.max(...hops) - Math.min(...hops) > 0.5 && World.crossingAnimal(cr, tr + 1).hop === 0;
   });
   check('crossingAnimal: a tehén lassú (CROSS_DUR_TEHEN), a lépésköz kicsi', TEHEN.length > 0 && TEHEN.slice(0, 5).every((c) => { const a = World.crossingAnimal(c, c.phase + 0.1), b = World.crossingAnimal(c, c.phase + 0.6); return Math.hypot(a.x - b.x, a.y - b.y) < 0.5 * 80; }));
-}
+});
 
 // --- közlekedési lámpák (lightsIn, lightState) ---
-{
+resz(1, () => {
   const TOWNS = []; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) if (World.regionAt(a, b).town) TOWNS.push(World.regionAt(a, b));
   const W2 = World.C.TOWN_STREET_W / 2;
   // a kereszteződések a városi utcákból, a lámpáktól függetlenül: minden E–W utca × N–S utca metszéspont
@@ -859,7 +865,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     const reg = TOWNS[3], s1 = JSON.stringify(lightsOfTown(reg));
     for (let i = 0; i < 300; i++) World.lightsIn(1e6 + i * 5000, 1e6, 100);
     return s1 === JSON.stringify(lightsOfTown(reg)) && s1.length > 2;
-  }, 1);
+  });
   check('lightsIn: a kör szerint szűr; távol nincs; ismételt hívás ugyanazt adja', () => {
     const a = World.lightsIn(L0.x, L0.y, 5), b = World.lightsIn(L0.x, L0.y, 5);
     return a.some((l) => l.id === L0.id) && World.lightsIn(L0.x + 1e7, L0.y, 100).length === 0 && JSON.stringify(a) === JSON.stringify(b);
@@ -883,10 +889,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     return phs.size > 5 && seen.ew && seen.ns && ALL.every((x) => x.phase >= 0 && x.phase < 24)
       && JSON.stringify(World.lightState(Object.assign({}, l, { phase: 0 }), 3)) === JSON.stringify(World.lightState(Object.assign({}, l, { phase: 5 }), -2));
   });
-}
+});
 
 // --- csónakok a tavakban (boatSlotsIn, inWater, nearestShore) ---
-{
+resz(1, () => {
   const LAKES = [];   // [{rx, ry, lakes}] – a minta nagy tavai (a nem-város régiók tó-foltjai), negatív koordinátákkal is
   for (let rx = -14; rx <= 14; rx++) for (let ry = -14; ry <= 14; ry++) {
     if (World.regionAt(rx, ry).town) continue;
@@ -980,10 +986,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     const b = ALLB.find((q) => q.x < 0 && q.y < 0), s = b && World.nearestShore(b.x, b.y, 220);
     return !!s && okLand(s);
   });
-}
+});
 
 // --- napszak és évszak (tiszta, időparaméteres) ---
-{
+resz(1, () => {
   const D = World.C.DAY_LEN, S = World.C.SEASON_LEN, hr = (h) => h / 24 * D;
   const dl = (h) => World.dayInfo(hr(h)).daylight;
   const near = (a, b, e) => Math.abs(a - b) <= e;
@@ -1015,10 +1021,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   }));
   check('nem értelmezhető t = 0', JSON.stringify(World.dayInfo(NaN)) === JSON.stringify(World.dayInfo(0)) && JSON.stringify(World.seasonInfo(Infinity)) === JSON.stringify(World.seasonInfo(0)));
   check('nem módosít megosztott objektumot (új objektumot ad)', World.dayInfo(5) !== World.dayInfo(5) && World.seasonInfo(5) !== World.seasonInfo(5));
-}
+});
 
 // --- véges sziget: a nyilvános lekérdezések az 5×5 régióra szűrnek (a generátor – World.gen – végtelen marad) ---
-{
+resz(2, () => {
   const S = Sziget, C = S.C, x0 = -3600, y0 = -3600, x1 = 5400, y1 = 5400;
   const G = S.gen || {}, B = S.islandBounds ? S.islandBounds() : {}, T = S.townsOnIsland ? S.townsOnIsland() : [];
   const bent = (x, y, m = 0) => x >= x0 + m && x <= x1 - m && y >= y0 + m && y <= y1 - m;
@@ -1049,7 +1055,7 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
       n++; if (!ures(x, y, Math.min(d - 1e-6, 1500))) return false;
     }
     return true;
-  })(), 2);
+  })());
 
   check('sziget: közvetlenül a parton túl is üres (r = 0 és 5 px-re 4 px sugár)', jo && (() => {
     for (let s = -3600; s <= 5400; s += 60) for (const [x, y] of [[x0 - 5, s], [x1 + 5, s], [s, y0 - 5], [s, y1 + 5]]) if (!ures(x, y, 4) || !ures(x, y, 0)) return false;
@@ -1123,10 +1129,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     for (let s = -3600; s < 5400; s += 200) for (const [x, y] of [[x0 + 2, s], [x1 - 2, s], [s, y0 + 2], [s, y1 - 2]]) { const p = S.nearestShore(x, y, 120); if (p) { n++; if (!S.inIsland(p.x, p.y)) return false; } }
     return n > 0;
   })());
-}
+});
 
 // --- tanyaudvar (ADR-0030): a tanya az északi sorban, az udvar a háta mögött ---
-{
+resz(3, () => {
   const tanyak = FALVAK.flatMap((t) => t.H.filter((h) => h.type === 'tanya' && Sziget.inIsland(h.x, h.y)).map((h) => ({ t, h, Y: World.farmyardOf(h) })));
   const inR = (Y, x, y, p) => x > Y.x0 - p && x < Y.x1 + p && y > Y.y0 - p && y < Y.y1 + p;
   check('tanyaudvar: a szigeten a tanya csak a falu északi sorában áll, és minden tanyának van udvara', tanyak.length > 0 && tanyak.every(({ t, h, Y }) => h.y < t.g.node.y && Y));
@@ -1147,15 +1153,15 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('tanyaudvar: a kerítés az udvar peremén fut, a kapu rése ≥ 32 px', tanyak.every(({ Y }) => Y.fence.every((f) => [[f.x1, f.y1], [f.x2, f.y2]].every(([x, y]) => x >= Y.x0 - 0.01 && x <= Y.x1 + 0.01 && y >= Y.y0 - 0.01 && y <= Y.y1 + 0.01)) && Y.gate.w >= 32
     && Y.fence.filter((f) => f.x1 === Y.gate.x && f.x2 === Y.gate.x).length >= 2));
   check('falu: a déli sorban nincs tanya, és minden faluban van bolt és 2 tanya (udvarral)', FALVAK.every((t) => t.H.filter((h) => h.type === 'tanya').length === 2 && t.H.some((h) => h.type === 'bolt') && t.H.every((h) => h.type !== 'tanya' || h.y < t.g.node.y)));
-}
+});
 
 // --- BOLTSOR (ADR-0061): városonként legfeljebb egy, faluban nincs, a sziget minden városában van ---
-{
+resz(3, () => {
   const db = (t) => t.H.filter((h) => h.type === 'uzlet').length;
   check('BOLTSOR: faluban nincs, városban legfeljebb egy', FALVAK.every((t) => db(t) === 0) && VAROSOK.every((t) => db(t) <= 1));
-}
+});
 // --- járműszalon (ADR-0032): városonként egy, faluban nincs ---
-{
+resz(3, () => {
   const szalonDb = (t) => t.H.filter((h) => h.type === 'szalon').length;
   check('szalon: faluban nincs, városban legfeljebb egy', VAROSOK.length > 0 && FALVAK.every((t) => szalonDb(t) === 0) && VAROSOK.every((t) => szalonDb(t) <= 1));
   const nincs = VAROSOK.filter((t) => szalonDb(t) === 0);
@@ -1165,10 +1171,10 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('szalon: a városok legalább 90%-ában van', VAROSOK.length > 0 && nincs.length <= VAROSOK.length * 0.1);
   check('szalon: a város megtartja a lakóházat és a boltot (ahol volt), és a szigeti városok mindegyikében van szalon', VAROSOK.every((t) => t.H.length < 4 || t.H.some((h) => h.type === 'lakohaz')) && Sziget.townsOnIsland().filter((t) => t.kind === 'varos').every((t) => Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon' && h.town.rx === t.rx && h.town.ry === t.ry)));
   check('szalon: a háznak van felépítménye és szalon a típusa; a (0,0) kezdőváros szalonja a szigeten', World.houseFeatures('szalon').length > 0 && Sziget.townsOnIsland().some((t) => t.kind === 'varos' && Sziget.housesIn(t.x, t.y, t.r + 300).some((h) => h.type === 'szalon')));
-}
+});
 
 // --- strand (ADR-0035): egy homokos strand a nyugati parton, szabadon az utaktól / házaktól / tavaktól ---
-{
+resz(1, () => {
   const B = Sziget.beach();
   const ib = Sziget.islandBounds();
   check('strand: van, a nyugati parton, befagyasztott, determinisztikus (ugyanaz az objektum)', !!B && B.side === 'w' && B.x0 === ib.x0 && Object.isFrozen(B) && Object.isFrozen(B.sand) && Object.isFrozen(B.loungers) && Sziget.beach() === B);
@@ -1198,19 +1204,19 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
     for (let k = 0; k < 24; k++) for (const q of B.isles) if (!Sziget.inBay(q.x + Math.cos(k * Math.PI / 12) * (q.r + 60), q.y + Math.sin(k * Math.PI / 12) * (q.r + 60), 22)) return false;
     return B.seals.length === 5 && B.seals.every((q, i) => Math.hypot(q.x - F.x, q.y - F.y) + 30 < F.r - 45 && B.seals.every((z, j) => j <= i || !ov(q, z)));
   });
-}
+});
 
 // (a busz / vonat / átkelők tesztje: tests/transit.test.js)
 // --- sebességkorlát és országúti korlát-táblák ---
-{
+resz(1, () => {
   const roads = World.roadsNear(1500, 1500, 9000);
   check('speedLimit: városi utca 30, országút 60 vagy 70 (mindkettő előfordul), determinisztikus', roads.every((r) => World.speedLimit(r) === (r.kind === 'utca' ? 30 : World.speedLimit(r)) && (r.kind !== 'ut' || [60, 70].includes(World.speedLimit(r)))) && roads.some((r) => World.speedLimit(r) === 60) && roads.some((r) => World.speedLimit(r) === 70) && roads.every((r) => World.speedLimit(r) === World.speedLimit({ id: r.id, kind: r.kind, w: r.w, pts: [] })));   // csak az azonosítóból és a fajtából számol
   const towns = World.townsOnIsland(), all = World.signsIn(1500, 1500, 9500), lim = all.filter((s) => s.kind === 'seb' && /^t_.*_orszag$/.test(s.id));
   check('országúti korlát-táblák: a településkijáratoknál 60/70 felirattal, az út szélén (8–30 px), a város korongján kívül; legalább a városok felének van', lim.length >= towns.length && lim.every((s) => (s.text === '60' || s.text === '70') && !World.onRoad(s.x, s.y) && !towns.some((t) => Math.hypot(s.x - t.x, s.y - t.y) < t.r)));
   check('országúti korlát-táblák: a felirat az út korlátja (speedLimit), és a városbejárati „30” tábla megmarad', lim.every((s) => { const r = World.roadDist(s.x, s.y).road; return r && String(World.speedLimit(r)) === s.text; }) && all.some((s) => s.kind === 'seb' && s.text === '30'));
-}
+});
 // --- iskola-zóna + zebra, kanyar-nyilak, STOP / főút (ADR-0043) ---
-{
+resz(1, () => {
   // a sziget-szűrt lekérdezés: az új táblák csak a szigeten LÉTEZŐ utak mellé kerülnek (8–30 px), a zebra is a szigeten
   {
     const IS = World.signsIn(900, 900, 9000).filter((s) => s.id.startsWith('t_x_'));
@@ -1239,9 +1245,9 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('zebra: minden iskolához van (a városban, a háztípus iskola), a járdaszegélyen belül: úton fekszik, nem házban; a két iskola-tábla az érkező forgalom előtt áll', Z.length >= 1 && Z.every((z) => World.onRoad(z.x, z.y) && z.w > 0 && z.l > 0 && !houses(z).some((h) => Math.abs(z.x - h.x) <= h.w / 2 + 8 && Math.abs(z.y - h.y) <= h.h / 2 + 8))
     && Z.every((z) => { const [, , rx, ry, n] = z.id.split('_'); return by('iskola').some((s) => s.id.startsWith(`t_x_${rx}_${ry}_iskola${n}`)); }));
   check('zebra: determinista és a körre szűr (zebrasIn)', JSON.stringify(World.zebrasIn(1500, 1500, 9500)) === JSON.stringify(Z) && World.zebrasIn(1e6, 1e6, 100).length === 0);
-}
+});
 // --- fordulók a zsákutcák végén (ADR-0054) ---
-{
+resz(1, () => {
   const Sz = require('../world.js');   // a játék által látott, szigetre szűrt világ
   const T = Sz.turnsIn(1500, 1500, 9500), roads = [...new Map(Sz.roadsNear(1500, 1500, 9500).map((r) => [r.id, r])).values()];
   check(`fordulók: van elég (${T.length}), egyedi azonosítóval, véges számokkal, a saját útjuk végén`, T.length >= 20 && new Set(T.map((t) => t.id)).size === T.length && T.every((t) => [t.x, t.y, t.r, t.rho, t.cut].every(Number.isFinite) && t.pts.length > 8 && t.pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) && Sz.roadEnd(roads.find((r) => r.id === t.road), t.end) === t));
@@ -1256,9 +1262,9 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   }));
   check('fordulók: parkoló jármű nem áll bennük', T.every((t) => Sz.vehicleSlotsIn(t.x, t.y, 400).every((v) => Math.hypot(v.x - t.x, v.y - t.y) > t.r)));
   check('útvégek: minden vég vagy csomópont (null), vagy forduló, vagy jelzett zsákutca; determinista', roads.every((r) => [0, 1].every((e) => { const q = Sz.roadEnd(r, e); return (q === null || q === 'zsak' || T.includes(q)) && Sz.roadEnd(r, e) === q; })));
-}
+});
 // ---- körforgalmak (ADR-0057) ----
-{
+resz(1, () => {
   const Sz = require('../world.js'), L = Sz.roundsIn(900, 900, 9000), nagy = 5000, near = (R, k, r) => Sz[k](R.x, R.y, r);
   check(`körforgalom: országúton és városban is van (${L.length}), egyedi azonosítóval, befagyasztva`, L.filter((R) => !R.town).length >= 2 && L.filter((R) => R.town).length >= 3 && new Set(L.map((R) => R.id)).size === L.length && L.every(Object.isFrozen));
   check('körforgalom: legalább 3 kar, mindegyiken út; városonként legfeljebb egy', L.every((R) => R.arms.length >= 3 && R.arms.every((a) => a.roads.length > 0)) && new Set(L.filter((R) => R.town).map((R) => R.town)).size === L.filter((R) => R.town).length);
@@ -1275,6 +1281,6 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   }));
   check('körforgalom: minden útja a szigetet elkerüli és a burkolaton marad', ok);
   check('körforgalom: minden útja balról hagyja a szigetet (jobbra tartó forgalom), törés nélkül', jobb && sima);
-}
+});
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

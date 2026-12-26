@@ -272,7 +272,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 ## Kiadás és ellenőrzés (folyamat)
 
 - **Kiadás:** `scripts/release.sh` (push a `main`-re, a CI megvárása, az élő verzió ellenőrzése, egyszeri újraindítás ismert átmeneti hibánál). **Csak a felhasználó kifejezett jóváhagyása után.**
-- **A CI tesztjei egyszerre futnak** (a `deploy.yml` `test` mátrixa); a világ-teszt három részben (`WORLD_PART=k/3`; helyben nélküle mind fut). Új tesztfájl a mátrixba; hosszú világ-ellenőrzést függvényként adj a `check`-nek.
+- **A CI tesztjei egyszerre futnak** (a `deploy.yml` `test` mátrixa); a világ-teszt négy részben (`WORLD_PART=k/4`; helyben nélküle mind fut). Új tesztfájl a mátrixba; új világ-ellenőrzés egy `resz(k, …)` szakaszba, a legrövidebb részbe.
 - **Képernyőképek:** `scripts/screenshots.sh` → `shots/*.png` (kezdőpont, éjszaka, tél, megálló, strand, telefon); vizuális változásnál kiadás előtt nézd át.
 - **Mentés-kompatibilitás:** `tests/fixtures/saves-*.json` a régi helyi mentések mintája; a smoke teszt betölti. **Új mentési mezőnél ide is vegyél fel mintát, és a formátumot kompatibilisen változtasd.**
 - **Dokumentáció-összhang:** `tests/docs.test.js` (ADR ↔ README-sor, CHANGELOG-sorrend, kliens-script-lista a `server.js`/`Dockerfile`/`deploy.yml`-ben, a fájltáblázat). Új ADR-nél, új kliens-scriptnél ez jelez, ha valami kimaradt.
