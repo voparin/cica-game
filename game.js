@@ -593,14 +593,14 @@ function outfitCode(w = wear) { if (swim && w === wear) return 'f'; return CLOTH
 function cleanOutfit(s) { return typeof s === 'string' ? [...new Set(s.slice(0, 9).split('').filter(c => c === 'f' || hasOwn(CLOTH_BY_CODE, c)))].join('') : ''; }   // a másiktól kapott kód tisztítva
 function buyCloth(id) {                                // vásárlás (elég pénz kell) és azonnali felvétel; birtokolt ruha: fel-/levétel
   if (!isCloth(id)) return { ok: false, msg: '' };
-  const c = CLOTHES[id], wr = swim ? stash : wear;     // fürdőruhában a ruha a fülkében marad: a vásárlás/felvétel a fülkei készletre megy
+  const c = CLOTHES[id], price = priceOf(id), wr = swim ? stash : wear;     // fürdőruhában a ruha a fülkében marad: a vásárlás/felvétel a fülkei készletre megy
   if (wardrobe[id]) {
     if (wr[c.slot] === id) { delete wr[c.slot]; saveEconomy(); return { ok: true, msg: `LEVETTED: ${c.label}` }; }
     wr[c.slot] = id; saveEconomy(); return { ok: true, msg: swim ? `A FÜLKÉBEN VÁR: ${c.label}` : `FELVETTED: ${c.label}` };
   }
-  if (!(player.money >= c.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  startAct('pay'); player.money -= c.price; wardrobe[id] = true; wr[c.slot] = id; saveEconomy();
-  return { ok: true, msg: swim ? `MEGVETTED: ${c.label} −${c.price} Ft – A FÜLKÉBEN VÁR` : `MEGVETTED: ${c.label} −${c.price} Ft` };
+  if (!(player.money >= price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
+  startAct('pay'); player.money -= price; wardrobe[id] = true; wr[c.slot] = id; saveEconomy();
+  return { ok: true, msg: swim ? `MEGVETTED: ${c.label} −${price} Ft – A FÜLKÉBEN VÁR` : `MEGVETTED: ${c.label} −${price} Ft` };
 }
 function cleanClothes(src) {                           // tisztított betöltés: ismert ruha, birtokolt, a megfelelő helyen
   const own = {}, w = {};
@@ -1115,8 +1115,8 @@ function claimHome(h) { if (!h || !Number.isSafeInteger(h.seed)) return false; h
 function buyDecor(id) {                                // vásárlás (elég pénz kell); az otthonba az E teszi a helyére
   if (!isDecor(id)) return { ok: false, msg: '' };
   if (decor.own[id]) return { ok: false, msg: 'MÁR MEGVAN' };
-  const d = DECOR[id]; if (!(player.money >= d.price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
-  startAct('pay'); player.money -= d.price; decor.own[id] = true; saveEconomy();
+  const d = DECOR[id], price = priceOf(id); if (!(player.money >= price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
+  startAct('pay'); player.money -= price; decor.own[id] = true; saveEconomy();
   return { ok: true, msg: home.seed == null ? `MEGVETTED: ${d.label} – KELL EGY OTTHON` : `MEGVETTED: ${d.label} – TEDD A HELYÉRE` };
 }
 function useDecorSlot(i) {                             // az otthon i. helyénél: áll valami → felveszi; üres → a következő letehető bútor
@@ -1194,11 +1194,23 @@ const MONEY_MAX = 1e9, BAG_KIND_MAX = 99, FRIDGES_MAX = 1000;   // a betöltött
 const fridges = {};                                  // houseSeed → { fajta: db }
 let earnAcc = 0;
 const isFood = n => typeof n === 'string' && Object.prototype.hasOwnProperty.call(FOODS, n);
+// ----- napi akció (ADR-0056): minden játékbeli napon és minden boltban más 4 áru olcsóbb; belépéskor rögzül (r.sale), vásárlás közben nem változik -----
+const SALE_N = 4;
+const salePrice = p => Math.ceil(p * 0.6 / 10) * 10;   // −40%, tízesre felfelé: így egyik étel sem lesz olcsóbb, mint amennyiért a bolt visszaveszi
+function saleOf(seed, cyc) {                          // [{ id, old, price }]: egy élelmiszer, egy ruha és két holmi, külön részlegből; tiszta függvény
+  const day = Math.floor((Number.isFinite(cyc) ? cyc : 0) / World.C.DAY_LEN), season = World.seasonInfo(cyc).id;
+  const pick = (list, k) => list[Math.floor(World.rand01(day, seed % 100003, 700 + k) * list.length)];
+  const cats = [...new Set(DECOR_KEYS.map(k => DECOR[k].cat))], a = pick(cats, 0), b = pick(cats.filter(c => c !== a), 1);
+  return [pick(FOOD_SHELF.filter(n => inStock(n, season)), 2), pick(CLOTH_KEYS, 3), pick(furnKeys(a), 4), pick(furnKeys(b), 5)].slice(0, SALE_N).map(id => { const old = listPrice(id); return { id, old, price: salePrice(old) }; });
+}
+const saleNow = id => { const r = player.inHouse; return (r && r.sale && r.sale.find(q => q.id === id)) || null; };
+const listPrice = id => (isFood(id) ? FOODS : isCloth(id) ? CLOTHES : DECOR)[id].price;
+const priceOf = id => { const s = saleNow(id); return s ? s.price : listPrice(id); };   // amennyibe most, ebben a boltban kerül
 // minden, ami a boltban kapható (ADR-0052): étel, ruha vagy otthoni holmi; { kind, price, label } vagy null
 function wareOf(id) {
-  if (isFood(id)) return { kind: 'etel', price: FOODS[id].price, label: FOODS[id].label.toUpperCase() };
-  if (isCloth(id)) return { kind: 'ruha', price: CLOTHES[id].price, label: CLOTHES[id].label };
-  if (isDecor(id)) return { kind: 'butor', price: DECOR[id].price, label: DECOR[id].label };
+  if (isFood(id)) return { kind: 'etel', price: priceOf(id), label: FOODS[id].label.toUpperCase() };
+  if (isCloth(id)) return { kind: 'ruha', price: priceOf(id), label: CLOTHES[id].label };
+  if (isDecor(id)) return { kind: 'butor', price: priceOf(id), label: DECOR[id].label };
   return null;
 }
 const worn = id => (swim ? stash : wear)[CLOTHES[id].slot] === id;   // fürdőruhában a fülkében hagyott ruha számít
@@ -1262,7 +1274,7 @@ function checkout() {
   startAct('pay');
   for (const [k, n] of buy) {                        // az étel a szatyorba, a ruha a játékosra, a holmi az otthonba kerül
     if ((player.basket[k] -= n) <= 0) delete player.basket[k];
-    if (isFood(k)) { player.money -= FOODS[k].price * n; player.bag[k] = (player.bag[k] || 0) + n; }
+    if (isFood(k)) { player.money -= priceOf(k) * n; player.bag[k] = (player.bag[k] || 0) + n; }
     else if (isCloth(k)) buyCloth(k); else buyDecor(k);
   }
   saveEconomy();
@@ -1799,6 +1811,7 @@ function handleTap(sx, sy) {
   }                                                     // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
+    if (!menuActive() && salePosterTap(sx, sy)) return;  // akciós plakát (a térkép-gomb helyére is lóghat: a látható plakát nyer)
     if (inBox(houseMapBox(), sx, sy)) { openMap(); return; }   // a 🗺️ gomb (csak megnézni)
     if (basketHud && !player.list && player.inHouse.room && player.inHouse.room.shop && inBox(basketHud, sx, sy)) { openBasket(); return; }   // a kosár a képernyő alján: megnyílik
     if (menuActive() && menuTap(sx, sy)) return;         // étteremben ülve a menüsor koppintása
@@ -2204,6 +2217,7 @@ function enterHouse(h) {
   const rw = home ? 620 + ((h.seed >>> 3) % 101) : shop ? 760 + ((h.seed >>> 3) % 61) : shopRoom ? 720 + ((h.seed >>> 3) % 101) : 520 + ((h.seed >>> 3) % 121);   // előjeltelen eltolás; elég nagy a berendezéshez
   const rh = home ? 440 + ((h.seed >>> 11) % 81) : shop ? 560 + ((h.seed >>> 11) % 41) : shopRoom ? 520 + ((h.seed >>> 11) % 81) : 380 + ((h.seed >>> 11) % 101);
   player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz', h.seed), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
+  if (shop) player.inHouse.sale = saleOf(h.seed, cycleClock());   // a mai akció (ADR-0056): amíg bent vagyunk, nem változik
   player.ix = rw / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
   standUp(); closeFridge(); closeList(); closeSalon(); closeSeedMenu(); player.weave.done = 0; player.inBed = false; player.eating = null; player.game = null;   // belépéskor állva kezdünk
   stashLast = ''; putBackLast = '';                      // a hűtő fajta-váltogatása elölről indul
@@ -3382,6 +3396,7 @@ function drawShop(ox, oy, rw, rh) {
     ctx.fillStyle = col; ctx.fillRect(x0, y0 - 75, 14 + name.length * 9, 15); ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(name, x0 + 6, y0 - 63);
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
     for (const g of s.goods) {
+      const sale = saleNow(g.name); if (sale) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(ox + g.x - g.zone.w / 2 + 1, y0 - 59, g.zone.w - 2, 58); ctx.fillStyle = '#d62f3d'; ctx.fillRect(ox + g.x - g.zone.w / 2 + 1, y0 + 1, g.zone.w - 2, s.h - 2); }   // az akciós áru háttere és ára
       const x = ox + g.x, y = oy + g.y, own = ownsWare(g.name), n = player.basket[g.name] || 0;
       if (q && q.g && q.g.name === g.name) { ctx.fillStyle = 'rgba(255,214,90,0.75)'; ctx.fillRect(x - g.zone.w / 2 + 1, y0 - 59, g.zone.w - 2, 58); }   // amelyik előtt állsz
       drawWare(g.name, x, y, WARE_SIZE);
@@ -3402,6 +3417,41 @@ function drawShop(ox, oy, rw, rh) {
   }
   if (q && q.k === 'fizet' && countSum(player.basket)) shopLabel(`${basketTotal()} Ft`, ox + L.counter.x, oy + L.counter.y - 66);
   ctx.textAlign = 'left';
+}
+// a napi akció plakátjai a szoba mellett, a képernyő bal és jobb szélén (kettő-kettő); keskeny szélnél kisebbek, 56 px alatt elmaradnak (a polcon akkor is sárga az akciós áru)
+function salePosters(w, h, r) {                         // [{ x, y, w, h, i }]: egy forrás a rajznak és a koppintásnak
+  const V = roomView(r), left = V.cx - r.rw * V.k / 2 - 8, right = w - (V.cx + r.rw * V.k / 2) - 8, top = 56, out = [];
+  if (!r.sale || menuActive()) return out;
+  for (const [side, free] of [[0, left], [1, right]]) {
+    const bottom = side && touchMode ? h - 108 : h - 40, fit = n => Math.min((bottom - top - 10 * (n - 1)) / n, (free - 14) * 1.35, 250);   // érintős módban jobb alul az E-gomb helye marad
+    const n = fit(2) / 1.35 >= 60 ? 2 : 1, ph = fit(n), pw = ph / 1.35; if (pw < 56) continue;                                               // ha kettő nem fér olvashatóan, egy nagyobb van ott
+    const x = side ? w - free / 2 - 4 : free / 2 + 4, gap = Math.min(24, bottom - top - 2 * ph), y0 = n > 1 ? (top + bottom) / 2 - ph - gap / 2 : (top + bottom - ph) / 2;
+    for (let k = 0; k < n; k++) out.push({ x: x - pw / 2, y: y0 + k * (ph + gap), w: pw, h: ph, i: side * 2 + k });
+  }
+  return out;
+}
+const POSTER_COLORS = [['#ff8fb8', '#ffe3ee'], ['#5fc4e8', '#def4fc'], ['#8fd06a', '#e8f7dd'], ['#ffb347', '#fff0d6']];
+function drawSalePosters(r) {
+  for (const P of salePosters(W, H, r)) {
+    const s = r.sale[P.i], [col, pale] = POSTER_COLORS[P.i], u = P.w / 100, own = ownsWare(s.id), text = (t, x, y, f, c) => { ctx.font = `bold ${Math.max(9, Math.round(f * u))}px sans-serif`; ctx.fillStyle = c; ctx.fillText(t, x * u, y * u, 90 * u); };
+    ctx.save(); ctx.translate(P.x, P.y); ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(3 * u, 4 * u, P.w, P.h); ctx.fillStyle = col; ctx.fillRect(0, 0, P.w, P.h); ctx.fillStyle = pale; ctx.fillRect(5 * u, 25 * u, 90 * u, P.h - 30 * u);
+    for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5 + time * 0.15, b = a + Math.PI / 10; ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.moveTo(50 * u, 58 * u); ctx.lineTo((50 + 32 * Math.cos(a)) * u, (58 + 32 * Math.sin(a)) * u); ctx.lineTo((50 + 32 * Math.cos(b)) * u, (58 + 32 * Math.sin(b)) * u); ctx.closePath(); ctx.fill(); }   // napsugarak az áru mögött
+    text('AKCIÓ!', 50, 19, 18, '#fff'); drawWare(s.id, 50 * u, 58 * u, 50 * u); text(wareOf(s.id).label, 50, 102, 12.5, '#3a2a10');
+    if (own) text('✓ MEGVAN', 50, 122, 15, '#2f7d3a');
+    else {
+      text(`${s.old}`, 21, 121, 14, '#8a7a68'); ctx.strokeStyle = '#d62f3d'; ctx.lineWidth = 2 * u; ctx.beginPath(); ctx.moveTo(8 * u, 121 * u); ctx.lineTo(34 * u, 112 * u); ctx.stroke();
+      ctx.fillStyle = '#d62f3d'; ctx.fillRect(38 * u, 105 * u, 56 * u, 22 * u); text(`${s.price} Ft`, 66, 122, 17, '#fff');
+    }
+    for (const [x, y] of [[7, 7], [93, 7]]) { ctx.fillStyle = '#e8e2d4'; ctx.beginPath(); ctx.arc(x * u, y * u, 2.6 * u, 0, Math.PI * 2); ctx.fill(); }   // rajzszögek
+    ctx.restore();
+  }
+  ctx.textAlign = 'left';
+}
+function salePosterTap(sx, sy) {                        // plakátra koppintva a játékos az akciós áru polcához megy
+  const r = player.inHouse, P = r && r.sale && salePosters(W, H, r).find(q => sx >= q.x && sx <= q.x + q.w && sy >= q.y && sy <= q.y + q.h); if (!P) return false;
+  const g = shopLayout(r.rw, r.rh).goods.find(q => q.name === r.sale[P.i].id); if (g) navSet({ x: g.zone.x, y: g.zone.y + 34 }, [], true); else showMsg('MÁR ELFOGYOTT');   // közben évszak váltott
+  return true;
 }
 function drawBasket(x, y, w, h, ids) {                   // fonott kosár, a tetején kilátszik, ami benne van
   ctx.strokeStyle = '#7a5a2a'; ctx.lineWidth = Math.max(1.5, w / 20); ctx.beginPath(); ctx.ellipse(x, y - h / 2 + 2, w * 0.36, h * 0.75, 0, Math.PI, 0); ctx.stroke();
@@ -3679,6 +3729,7 @@ function drawInterior() {
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
   const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : (familyHere(r) ? 'család (csatlakozás) / ágy / hűtő / asztal / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat')) : r.room && r.room.shop ? 'áru / kosár / pénztár / eladás / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.zoo ? 'bemegyek az állathoz / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
+  if (r.sale) drawSalePosters(r);                                                         // a mai akció plakátjai a szoba mellett
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
 }
 

@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.50.0 – 2026-12-26
+
+- Bolt: minden nap 4 akciós termék, 40%-kal olcsóbban. A polcok mellett balra és jobbra színes plakátokon látszanak, a régi ár áthúzva; a polcon sárga háttér és piros ár jelzi őket. A plakátra koppintva a játékos odamegy az áruhoz (ADR-0056).
+
 ## 0.49.0 – 2026-12-26
 
 - Állatkert: minden állathoz be lehet menni. Bent az ő szintjükön vagyunk, ott a kicsinyük is; simogatásra belesimulnak a kézbe, az eleségük a kifutó ládájában van, onnan adható oda, és látványosan megeszik (ADR-0055).

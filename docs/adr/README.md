@@ -61,3 +61,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0053](0053-nagy-strand-fokak.md) | Nagyobb strand és öböl, fókák szigete | Elfogadva | 2026-12-25 |
 | [0054](0054-fordulok.md) | Fordulók a zsákutcák végén, hogy az autók ne tűnjenek el | Elfogadva | 2026-12-26 |
 | [0055](0055-allatkert-belulrol.md) | Állatkert belülről: a kifutóban az állat szintjén; a tanyai termék is ennivaló | Elfogadva | 2026-12-26 |
+| [0056](0056-napi-akcio.md) | Napi akció a boltban, plakátokon | Elfogadva | 2026-12-26 |
