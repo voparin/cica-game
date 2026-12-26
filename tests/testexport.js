@@ -13,7 +13,7 @@ if (typeof global !== 'undefined') {
     armsFor, ACT_T, farmLayout, furnKeys, inStock, castles, saveCastles, cleanCastles, rentalParked: () => (rental && rental.parked) || null, home,
     decor, isHome, claimHome, buyDecor, cleanHomeDecor, applyHomeDecor, drawDecor, SALON, salonLayout, closeSalon, ownedVehicles,
     CLOTHES, CLOTH_KEYS, wardrobe, wear, outfitCode, cleanOutfit, buyCloth, cleanClothes, collideFences, ZOO, zooMood, zooLayout,
-    zooTarget, drawZoo, drawZooAnimal, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm,
+    zooTarget, drawZoo, drawZooAnimal, PEN, penState, penLayout, penMove, drawPenScene, enterPen, leavePen, eatRows, eatFromBag, listConfirm, carried, takeCarried, drawTurn, trafficViewR, drawEconomyHud, SELL_PRICE, sellable, sellKind, drawWordCard, ecoHudBox: () => ecoBox, ACCT_BTN_BOTTOM, farm,
     ANIMALS, animalState, feedAnimal, collectAnimal, PLANT, plotPhase, sow, waterPlot, harvestPlot, acct, acctClear, acctRestore, acctRegister,
     acctLogin, acctLogout, acctOnOpen, acctTick, applyProgress, buildProgress, xmas, useFridge, fridgeRows, menuKind, FOODS, fridges, basketTotal,
     basketAdd, basketRemove, checkout, fridgeStash, fridgeTake, eatHeld, eatPose, homeLayout, roomScale, roomView, seatsOf, freeSeats, pickSeat, placeAt,

@@ -233,6 +233,7 @@ function rvDrawGround() {
     rvFill(rvRect(b.sand.x0, b.sand.y0, b.sand.x1, b.sand.y1), col(mixHex(SAND_BEACH, SNOW_SAND, 0.8 * sn))); for (const q of b.isles) rvFill(rvDisc(q.x, q.y, q.r), col(SAND_BEACH)); rvFill(rvRect(b.pier.x0, b.pier.y - b.pier.w / 2, b.pier.x1, b.pier.y + b.pier.w / 2, 4), col('#9a6a3c'));
   }
   rvRoads(Q.roads, col);
+  for (const t of World.turnsIn(RV.x, RV.y, 1800)) { rvFill(rvDisc(t.x, t.y, t.r), col(STREET_COLOR)); if (t.rho > 44) { rvFill(rvDisc(t.x, t.y, t.rho - 36), col('#d8d4c8')); rvFill(rvDisc(t.x, t.y, t.rho - 40), col(mixHex('#7fb865', SNOW_GROUND, sn))); } }   // fordulók (ADR-0054)
   ctx.fillStyle = col('#ffffff', 0.96); ctx.beginPath();                                                           // zebrák
   for (const z of Q.zebras) { const tx = Math.cos(z.a), ty = Math.sin(z.a), n = Math.max(3, Math.round(z.w / 18)), st = z.w / n; if (rvDist(z.x, z.y) < 1500) for (let i = 0; i < n; i++) { const c = -z.w / 2 + st * (i + 0.5); rvPath(rvBar(z.x - ty * c, z.y + tx * c, tx, ty, z.l / 2, st * 0.28)); } }
   ctx.fill();

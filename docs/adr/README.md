@@ -59,3 +59,5 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0051](0051-belso-nezet.md) | Belső nézet a buszból és a vonatból: perspektivikus kép a 2D vásznon | Elfogadva | 2026-12-25 |
 | [0052](0052-aruhaz-kosar-huto.md) | Áruház polcokon, egy kosárral és pénztárral; ikonos hűtő; ami nálad van, látszik | Elfogadva | 2026-12-25 |
 | [0053](0053-nagy-strand-fokak.md) | Nagyobb strand és öböl, fókák szigete | Elfogadva | 2026-12-25 |
+| [0054](0054-fordulok.md) | Fordulók a zsákutcák végén, hogy az autók ne tűnjenek el | Elfogadva | 2026-12-26 |
+| [0055](0055-allatkert-belulrol.md) | Állatkert belülről: a kifutóban az állat szintjén; a tanyai termék is ennivaló | Elfogadva | 2026-12-26 |

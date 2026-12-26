@@ -2275,7 +2275,8 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('drawGround: télen hótakaró, máskor zöld, átmenetben a kettő közt; az út és a víz színe változatlan', () => {
     const base = t => { at(t); return record(() => G.drawGround()).find(c => c.n === 'fillRect').fill; };
-    const rest = t => { at(t); return record(() => { G.drawLakes(); G.drawRoads(); }).filter(c => c.n === 'fill' || c.n === 'stroke').map(c => c.fill + '|' + c.line).join(); };
+    const zold = new Set(['#7fb865', '#e6edf3', '#ff7fae', '#ffd84a', '#ffffff']);   // a forduló közepének füve, hava és virágai évszakosak
+    const rest = t => { at(t); return record(() => { G.drawLakes(); G.drawRoads(); }).filter(c => (c.n === 'fill' || c.n === 'stroke') && !zold.has(c.fill)).map(c => c.fill + '|' + c.line).join(); };
     const lum = h => rgb(h).reduce((a, b) => a + b, 0), g = base(SUMMER), w = base(WINTER), m = base(1440);
     return g === '#6a9a4c' && base(SPRING) === g && base(AUTUMN) === g && Math.min(...rgb(w)) > 210 && lum(m) > lum(g) && lum(m) < lum(w) && rest(SUMMER).length > 0 && rest(SUMMER) === rest(WINTER);
   });
@@ -4755,27 +4756,87 @@ check('a teljes izometrikus képkocka (utcák + rajzlista) nem dob hibát', (() 
     const r = enter(), L = E.zooLayout(r.rw, r.rh), ids = new Set(E.ZOO.map((a) => a.id));
     const inside = (z) => z.x - z.w / 2 >= 0 && z.x + z.w / 2 <= r.rw && z.y - z.h / 2 >= 0 && z.y + z.h / 2 <= r.rh;
     const ovl = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
-    const all = [...L.pens, L.crate];
+    const all = L.pens;
     return E.ZOO.length === 11 && ids.size === 11 && ids.has('kapibara') && L.pens.length === 11 && all.every(inside) && all.every((a, i) => all.every((b, j) => i === j || !ovl(a, b))) && all.every((z) => Math.abs(z.x - L.exit.x) > z.w / 2 || Math.abs(z.y - L.exit.y) > z.h / 2 + 20);
   });
-  test('simogatás: üres kézzel E a kifutónál → hangulat és üzenet, nincs étel-fogyás; távol nem történik semmi', () => {
-    const r = enter(), L = E.zooLayout(r.rw, r.rh); P.ix = L.exit.x; P.iy = L.exit.y; const far = E.zooTarget(r, P.ix, P.iy) === null;
-    at(L.pens[0]); const tg = E.zooTarget(r, P.ix, P.iy); E.onUse(); const m = E.zooMood.kapibara;
-    return far && !!m && m.petT > -Infinity && m.fedT === -Infinity && P.holding === '';
+  const go = (i) => { const r = enter(), L = E.zooLayout(r.rw, r.rh); at(L.pens[i]); E.onUse(); return P.pen; };
+  test('E a kifutónál: bemegyünk az állathoz (mind a 11-hez); távol nem; a kapunál E: vissza a kifutó elé, a kézben lévő tárgy marad', () => {
+    const r = enter(), L = E.zooLayout(r.rw, r.rh); P.ix = L.exit.x; P.iy = L.exit.y; if (E.zooTarget(r, P.ix, P.iy) !== null) return false;
+    for (let i = 0; i < 11; i++) {
+      at(L.pens[i]); const x = P.ix, y = P.iy; P.holding = 'kosar'; E.onUse(); if (!P.pen || P.pen.i !== i || E.menuKind() !== 'allat' || P.pen.sel !== 1) return false;
+      E.menuNavSide(1); if (P.pen.sel !== 2) return false; E.onUse(); if (P.pen || !P.inHouse || P.ix !== x || P.iy !== y || P.holding !== 'kosar') return false;
+    }
+    return true;
   });
-  test('etetés: a ládából étel a kézbe, a kifutónál E-re az étel elfogy és az állat evett; kézben nem-étel: nem eszik', () => {
-    const r = enter(), L = E.zooLayout(r.rw, r.rh); at(L.crate); E.onUse(); const got = ['alma', 'banan', 'szolo'].includes(P.holding) && !E.SELL_PRICE[P.holding];
-    at(L.pens[3]); E.onUse(); const m = E.zooMood.oroszlan, ate = !P.holding && !!m && m.fedT > -Infinity;
-    P.holding = 'kosar'; E.onUse(); return got && ate && P.holding === 'kosar' && E.zooMood.oroszlan.petT === -Infinity;
+  test('simogatás: az állat reagál (boldog, belesimul), minden 2. simogatás után jön a mutatvány; étel nem fogy', () => {
+    const p = go(0), t = p.t0; E.onUse(); const s1 = E.penState(p, t + 0.5), m = E.penMove('kapibara', s1, t + 0.5, 0, false); if (!(s1.pet >= 0) || m.happy !== 1 || p.food) return false;
+    const none = E.penState(p, t + 2.5).sp; E.onUse(); return none === -1 && E.penState(p, t + 2.5).sp >= 0 && E.zooMood.kapibara.petT === t;
+  });
+  test('etetés: az eleség a kifutó ládájából jön (egyszerre egy), odaadva elfogy, az állat eszik, utána mutatvány; a szatyor / kéz érintetlen', () => {
+    const p = go(3), t = p.t0, bag = JSON.stringify(P.bag); E.menuNavSide(-1); if (p.sel !== 0) return false; E.onUse(); if (!p.food || p.sel !== 1) return false;
+    E.menuNavSide(-1); E.onUse(); if (!p.food || p.sel !== 1) return false;
+    E.onUse(); const eat = E.penState(p, t + 1); if (p.food || !(eat.fed >= 0) || eat.pet !== -1) return false;
+    E.onUse(); if (p.petT !== -Infinity) return false;                                   // evés közben nem indul simogatás
+    return E.penState(p, t + 4).sp >= 0 && E.zooMood.oroszlan.fedT === t && P.holding === '' && JSON.stringify(P.bag) === bag;
+  });
+  test('magától is megmutatja, mit tud (nyugalomban, 15 mp-en belül), és ha étel van a kezedben, vár', () => {
+    const p = go(10), t = p.t0; let n = 0; for (let k = 0; k < 150; k++) if (E.penState(p, t + k / 10).sp >= 0) n++; p.food = true; let m = 0; for (let k = 0; k < 150; k++) if (E.penState(p, t + k / 10).sp >= 0) m++; return n > 20 && m === 0;
+  });
+  test('koppintás: a láda, az állat és a kapu dobozai a képen vannak, nem fedik egymást, a koppintás azt teszi, amit az E', () => {
+    for (const [w, h] of [[1280, 720], [844, 390], [568, 320]]) { const L = E.penLayout(w, h), B = [L.crate, L.gate]; for (const b of B) if (b.x - b.w / 2 < 0 || b.x + b.w / 2 > w || b.y - b.h / 2 < 0 || b.y + b.h / 2 > h || b.w < 38 || b.h < 38) return false; if (Math.abs(L.crate.x - L.gate.x) < (L.crate.w + L.gate.w) / 2) return false; if (L.gate.x + L.gate.w / 2 + 14 > w - 100 && L.gate.y + L.gate.h / 2 + 14 > h - 110 && L.gate.y > h - 110) return false; }
+    const p = go(1), L = E.penLayout(G.W, G.H); E.menuTap(L.crate.x, L.crate.y); if (!p.food) return false; E.menuTap(L.animal.x, L.animal.y); if (p.food || p.fedT === -Infinity) return false; E.menuTap(L.gate.x, L.gate.y); return P.pen === null;
+  });
+  test('Esc: ki a kifutóból, a szobában maradunk', () => { const p = go(2); if (!p) return false; listeners.keydown({ key: 'Escape', preventDefault() {} }); listeners.keyup({ key: 'Escape' }); return P.pen === null && !!P.inHouse; });
+  test('a kifutó képe mind a 11 állattal, minden hangulatban lefut, véges számokkal, és gyors; a házból kilépés a kifutót is lezárja', () => {
+    let sum = 0, n = 0;
+    for (let i = 0; i < 11; i++) { const p = go(i), id = E.ZOO[i].id, t = p.t0; if (!E.PEN[id]) return false;
+      for (const f of [() => {}, () => { p.t0 = t - 5; }, () => { p.food = true; }, () => { p.food = false; p.petT = t - 1; }, () => { p.petT = -Infinity; p.fedT = t - 0.3; }, () => { p.fedT = t - 1.5; }, () => { p.fedT = t - 3; }, ...[0.05, 0.8, 1.6, 2.4, 3.1].map((u) => () => { p.fedT = -Infinity; p.spT = t - u; })]) {
+        f(); const o = E.penMove(id, E.penState(p, t), t, i, p.food); if (!Object.values(o).every(Number.isFinite) || !o.sx) return false; const a = process.hrtime.bigint(); E.drawInterior(); sum += Number(process.hrtime.bigint() - a) / 1e6; n++; } }
+    E.leaveHouse(); return P.pen === null && sum / n < 6 * (process.env.CI ? 4 : 1);
   });
   test('minden állat rajza hibátlanul lefut (mind a három hangulatban), és a drawInterior az állatkertre gyors', () => {
     const r = enter(); for (const a of E.ZOO) for (const fx of [null, 'fed', 'pet']) E.drawZooAnimal(a.id, 100, 100, 0.9, false, 1, fx);
     const t0 = process.hrtime.bigint(); for (let i = 0; i < 20; i++) E.drawZoo(0, 0, r.rw, r.rh); const ms = Number(process.hrtime.bigint() - t0) / 1e6 / 20;
     return ms < 6 * (process.env.CI ? 4 : 1);
   });
-  test('a kijárat: E a kijáratnál kilép, a láda- és kifutó-zónán kívül', () => { const r = enter(); P.ix = r.exit.x; P.iy = r.exit.y - 5; E.onUse(); return !P.inHouse; });
+  test('a kijárat: E a kijáratnál kilép, a kifutó-zónán kívül', () => { const r = enter(); P.ix = r.exit.x; P.iy = r.exit.y - 5; E.onUse(); return !P.inHouse; });
 }
 
+
+// --- a tanyai termék is ennivaló (ADR-0055): eladás, hűtő és evés a szatyorból ÉS a termékzsákból ---
+{
+  const E = G, P = G.player, all = World.townsOnIsland().flatMap((t) => World.housesIn(t.x, t.y, t.r + 300)), home = all.find((h) => h.type === 'lakohaz'), shop = all.find((h) => h.type === 'bolt');
+  const clr = (o) => { for (const k of Object.keys(o)) delete o[k]; }, sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  const reset = () => { if (P.inHouse) E.leaveHouse(); P.holding = ''; clr(P.bag); clr(P.prodSack); delete E.fridges[home.seed]; P.x = SP.x; P.y = SP.y; };
+  const test = (name, f) => { let ok = false; try { reset(); ok = f() === true; } catch (e) { console.error(e && e.stack || String(e)); } reset(); check(name, ok); };
+  test('a zsák és a szatyor együtt: carried összeadja, takeCarried előbb a zsákból vesz, semmi nem vész el', () => {
+    P.bag.tej = 1; P.prodSack.tej = 2; if (E.carried().tej !== 3) return false; E.takeCarried('tej'); E.takeCarried('tej'); if (P.prodSack.tej || P.bag.tej !== 1) return false; E.takeCarried('tej'); return !P.bag.tej && !E.carried().tej;
+  });
+  test('hűtő: a zsákban lévő tej és tojás betehető, darabra pontosan', () => {
+    E.enterHouse(home); P.bag.tej = 1; P.prodSack.tej = 2; P.prodSack.himtojas = 1; for (let i = 0; i < 9; i++) E.fridgeStash(home.seed);
+    const F = E.fridges[home.seed]; return F.tej === 3 && F.himtojas === 1 && sum(P.bag) === 0 && sum(P.prodSack) === 0;
+  });
+  test('eladás: a fajta teljes készlete (zsák + szatyor) elmegy, a pénz pontos', () => {
+    E.enterHouse(shop); P.bag.tej = 1; P.prodSack.tej = 2; const m = P.money; E.sellKind('tej'); const ok = P.money === m + 3 * E.SELL_PRICE.tej && !P.bag.tej && !P.prodSack.tej; P.money = m; return ok;
+  });
+  test('evés: a konyhaasztalnál üres kézzel, szatyorban étellel lista jön; a választott étel a kézbe kerül, leül és eszik; ha minden szék foglalt, semmi nem fogy', () => {
+    E.enterHouse(home); const r = P.inHouse, L = E.homeLayout(r.rw, r.rh); P.bag.tej = 2; P.bag.repa = 1; P.ix = L.kitchenTable.x; P.iy = L.kitchenTable.y + L.kitchenTable.h / 2 + 12;
+    E.onUse(); if (E.menuKind() !== 'lista' || P.list.kind !== 'eves') return false; const n = P.list.rows.length; P.list.sel = P.list.rows.findIndex((q) => q.id === 'tej'); E.listConfirm();
+    if (n !== 3 || P.list || P.holding !== 'tej' || P.bag.tej !== 1 || P.sitting !== 'konyha' || !P.eating) return false;
+    P.sitting = null; P.seat = null; P.eating = null; P.holding = ''; r.occupied = ['n', 'e', 's', 'w'].map((side) => ({ table: 0, side })); const before = JSON.stringify(P.bag); if (E.eatFromBag('tej') || JSON.stringify(P.bag) !== before || P.holding) return false;
+    r.occupied = null; return true;
+  });
+  test('evés: teli hűtőnél a zsákból is lehet választani; 7-nél több fajta lapozható, mind elérhető', () => {
+    E.enterHouse(home); const r = P.inHouse, L = E.homeLayout(r.rw, r.rh), T = L.kitchenTable; P.ix = T.x; P.iy = T.y + T.h / 2 + 12; E.fridges[home.seed] = { kifli: 24 }; P.prodSack.tej = 1;
+    const ks = Object.keys(E.FOODS).filter((k) => k !== 'tej').slice(0, 10); for (const k of ks) P.bag[k] = 1; E.onUse(); if (E.menuKind() !== 'lista') return false;
+    const seen = new Set(); for (let i = 0; i < 2; i++) { for (const q of P.list.rows) if (q.id && q.id !== '>') seen.add(q.id); P.list.sel = P.list.rows.findIndex((q) => q.id === '>'); if (P.list.rows.length > 9) return false; E.drawInterior(); E.listConfirm(); }
+    if (seen.size !== 11 || !P.list) return false; P.list = null; return E.eatFromBag('tej') && P.holding === 'tej' && !P.prodSack.tej;
+  });
+}
+
+// --- fordulók (ADR-0054): rajz és a belső nézet nagyobb autó-köre ---
+check('a fordulók rajza hibátlanul lefut, és a buszról / vonatról nézve nagyobb körben élnek az autók', (() => { try { const T = World.turnsIn(1500, 1500, 9000), x = G.player.x, y = G.player.y; for (const t of T) { G.player.x = t.x; G.player.y = t.y; G.drawTurn(t); } G.player.x = x; G.player.y = y; const a = G.trafficViewR(), rd = G.player.ride, st = World.transit().lines[0]; G.player.ride = { line: st, k: 0 }; const b = G.trafficViewR(); G.player.ride = rd; return T.length > 20 && a < 2400 && b === 2400; } catch (e) { console.error(e); return false; } })());
+check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script csendben felülírná a függvényt)', (() => { const S = new Map(), dup = []; for (const f of SCRIPTS) for (const l of fs.readFileSync(path.join(__dirname, '..', f), 'utf8').split('\n')) { const m = /^(?:async )?(?:function\*?|const|let|class) ([A-Za-z_$][\w$]*)/.exec(l); if (m) { if (S.has(m[1])) dup.push(m[1]); S.set(m[1], f); } } if (dup.length) console.error('dupla:', dup.join(', ')); return dup.length === 0; })());
 
 // --- családok a lakóházakban (ADR-0047): díszítenek, társasoznak, esznek vagy alszanak; a játékos csatlakozhat ---
 {

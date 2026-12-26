@@ -1066,11 +1066,11 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('sziget: a benti elemek pontosan a generátoréi (azonos objektumok, azonos sorrend, semmi sem veszik el)', jo && (() => {
     const eq = (a, b) => a.length === b.length && a.every((o, i) => o === b[i]);
     // a teljes szigeten (a sarok 6364 px-re van; nagyobb sugárnál a gyorsítótár kiejtene régiókat, és az azonosság elveszne): a nyilvános lista = a generátor listája a kilógók nélkül
-    // (ADR-0050: a sínre / buszsávra / állomásra eső fa és jármű elmarad, a tábla arrébb kerül vagy elmarad)
+    // (ADR-0054: a fordulóba eső fa és jármű elmarad; ADR-0050: a sínre / buszsávra / állomásra eső fa és jármű elmarad, a tábla arrébb kerül vagy elmarad)
     const allomas = (o) => S.transit().lines.some((l) => l.stops.some((q) => Math.hypot(q.x - o.x, q.y - o.y) < (l.kind === 'bus' ? 90 : 190)));
     const kell = {
-      housesIn: (h) => bent(h.x, h.y), treesIn: (t) => bent(t.x, t.y, t.r) && !S.onTracks(t.x, t.y, 18) && !allomas(t), roadsNear: (o) => bentiEl(o.id), lightsIn: (l) => bent(l.x, l.y),
-      vehicleSlotsIn: (v) => bentiEl(v.id.slice(2)) && !S.onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !S.transit().gates.some((g) => g.road && Math.hypot(g.x - v.x, g.y - v.y) < g.stop + 230), crossingsIn: (c) => bentiEl(c.road), signsIn: (s) => bentiEl(/[esx]_-?\d+_-?\d+/.exec(s.id)[0]),
+      housesIn: (h) => bent(h.x, h.y), treesIn: (t) => bent(t.x, t.y, t.r) && !S.onTracks(t.x, t.y, 18) && !allomas(t) && !S.turnsIn(t.x, t.y, 20).length, roadsNear: (o) => bentiEl(o.id), lightsIn: (l) => bent(l.x, l.y),
+      vehicleSlotsIn: (v) => bentiEl(v.id.slice(2)) && !S.onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !S.transit().gates.some((g) => g.road && Math.hypot(g.x - v.x, g.y - v.y) < g.stop + 230) && !S.turnsIn(v.x, v.y, 75).length, crossingsIn: (c) => bentiEl(c.road), signsIn: (s) => bentiEl(/[esx]_-?\d+_-?\d+/.exec(s.id)[0]),
       boatSlotsIn: (b) => bent(b.x, b.y, 40), circlesIn: (c) => bent(c.x, c.y, -c.r) && Math.hypot(Math.max(x0 - c.x, 0, c.x - x1), Math.max(y0 - c.y, 0, c.y - y1)) < c.r,
     };
     for (const [x, y, r] of [[900, 900, 6400], [900, 900, 1500], [-3500, 5300, 1500]]) for (const k of LISTAK) {
@@ -1224,6 +1224,23 @@ check('kerti fák: mindkét oldalon előfordulnak (a salt nem vész el nagy seed
   check('zebra: minden iskolához van (a városban, a háztípus iskola), a járdaszegélyen belül: úton fekszik, nem házban; a két iskola-tábla az érkező forgalom előtt áll', Z.length >= 1 && Z.every((z) => World.onRoad(z.x, z.y) && z.w > 0 && z.l > 0 && !houses(z).some((h) => Math.abs(z.x - h.x) <= h.w / 2 + 8 && Math.abs(z.y - h.y) <= h.h / 2 + 8))
     && Z.every((z) => { const [, , rx, ry, n] = z.id.split('_'); return by('iskola').some((s) => s.id.startsWith(`t_x_${rx}_${ry}_iskola${n}`)); }));
   check('zebra: determinista és a körre szűr (zebrasIn)', JSON.stringify(World.zebrasIn(1500, 1500, 9500)) === JSON.stringify(Z) && World.zebrasIn(1e6, 1e6, 100).length === 0);
+}
+// --- fordulók a zsákutcák végén (ADR-0054) ---
+{
+  const Sz = require('../world.js');   // a játék által látott, szigetre szűrt világ
+  const T = Sz.turnsIn(1500, 1500, 9500), roads = [...new Map(Sz.roadsNear(1500, 1500, 9500).map((r) => [r.id, r])).values()];
+  check(`fordulók: van elég (${T.length}), egyedi azonosítóval, véges számokkal, a saját útjuk végén`, T.length >= 20 && new Set(T.map((t) => t.id)).size === T.length && T.every((t) => [t.x, t.y, t.r, t.rho, t.cut].every(Number.isFinite) && t.pts.length > 8 && t.pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) && Sz.roadEnd(roads.find((r) => r.id === t.road), t.end) === t));
+  const seg = (p, a, b) => { const vx = b.x - a.x, vy = b.y - a.y, l = vx * vx + vy * vy, u = l ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / l)) : 0; return Math.hypot(p.x - a.x - vx * u, p.y - a.y - vy * u); };
+  check('fordulók: nem érnek házba, másik útba, pályába, fába, tóba, tengerbe és egymásba', T.every((t) => {
+    if (Sz.housesIn(t.x, t.y, 600).some((h) => Math.hypot(Math.max(0, Math.abs(t.x - h.x) - h.w / 2), Math.max(0, Math.abs(t.y - h.y) - h.h / 2)) < t.r)) return false;
+    if (roads.some((r) => r.id !== t.road && r.pts.some((p, i) => i && seg(t, r.pts[i - 1], p) < t.r + r.w / 2))) return false;
+    if (Sz.onTracks(t.x, t.y, t.r) || Sz.treesIn(t.x, t.y, t.r + 40).some((q) => Math.hypot(q.x - t.x, q.y - t.y) < t.r)) return false;
+    if (Sz.circlesIn(t.x, t.y, t.r + 900).some((c) => Math.hypot(c.x - t.x, c.y - t.y) < c.r + t.r)) return false;
+    for (let a = 0; a < 6.28; a += 0.4) if (!Sz.inIsland(t.x + Math.cos(a) * t.r, t.y + Math.sin(a) * t.r)) return false;
+    return T.every((o) => o === t || Math.hypot(o.x - t.x, o.y - t.y) > o.r + t.r);
+  }));
+  check('fordulók: parkoló jármű nem áll bennük', T.every((t) => Sz.vehicleSlotsIn(t.x, t.y, 400).every((v) => Math.hypot(v.x - t.x, v.y - t.y) > t.r)));
+  check('útvégek: minden vég vagy csomópont (null), vagy forduló, vagy jelzett zsákutca; determinista', roads.every((r) => [0, 1].every((e) => { const q = Sz.roadEnd(r, e); return (q === null || q === 'zsak' || T.includes(q)) && Sz.roadEnd(r, e) === q; })));
 }
 if (failed) { console.log(`\n${failed} teszt bukott`); process.exit(1); }
 console.log('\nminden teszt rendben');

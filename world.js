@@ -1560,11 +1560,11 @@
   function isleTownKindAt(x, y) { return inIsland(x, y) ? townKindAt(x, y) : null; }
   function isleRoadsNear(cx, cy, r) { return roadsNear(cx, cy, r).filter(roadInside); }
   function isleRoadDist(x, y) { return roadDist(x, y, isleRoadsNear); }
-  function isleOnRoad(x, y) { const r = isleRoadDist(x, y); return !!r.road && r.d <= r.road.w / 2; }
+  function isleOnRoad(x, y) { const r = isleRoadDist(x, y); return (!!r.road && r.d <= r.road.w / 2) || inTurn(x, y); }
   function isleHousesIn(cx, cy, r) { return housesIn(cx, cy, r).filter((h) => islandRegion(h.town.rx, h.town.ry)); }
   const treeOk = new WeakMap();                          // fa → marad-e a szigeten (a fák megosztott, cache-elt objektumok)
-  function isleTreesIn(cx, cy, r) { return treesIn(cx, cy, r).filter((t) => { let ok = treeOk.get(t); if (ok === undefined) treeOk.set(t, ok = inIsland(t.x, t.y, t.r) && !onTracks(t.x, t.y, 18) && !nearStation(t.x, t.y)); return ok; }); }   // a sín és a buszsáv szabad (ADR-0050)
-  function isleVehicleSlotsIn(cx, cy, r) { return vehicleSlotsIn(cx, cy, r, isleRoadsNear).filter((v) => !onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !nearGate(v.x, v.y)); }
+  function isleTreesIn(cx, cy, r) { return treesIn(cx, cy, r).filter((t) => { let ok = treeOk.get(t); if (ok === undefined) treeOk.set(t, ok = inIsland(t.x, t.y, t.r) && !onTracks(t.x, t.y, 18) && !nearStation(t.x, t.y) && !inTurn(t.x, t.y, 20)); return ok; }); }   // a sín és a buszsáv szabad (ADR-0050)
+  function isleVehicleSlotsIn(cx, cy, r) { return vehicleSlotsIn(cx, cy, r, isleRoadsNear).filter((v) => !onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !nearGate(v.x, v.y) && !inTurn(v.x, v.y, 75)); }
   function isleBoatSlotsIn(cx, cy, r) { return boatSlotsIn(cx, cy, r).filter((b) => inIsland(b.x, b.y, BOAT_EDGE)); }
   function isleCrossingsIn(cx, cy, r) { return crossingsIn(cx, cy, r, isleRoadsNear); }
   function isleLightsIn(cx, cy, r) { return lightsIn(cx, cy, r).filter((l) => inIsland(l.x, l.y)); }
@@ -1946,6 +1946,48 @@
     return out;
   }
 
+  // --- fordulók a zsákutcák végén (ADR-0054): kör alakú burkolat, amin az autó körbemegy és visszatér a forgalomba ---
+  // Minden szigeti út mindkét végére: null = más útba csatlakozik, 'zsak' = zsákutca, ahol nincs hely fordulónak (oda autó ne menjen),
+  // különben a forduló: { id, road, end (0 = az út eleje, 1 = a vége), x, y, r (burkolat), rho (az autó íve), cut (ennyivel az út vége előtt kanyarodik ki), pts }.
+  const TURN = Object.freeze({ R: [120, 110, 100, 92, 86], SHIFT: [0.5, 0.2, -0.3, -0.8, -1.3, -1.8], EDGE: 38, LANE: 31 });
+  let turnMap = null, turnList = null;
+  function turnPath(x, y, ux, uy, rho, A) {                // a sávból (a haladási irány jobb oldala) kikanyarodva körbe, vissza a szemközti sávba
+    const out = [], W0 = (u, v) => out.push(Object.freeze({ x: x + ux * u - uy * v, y: y + uy * u + ux * v })), q = rho * Math.SQRT1_2, L = TURN.LANE, h = (A - q) * 0.5;
+    const bez = (p) => { for (let i = 0; i < 8; i++) { const t = i / 8, k = 1 - t, c = [k * k * k, 3 * k * k * t, 3 * k * t * t, t * t * t]; W0(c.reduce((s, w, j) => s + w * p[j][0], 0), c.reduce((s, w, j) => s + w * p[j][1], 0)); } };
+    bez([[-A, L], [-A + h, L], [-q - h * 0.7, q - h * 0.7], [-q, q]]);
+    for (let i = 0; i <= 24; i++) { const a = 0.75 * Math.PI - i / 24 * 1.5 * Math.PI; W0(rho * Math.cos(a), rho * Math.sin(a)); }
+    const n = out.length; bez([[-A, -L], [-A + h, -L], [-q - h * 0.7, -q + h * 0.7], [-q, -q]]);
+    out.push(...out.splice(n).reverse());
+    return Object.freeze(out);
+  }
+  function turnFits(x, y, r, road, roads) {
+    if (!inIsland(x, y, r + 80) || inBeachSand(x, y, r + 10)) return false;
+    if (isleHousesIn(x, y, r + 400).some((h) => Math.hypot(Math.max(Math.abs(h.x - x) - h.w / 2, 0), Math.max(Math.abs(h.y - y) - h.h / 2, 0)) < r + 5)) return false;
+    if (isleCirclesIn(x, y, r + 20).length || isleLightsIn(x, y, r + 70).length || isleSignsIn(x, y, r + 10).some((s) => Math.hypot(s.x - x, s.y - y) < r + 8) || isleZebrasIn(x, y, r + 30).length) return false;
+    if (gatesIn(x, y, r + 160).length || nearStation(x, y)) return false;
+    for (let k = 0; k < 16; k++) for (const f of [0.5, 1]) if (onTracks(x + Math.cos(k * Math.PI / 8) * r * f, y + Math.sin(k * Math.PI / 8) * r * f, 14)) return false;
+    return roads.every((o) => { if (o === road) return true; for (let i = 1; i < o.pts.length; i++) if (segDist(x, y, o.pts[i - 1], o.pts[i]) < r + o.w / 2 + 6) return false; return true; });
+  }
+  const segDist = (x, y, a, b) => { const vx = b.x - a.x, vy = b.y - a.y, l = vx * vx + vy * vy, u = l ? Math.max(0, Math.min(1, ((x - a.x) * vx + (y - a.y) * vy) / l)) : 0; return Math.hypot(x - a.x - vx * u, y - a.y - vy * u); };
+  function buildTurns() {
+    turnMap = new Map(); const c = (ISLE.x0 + ISLE.x1) / 2, list = [], all = isleRoadsNear(c, (ISLE.y0 + ISLE.y1) / 2, ISLE.x1 - ISLE.x0);
+    for (const road of all) for (const end of [0, 1]) {
+      const P = road.pts, e = end ? P[P.length - 1] : P[0], p = end ? P[P.length - 2] : P[1], l = Math.hypot(e.x - p.x, e.y - p.y) || 1, ux = (e.x - p.x) / l, uy = (e.y - p.y) / l, near = isleRoadsNear(e.x, e.y, 600);
+      if (near.some((o) => o !== road && o.pts.some((q, i) => i && segDist(e.x, e.y, o.pts[i - 1], q) <= 3))) continue;   // csatlakozás
+      let t = 'zsak';
+      find: for (const r of TURN.R) for (const s of TURN.SHIFT) {
+        const x = e.x + ux * r * s, y = e.y + uy * r * s; if (!turnFits(x, y, r, road, near) || list.some((o) => Math.hypot(o.x - x, o.y - y) < o.r + r + 20)) continue;
+        const rho = r - TURN.EDGE, A = rho * Math.SQRT1_2 + 60, cut = A - r * s; if (cut < 0) continue;
+        t = Object.freeze({ id: `f_${road.id}_${end}`, road: road.id, end, x, y, r, rho, cut, ux, uy, pts: turnPath(x, y, ux, uy, rho, A) }); list.push(t); break find;
+      }
+      turnMap.set(road.id + '|' + end, t);
+    }
+    turnList = Object.freeze(list);
+  }
+  function roadEnd(road, end) { if (!turnMap) buildTurns(); return turnMap.get(road.id + '|' + end) || null; }
+  function turnsIn(x, y, r) { if (!turnList) buildTurns(); return turnList.filter((t) => Math.hypot(t.x - x, t.y - y) < r + t.r); }
+  const inTurn = (x, y, pad = 0) => turnsIn(x, y, pad).length > 0;
+
   // a szűretlen (végtelen) generátor – csak a teszteknek, a játék a szigetre szűrt lekérdezéseket használja
   const gen = Object.freeze({ townAt, townKindAt, roadsNear, roadDist, onRoad, housesIn, treesIn, vehicleSlotsIn, boatSlotsIn, inWater, nearestShore, signsIn, crossingsIn, crossingAnimal, lightsIn, terrainIn, circlesIn });
 
@@ -1956,7 +1998,7 @@
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
     coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal: isleCrossingAnimal, lightState, dayInfo, seasonInfo,
-    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT,
+    terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };
   globalThis.World = World;

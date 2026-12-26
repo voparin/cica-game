@@ -2,6 +2,14 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.49.0 – 2026-12-26
+
+- Állatkert: minden állathoz be lehet menni. Bent az ő szintjükön vagyunk, ott a kicsinyük is; simogatásra belesimulnak a kézbe, az eleségük a kifutó ládájában van, onnan adható oda, és látványosan megeszik (ADR-0055).
+- Mind a 11 állat tud valamit: narancstorony, puszi, zuhany, ordítás, szivárványtánc, fejjel lefelé lógás, hason csúszás, piruett, kukucs, bébi kenguru, bukfenc.
+- Tanya: a termékzsákban lévő tojás, tej, vaj és smoothie is betehető a hűtőbe, és eladható a szatyorral együtt; a konyhaasztalnál a szatyorból is lehet enni („MIT ESZEL?”).
+- Forgalom: az utak végén forduló van, virágos közepű kör; az autók ott megfordulnak és visszatérnek a forgalomba. Ahol nincs hely fordulónak, az autók az utolsó kereszteződésnél elkanyarodnak (ADR-0054).
+- A buszról és a vonatról nézve az autók messzebbről látszanak, és nem tűnnek el a szemünk előtt.
+
 ## 0.48.0 – 2026-12-25
 
 - Valódi hosszú karok: evésnél, írásnál, szövésnél és a fa díszítésénél a kéz csak addig ér, ameddig egy kar tényleg elér; az ülők közelebb húzódnak az asztalhoz.
