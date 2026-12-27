@@ -3,7 +3,7 @@
 // ===== Istálló (ADR-0063): minden településen van egy, itt lehet lovat bérelni =====
 // A bérelt ló közönséges mozgatott jármű (`movedVehicles`, id RENT_HORSE): le lehet szállni róla, ott marad, és a mentés is viszi. Egyszerre egy bérelt ló van.
 // Nincs időkorlát és büntetés: bármelyik istállónál visszaadható, új bérlésnél az előző magától hazamegy.
-const RENT_HORSE = 'ber:lo', HORSE_RENT = 50, HORSE_BACK_R = 130, HORSE_AWAY = 150, STALL_WAIT = 1.5;   // HORSE_BACK_R: lóháton ilyen közel az ajtóhoz az E visszaadja; bérlés után csak akkor, ha a ló már járt HORSE_AWAY-nél messzebb. STALL_WAIT: visszaadás után ennyi mp-ig nem bérel (dupla E)
+const RENT_HORSE = 'ber:lo', HORSE_RENT = 50, HORSE_BACK_R = 130, HORSE_AWAY = 150, STALL_WAIT = 1.5;   // HORSE_BACK_R: lóháton ilyen közel az ajtóhoz az E visszaadja; bérlés után csak akkor, ha a játékos már járt HORSE_AWAY-nél messzebb az ajtótól. STALL_WAIT: visszaadás után ennyi mp-ig nem bérel (dupla E)
 let rentDoor = null, stallBackT = -Infinity;             // rentDoor: annak az istállónak az ajtaja, ahonnan épp indulunk (null: már eljött onnan)
 const STABLE_HORSES = Object.freeze([{ label: 'CSOKI', color: '#8a5a2b' }, { label: 'MÉZ', color: '#c9a27a' }, { label: 'ÉJFÉL', color: '#3a2d22' }, { label: 'FELHŐ', color: '#d8d0c0' }]);
 // egy elrendezés-forrás: a rajz, az E és a súgó is ebből olvas

@@ -4961,8 +4961,8 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
   const wait = (n) => { for (let i = 0; i < n; i++) { now += 50; rafCb(now); } }, skip = () => { P.shop.ovenT = P.shop.okT = P.shop.t0 = -Infinity; }, goIn = (id) => { G.enterBiz(id); skip(); }, pick = (k) => { skip(); return G.bizPick(k); };
   const serve = (last) => { for (let i = 0; i < 40; i++) { skip(); const st = G.bizStage(P.shop.o, P.shop.got); if (st.end) return G.bizPick(last || st.ok[0]); if (!G.bizPick(st.ok[0])) return false; } return false; };
   test('a sziget minden városában van egy BOLTSOR, faluban nincs', () => World.townsOnIsland().every((t) => World.housesIn(t.x, t.y, t.r + 300).filter((h) => h.type === 'uzlet' && World.townAt(t.x, t.y).rx === h.town.rx && World.townAt(t.x, t.y).ry === h.town.ry).length === (t.kind === 'varos' ? 1 : 0)));
-  test('tíz üzlet, a szobán belül, átfedés nélkül; a kijárat és a belépési pont nem esik üzlet hatókörébe', () => {
-    for (const [rw, rh] of [[720, 520], [820, 600]]) { const L = G.bizLayout(rw, rh), U = L.units; if (U.length !== 10 || U.some((z) => z.x - z.w / 2 < 8 || z.x + z.w / 2 > rw - 8 || z.y - z.h / 2 < 8 || z.y + z.h / 2 > rh - 20) || U.some((a, i) => U.some((b, j) => j > i && Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 26)) || G.bizTarget({ rw, rh }, rw / 2, rh - 40) || G.bizTarget({ rw, rh }, rw / 2, rh - 10)) return false; } return true;
+  test('tizenegy üzlet, a szobán belül, átfedés nélkül; a kijárat és a belépési pont nem esik üzlet hatókörébe', () => {
+    for (const [rw, rh] of [[720, 520], [820, 600]]) { const L = G.bizLayout(rw, rh), U = L.units; if (U.length !== 11 || U.some((z) => z.x - z.w / 2 < 8 || z.x + z.w / 2 > rw - 8 || z.y - z.h / 2 < 8 || z.y + z.h / 2 > rh - 20) || U.some((a, i) => U.some((b, j) => j > i && Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 26)) || G.bizTarget({ rw, rh }, rw / 2, rh - 40) || G.bizTarget({ rw, rh }, rw / 2, rh - 10)) return false; } return true;
   });
   test('megnyitás: E → kérdés → KINYITOM; az első 200 Ft, az induló pénzből telik; a következő drágább; kevés pénznél nem nyílik és nem fogy', () => {
     at('allatorvos'); G.onUse(); if (!P.list || P.list.kind !== 'nyitas' || P.money !== 500) return false; G.drawInterior(); G.onUse(); if (P.list || P.money !== 500) return false; G.onUse(); G.menuNav(-1); G.onUse(); if (P.money !== 300 || G.bizOwn.allatorvos !== 0 || !P.shop || P.shop.id !== 'allatorvos' || G.menuKind() !== 'sajat') return false;
@@ -4971,10 +4971,10 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     at('allatorvos'); G.onUse(); return !!P.shop && P.money === 300 && G.openBiz('allatorvos').ok === false && P.money === 300;
   });
   test('minden bolt első 40 rendelése végigvihető, a jó gomb mindig a gombok közt van, legfeljebb 17 lépés; a rendelés kilépve is ugyanaz', () => {
-    for (const id of ids) for (let n = 0; n < 40; n++) { const o = G.bizOrder(id, n), got = []; if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st; for (let k = 0; ; k++) { st = G.bizStage(o, got); if (!st.ok.length || !(st.tool ? !st.opts.length && (G.HAIR_SPOTS[st.tool] || G.clinicSpots(o, st.tool, got).length) : st.ok.every((q) => st.opts.includes(q))) || !st.opts.every((q) => G.BIZ_THING[q]) || st.opts.length > 6 || !st.ask) return false; if (st.end) break; if (k > 17) return false; got.push(st.ok[k % st.ok.length]); } } return true;
+    for (const id of ids) for (let n = 0; n < 40; n++) { const o = G.bizOrder(id, n), got = []; if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st; for (let k = 0; ; k++) { st = G.bizStage(o, got); if (!st.ok.length || !(st.tool ? !st.opts.length && (G.HAIR_SPOTS[st.tool] || (id === 'fabrika' ? G.fabSpots(o, st.tool, got) : G.clinicSpots(o, st.tool, got)).length) : st.ok.every((q) => st.opts.includes(q))) || !st.opts.every((q) => G.BIZ_THING[q]) || st.opts.length > 6 || !st.ask) return false; if (st.end) break; if (k > 17) return false; got.push(st.ok[k % st.ok.length]); } } return true;
   });
   test('kiszolgálás: +pénz, +1 szív, mentődik, majd jön a következő vevő; közben a dupla nyomás nem fizet kétszer', () => {
-    for (const id of ids) { G.applyBiz({ [id]: 0 }); P.money = 0; G.enterHouse(uh); goIn(id); if (!serve() || P.money < (id === 'fagyizo' ? 10 : 40) || G.bizOwn[id] !== 1 || JSON.parse(lsStore['cica.shops'])[id] !== 1) return false; const m = P.money; G.onUse(); G.bizPick('AD'); G.bizPick('SIMI'); if (P.money !== m || G.bizOwn[id] !== 1) return false; wait(60); if (!P.shop || P.shop.o.n !== 1 || P.shop.got.length || P.shop.doneT !== -Infinity) return false; G.leaveHouse(); if (P.shop) return false; } return true;
+    for (const id of ids) { G.applyBiz({ [id]: 0, polc: [1, [['FENYO', 'FZOLD'], ['CSIBE', 'FSARGA']]] }); P.money = 0; G.enterHouse(uh); goIn(id); if (!serve() || P.money < (id === 'fagyizo' ? 10 : 40) || G.bizOwn[id] !== 1 || JSON.parse(lsStore['cica.shops'])[id] !== 1) return false; const m = P.money; G.onUse(); G.bizPick('AD'); G.bizPick('SIMI'); if (P.money !== m || G.bizOwn[id] !== 1) return false; wait(60); if (!P.shop || P.shop.o.n !== 1 || P.shop.got.length || P.shop.doneT !== -Infinity) return false; G.leaveHouse(); if (P.shop) return false; } return true;
   });
   test('rossz gomb: nincs büntetés, semmi nem vész el, csak jelzés; a pizzára nem kerül több, mint amit kért', () => {
     G.applyBiz({ burgeres: 0, pizzeria: 0 }); G.enterHouse(uh); goIn('burgeres'); pick('ALJA'); const m = P.money; if (pick('ALJA') || P.shop.got.length !== 1 || P.money !== m || !(P.shop.badT > -Infinity)) return false;
@@ -5081,8 +5081,37 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     }
     return seen.size === 14;
   });
+  test('FABRIKA: reggel ünnep → forma → fűrész → csiszoló → szín → polc; 3 darabtól NYITÁS; délután a kért formát adod, 100 Ft; elfogyott polc után új reggel; mentődik', () => {
+    const tick = (n) => { for (let i = 0; i < n; i++) { now += 50; rafCb(now); } }, steer = () => { const s = P.shop, st = G.bizStage(s.o, s.got), I = G.bizView(G.W, G.H, 0).item, u = I.s / 104, L = G.fabSpots(s.o, st.tool, s.got), len = s.got.length; G.drawBizScene(); if (!L.length || L.some(([x, y]) => Math.abs(x) > 52 || y < -100 || y > 4)) return false; tick(6); if (s.got.length !== len) return false; L.forEach(([x, y]) => G.hairPointer(I.x + x * u, I.y + y * u, true)); G.drawBizScene(); tick(16); return s.got.length === len + 1; };
+    const make = (theme, f, c) => { if (!pick(theme) || !pick(f) || !steer() || !steer() || !pick(c) || (c !== 'FNATUR' && !steer())) return false; G.drawBizScene(); return pick('POLCRA'); };
+    G.applyBiz({ fabrika: 0 }); G.enterHouse(uh); goIn('fabrika'); P.money = 0; if (P.shop.o.day !== 'reggel' || pick('NYITAS')) return false;
+    if (!make('HUSVET', 'NYUSZI', 'FNATUR') || !make('KARACSONY', 'FENYO', 'FZOLD') || pick('NYITAS') || !make('SZULINAP', 'LUFI', 'FPIROS')) return false;
+    if (G.fab.shelf.length !== 3 || G.bizOwn.fabrika !== 0 || P.money !== 0 || JSON.stringify(JSON.parse(lsStore['cica.shops']).polc) !== '[0,[["NYUSZI","FNATUR"],["FENYO","FZOLD"],["LUFI","FPIROS"]]]') return false;
+    G.leaveBiz(); G.applyBiz({}); G.loadEconomy(); if (G.fab.shelf.length !== 3 || G.buildProgress().shops.polc[1].length !== 3) return false; goIn('fabrika'); if (!pick('NYITAS') || P.shop.o.day !== 'delutan') return false;
+    for (let n = 0; n < 3; n++) { const o = P.shop.o, left = G.fab.shelf.length; if (o.make || !G.fab.shelf.some((q) => q.f === o.form)) return false; const bad = o.opts.find((f) => f !== o.form); G.drawBizScene(); if (bad && pick(bad)) return false; if (!pick(o.form)) return false; G.drawBizScene(); if (!pick('AD') || P.money !== 100 * (n + 1) || G.fab.shelf.length !== left - 1) return false; G.drawBizScene(); wait(60); }
+    if (P.shop.o.day !== 'reggel' || G.fab.open || G.bizOwn.fabrika !== 3 || 'polc' in G.packBiz()) return false;
+    G.applyBiz({ fabrika: 3, polc: [1, [['LUFI', 'FPIROS']]] }); goIn('fabrika'); const o = P.shop.o; if (!o.make || o.form === 'LUFI' || !pick('KESZITEM') || !steer() || !steer() || !pick('FROZSA') || !steer() || !pick('AD')) return false;   // ami nincs a polcon, helyben készül
+    return P.money === 400 && G.fab.shelf.length === 1 && G.fab.open;
+  });
+  test('FABRIKA: hat darabnál tele a polc; a hibás mentés tisztul; mind a 12 forma rajzolható, a fűrész pontjai a körvonalon vannak', () => {
+    const q = ['LUFI', 'FPIROS']; G.applyBiz({ fabrika: 1, polc: [0, Array(9).fill(q)] }); goIn('fabrika'); if (G.fab.shelf.length !== 6 || JSON.stringify(G.bizOpts(P.shop)) !== '["NYITAS"]') return false; G.drawBizScene();
+    for (const bad of [null, 5, 'x', [1], [1, 'x'], [1, [['LUFI', 'kek'], ['constructor', 'FPIROS'], null]]]) { const c = G.cleanFab(bad); if (c.shelf.length || c.open) return false; }
+    const F = Object.keys(G.FAB_FORM); for (const f of F) { for (const c of ['', ...Object.keys(G.FAB_PAINT)]) G.drawFabPiece(f, c, 100, 100, 1, 0.5); if (G.fabCut[f].length !== 10 || G.fabCut[f].flat().some((v) => !Number.isFinite(v))) return false; }
+    return F.length === 12 && Object.values(G.FAB_THEME).flat().sort().join() === F.slice().sort().join();
+  });
+  test('FABRIKA: a csiszoló és az ecset pontjai a formán belül vannak; a lent tartott ujj a fűrész után a csiszolót is viszi; a dupla gomb nem számít kétszer; a 0.63.0 mentése betölthető', () => {
+    const inside = (L, x, y) => { let c = false; for (let i = 0, j = L.length - 1; i < L.length; j = i++) { const [a, b] = L[i], [d, e] = L[j]; if ((b > y) !== (e > y) && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
+    for (const f of Object.keys(G.FAB_FORM)) if (G.fabIn(f).length !== 5 || G.fabIn(f).some(([x, y]) => !inside(G.fabLine(f), x, y))) throw new Error('kívül: ' + f);
+    G.applyBiz({ fabrika: 0 }); G.enterHouse(uh); goIn('fabrika'); if (!pick('HUSVET') || !pick('NYUSZI')) return false;
+    const L = {}, cv = { addEventListener: (t, f) => { L[t] = f; } }, I = G.bizView(G.W, G.H, 0).item, u = I.s / 104, ev = (t, [x, y]) => L[t]({ pointerType: 'touch', pointerId: 7, x: I.x + x * u, y: I.y + y * u }), s = P.shop, tick = (n) => { for (let i = 0; i < n; i++) { now += 50; rafCb(now); } };
+    G.hairBind(cv, (e) => ({ x: e.x, y: e.y })); G.fabCut.NYUSZI.forEach((p, i) => ev(i ? 'pointermove' : 'pointerdown', p)); tick(12); if (s.got.length !== 3) return false;
+    G.fabIn('NYUSZI').forEach((p) => ev('pointermove', p)); tick(12); if (s.got.length !== 4) return false; ev('pointerup', [0, 0]);
+    if (!pick('FNATUR') || !pick('POLCRA')) return false; G.bizPick('POLCRA'); if (G.fab.shelf.length !== 1) return false;
+    const fx = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'saves-0.63.json'), 'utf8')); G.leaveBiz(); lsStore['cica.shops'] = fx['cica.shops']; G.loadEconomy();
+    if (G.bizOwn.fabrika !== 4 || !G.fab.open || G.fab.shelf.length !== 2 || G.fab.shelf[0].c !== 'FFEHER') return false; goIn('fabrika'); P.money = 0; const form = P.shop.o.form; if (!pick(form) || !pick('AD')) return false; G.bizPick('AD'); return P.money === 100 && G.fab.shelf.length === 1;
+  });
   test('minden boltnak van nyitási ára (emelkedő); a boltok sorrendje rögzített (a rendelések a sorszámból jönnek); a fagyizó is mentődik', () => {
-    if (G.BIZ_PRICE.length !== all.length || G.BIZ_PRICE.some((p, i) => i && p <= G.BIZ_PRICE[i - 1]) || all.join() !== 'cukraszda,allatorvos,pizzeria,burgeres,viragbolt,fagyizo,menhely,fodrasz,jatszohaz,rendelo') return false;
+    if (G.BIZ_PRICE.length !== all.length || G.BIZ_PRICE.some((p, i) => i && p <= G.BIZ_PRICE[i - 1]) || all.join() !== 'cukraszda,allatorvos,pizzeria,burgeres,viragbolt,fagyizo,menhely,fodrasz,jatszohaz,rendelo,fabrika') return false;
     G.applyBiz({ fagyizo: 9, menhely: 4 }); G.saveEconomy(); G.applyBiz({}); G.loadEconomy(); return G.bizOwn.menhely === 4 && G.bizOwn.fagyizo === 9 && G.buildProgress().shops.fagyizo === 9;
   });
   test('friss hozzávaló: csak ha van nálad; egy darab fogy, több pénz jár érte; a felár több, mint a bolti eladás, de kevesebb, mint a bolti ár', () => {

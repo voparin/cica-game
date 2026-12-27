@@ -27,6 +27,7 @@ követi.
 | `help.js` | a súgó (ADR-0059): a ❓ gomb és a panel (DOM), `helpNow`, `HELP_PLACES`, `helpControls`, `GAME_VERSION`; a game.js előtt töltődik |
 | `rounds.js` | a körforgalmak (ADR-0057) rajza (`drawRound`, `drawFountain`, `drawStatue`, `pushRoundItems`, `rideRounds`), szilárd részei (`roundSolids`, `roundBlocked`) és a koppintásos út a kör körül (`roundDetour`, `roundGoal`); a game.js előtt töltődik |
 | `sprites.js` | a szereplő-rajzok: a kezek / mozdulatok (ADR-0038: `ACT_T`, `armsFor`, `playerPose`) és a lányos autómodellek (`CAR_DRAW`); a game.js előtt töltődik |
+| `fabrika.js` | a FABRIKA barkácsműhely (ADR-0061): `FAB_FORM`/`FAB_THEME`/`FAB_PAINT`, `fab` (polc, reggel/délután; mentve: `packBiz` `polc` mezője), `fabOrder`/`fabStage`/`fabAct`/`fabSold`, `drawFabPiece`; a szerszám vezetése a hair.js-ből; a clinic.js után töltődik |
 | `stable.js` | az istálló (ADR-0063): `STABLE_HORSES`, `stableLayout`/`stableTarget`, `rentHorse`/`returnHorse`/`returnAtDoor`, `drawStable`; a bérelt ló a `movedVehicles` `RENT_HORSE` bejegyzése; a clinic.js után töltődik |
 | `traffic.js` | a forgalmi szimuláció (globális `Traffic`, Node-ban `module.exports`; ADR-0020): `Traffic.create(World)` → `sim.step(dt, t, view)` / `sim.cars` / `sim.bump(car, impulse)`, állandók `Traffic.C`; szabálykövető autók (jobb sáv, lámpa, átkelő állat, követési távolság, gyalogos), determinisztikus. A `game.js` léptet (`updateTraffic`, házban nem), rajzol (`'car'` a rajzlistában, `traffic: true`) és ütköztet (`checkTrafficHits`); a forgalmi autó nem akadály az útkeresőnek |
 | `tests/traffic.test.js` | a `traffic.js` tesztje (kamu és valódi világon, Node, függőség nélkül) |
@@ -290,7 +291,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check hair.js && node --check playhouse.js && node --check clinic.js && node --check stable.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check hair.js && node --check playhouse.js && node --check clinic.js && node --check fabrika.js && node --check stable.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/transit.test.js

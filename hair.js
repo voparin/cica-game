@@ -33,8 +33,8 @@ function hairStage(o, got) {
 }
 
 // ---- a szerszám vezetése ----
-const hairWork = (s) => (s && (s.id === 'fodrasz' || s.id === 'rendelo') && s.doneT === -Infinity && bizStage(s.o, s.got).tool) || '';   // a kézben lévő szerszám ('' = most nem dolgozunk)
-const hairSpots = (s, t) => (s.id === 'rendelo' ? clinicSpots(s.o, t, s.got) : HAIR_SPOTS[t]);   // a szerszám célpontjai (az orvosi rendelő is ezt a vezetést használja)
+const hairWork = (s) => (s && (s.id === 'fodrasz' || s.id === 'rendelo' || s.id === 'fabrika') && s.doneT === -Infinity && bizStage(s.o, s.got).tool) || '';   // a kézben lévő szerszám ('' = most nem dolgozunk)
+const hairSpots = (s, t) => (s.id === 'rendelo' ? clinicSpots(s.o, t, s.got) : s.id === 'fabrika' ? fabSpots(s.o, t, s.got) : HAIR_SPOTS[t]);   // a szerszám célpontjai (az orvosi rendelő is ezt a vezetést használja)
 function hairStart(s, t) { s.work = { hit: hairSpots(s, t).map(() => false), x: 42, y: -92, bits: [], t: time, on: false, pid: null }; }
 function hairTo(s, x, y, from, reach = HAIR_REACH) {                         // a szerszám az (x, y) pontra megy; amit az útja közben elér, kész (gyors húzásnál sem ugrik át semmit)
   const w = s.work, t = hairWork(s); if (!w || !t) return; x = Math.max(-52, Math.min(52, x)); y = Math.max(-100, Math.min(4, y));

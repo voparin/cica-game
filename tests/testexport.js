@@ -40,6 +40,7 @@ if (typeof global !== 'undefined') {
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
     initBagUi, packCells, bagOpen, openBag, closeBag, bagUi, bagCount, bagSections, bagTap, bagWatch, bagReset, drawBagFx, moneyPieces, slotList, thingLabel, bagIcon, bagButton: () => bagBox, bagFx: () => bagFx, get ctx() { return ctx; },
+    FAB_FORM, FAB_THEME, FAB_PAINT, FAB_IN, fabIn, fabCut, fabLine, cleanFab, packFab, packBiz, fabSpots, drawFabPiece, get fab() { return fab; },
     RENT_HORSE, HORSE_RENT, STABLE_HORSES, stableLayout, stableTarget, rentHorse, returnHorse, returnAtDoor, rentedHorse, stallEmpty, stableTick, signFor,
     BIZ, BIZ_PRICE, BIZ_STARS, BIZ_THING, BIZ_DONE_T, bizOwn, bizLayout, bizTarget, bizOrder, bizStage, bizOpts, bizView, bizHit, bizPick, bizTick, bizPrice, bizBonus, bizLevel, bizNext, cleanBiz, applyBiz, openBiz, enterBiz, drawBizScene, drawBizHall, HAIR_SPOTS, HAIR_SVC, hairWork, hairPointer, hairTo, hairBind, playState: () => playRoom, playAt, playKidAt, PLAY_NEED, CLINIC, clinicSpots, leaveBiz,
     helpNow, helpPlace, helpRows, helpControls, HELP_PLACES, HELP_MENU, HELP_DOOR, helpOpen, openHelp, closeHelp, helpVersion, helpUi, vehicleNear, farmTarget,

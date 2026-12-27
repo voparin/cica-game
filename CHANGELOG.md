@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.63.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: FABRIKA, a barkácsműhely. Reggel fából készítesz karácsonyi, szülinapi és húsvéti formákat: kifűrészeled, megcsiszolod, és ha szeretnéd, kifested. A kész darabok a polcra kerülnek, hat fér el. Három darabtól megnyomhatod a NYITÁS gombot: ekkor délután lesz, jönnek a vevők, elmondják, melyik formát kérik, és darabonként 100 Ft-ot fizetnek. Néha olyat kérnek, ami nincs a polcon, azt ott helyben elkészítheted. Ha elfogyott a polc, új reggel kezdődik.
+- A BOLTSOR-on átrendeződtek az üzletek, hogy a tizenegyedik is elférjen.
+
 ## 0.62.0 – 2026-12-27
 
 - ISTÁLLÓ minden faluban és városban (ADR-0063): négy ló közül választhatsz (CSOKI, MÉZ, ÉJFÉL, FELHŐ), 50 Ft-ért kibérled, és már ülsz is rajta. Nincs időkorlát. Bármelyik istállónál visszaadhatod, és ha másikat választasz, az előző magától hazamegy.
