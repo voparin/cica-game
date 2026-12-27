@@ -40,7 +40,7 @@ if (typeof global !== 'undefined') {
     drawGround, drawRoads, drawLakes, drawSign, drawLight, LIGHT_COLORS, drawHud, drawHouse, visibleWalls, doorSide, doorQuad, drawHouseIcon,
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
     initBagUi, packCells, bagOpen, openBag, closeBag, bagUi, bagCount, bagSections, bagTap, bagWatch, bagReset, drawBagFx, moneyPieces, slotList, thingLabel, bagIcon, bagButton: () => bagBox, bagFx: () => bagFx, get ctx() { return ctx; },
-    BIZ, BIZ_PRICE, BIZ_STARS, BIZ_THING, BIZ_DONE_T, bizOwn, bizLayout, bizTarget, bizOrder, bizStage, bizOpts, bizView, bizHit, bizPick, bizTick, bizPrice, bizBonus, bizLevel, bizNext, cleanBiz, applyBiz, openBiz, enterBiz, drawBizScene, drawBizHall,
+    BIZ, BIZ_PRICE, BIZ_STARS, BIZ_THING, BIZ_DONE_T, bizOwn, bizLayout, bizTarget, bizOrder, bizStage, bizOpts, bizView, bizHit, bizPick, bizTick, bizPrice, bizBonus, bizLevel, bizNext, cleanBiz, applyBiz, openBiz, enterBiz, drawBizScene, drawBizHall, HAIR_SPOTS, HAIR_SVC, hairWork, hairPointer, hairTo, hairBind,
     helpNow, helpPlace, helpRows, helpControls, HELP_PLACES, HELP_MENU, HELP_DOOR, helpOpen, openHelp, closeHelp, helpVersion, helpUi, vehicleNear, farmTarget,
     roundLayout, roundSolids, roundGoal, roundDetour, drawFountain, drawStatue, drawRound, drawRoundSign,
     RIDE_DRAW, RIDE_SPLIT, RIDE_LOOK, RIDE_MAX, RV, rideView, rideViewOn, toggleRideView, rideViewButton, rideTap, rideDragStart, rideDragMove, rideDragEnd, rideBind, rideViewSync, rvLandQuery, rideCamera,

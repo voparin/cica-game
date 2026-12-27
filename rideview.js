@@ -38,7 +38,7 @@ function rideBind(cv, pos) {                             // a vászon húzása e
 function rideViewSync() {
   if (rideView.ride !== player.ride) { rideView.ride = player.ride; if (player.ride) rideView.on = true; rideView.head = null; rideView.yaw = 0; rideView.drag = null; rideView.t0 = worldClock(); }
   if (canvas.style) { const c = canvas.style.cursor; if (player.ride) { if (!c) canvas.style.cursor = 'grab'; } else if (c === 'grab') canvas.style.cursor = '';
-    const ta = rideViewOn() ? 'none' : ''; if ((canvas.style.touchAction || '') !== ta) canvas.style.touchAction = ta; }   // különben a böngésző görgetése (pointercancel) elveszi a húzást
+    const ta = rideViewOn() || hairWork(player.shop) ? 'none' : ''; if ((canvas.style.touchAction || '') !== ta) canvas.style.touchAction = ta; }   // különben a böngésző görgetése (pointercancel) elveszi a húzást
   return rideViewOn();
 }
 // a kocsi iránya simítva, legfeljebb RIDE_TURN szögsebességgel: a pálya éles sarkain sem rántja el a képet

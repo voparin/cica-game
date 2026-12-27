@@ -1896,6 +1896,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
   canvas.addEventListener('pointercancel', () => tracker.cancel());
+  hairBind(canvas, pos);                                // fodrászat: a szerszám követi az ujjat / az egeret
   rideBind(canvas, pos);                                // húzás: körülnézés a járműből
 }
 
@@ -2446,7 +2447,7 @@ function updateInterior(dt) {
     if (player.eating.t >= EAT_TIME) { eatHeld(); player.eating = null; standUp(); }
     return;
   }
-  if (player.shop) { navClear(); bizTick(); return; }    // a saját boltban a pult mögött állunk
+  if (player.shop) { navClear(); bizTick(); hairTick(); return; }    // a saját boltban a pult mögött állunk
   if (player.pen) { navClear(); return; }                // a kifutóban nem sétálunk: a nyíl a láda / állat / kapu közt lép
   if (player.salonOpen) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeSalon(); else return; }   // a szalon-panelnél áll a játékos
   if (player.list) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeList(); else return; }   // a kosár-panelnél áll a játékos; oldalra lépés / koppintás bezárja

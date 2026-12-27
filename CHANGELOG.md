@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.59.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: FODRÁSZAT. A vendég beül a székbe, és elmondja, mit szeretne: hajmosást, hajvágást, copfot, szakállvágást, kopasz fejet vagy szép frizurát. Kiválasztod a szerszámot, és te viszed végig a fején, ujjal, egérrel vagy a nyilakkal. Közben habosodik, hullik vagy göndörödik a haja, és a tükörben is látszik.
+
 ## 0.58.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: ÁLLATMENHELY. Jön egy gazdi, és elmondja, melyik állatot vinné haza, és mit kér hozzá; a buborékban képpel és nagy betűkkel is látszik. Kilenc állat várja a gazdit: KUTYA, MACSKA, NYÚL, HÖRCSÖG, TENGERIMALAC, TEKNŐS, GEKKÓ, KAPIBARA, SÖRÉNYES FARKAS. Mindegyikhez két hozzá illő holmi tartozik.
