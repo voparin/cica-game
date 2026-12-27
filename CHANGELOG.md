@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.61.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: RENDELŐ. A beteg elmondja, mije fáj: szem, fül, torok, has, hát, fej, fog, kar, láb, boka, vagy hányt, náthás, lázas. Van, aki oltást kér. Mindenkinek megméred a lázát, van, akitől vért is veszel, aztán a panaszhoz illő eszközzel megvizsgálod, és te döntöd el, mi segít. A röntgenképen látszik, eltört-e a csont: gipsz vagy kötés kell. A gipsz lehet fehér vagy színes. Minden beteg 80 Ft.
+
 ## 0.60.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: JÁTSZÓHÁZ. A szülők behozzák a babákat és a kiscsoportosokat. Az első kettő magában játszik, a harmadiknál bemész a terembe, és vigyázol rájuk. Aki piros körben van, ahhoz oda kell menni: éhes, szomjas, álmos, a gumikacsáját vagy a cumiját keresi, felmászott a kockatoronyra, vagy beszorult az alagútba. Egy idő múlva jönnek a szülők, és gyerekenként 100 Ft-ot fizetnek.

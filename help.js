@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.60.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.61.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -58,7 +58,7 @@ function helpNow() {
 function helpNowRoom(o) {
   const r = player.inHouse, m = r.room || {}, x = player.ix, y = player.iy, near = (z, d) => Math.hypot(x - z.x, y - z.y) < d, L = bedroomLayout(r.rw, r.rh);
   if (player.pen) return o('kifuto', [['🥕', player.pen.food ? 'MÁR NÁLAD VAN AZ ELESÉG' : 'KIVESZED AZ ELESÉGET'], player.pen.food ? ['😋', 'MEGETETED'] : ['🤗', 'MEGSIMOGATOD'], ['🚪', 'KIMÉSZ A KIFUTÓBÓL']][player.pen.sel]);
-  if (player.shop) { const s = player.shop, L = bizOpts(s), k = L[s.sel]; return playFree(s) ? (playRoom.phase === 'szulok' || playRoom.happy ? o('var', playRoom.happy ? ['🥰', 'ÖRÜL, HOGY SEGÍTETTÉL'] : ['👋', 'JÖNNEK A SZÜLŐK']) : o('sajat', playRoom.kids.some((b) => b.need) ? ['🧸', 'ODAMÉSZ, AKINEK SEGÍTSÉG KELL'] : ['🤗', 'MEGSIMOGATOD, AKI MELLETT ÁLLSZ'])) : hairWork(s) ? o('sajat', ['💇', 'VIDD A SZERSZÁMOT A KARIKÁKRA']) : !k ? o('sajat', ['🚪', 'KIMÉSZ A BOLTODBÓL']) : bizBusy(s) ? o('var', ['⏳', 'VÁRJ EGY PILLANATOT']) : o('sajat', [BIZ_THING[k][0] || bizOf(s.id).icon, k === 'AD' || k === 'FRISS' ? 'ODAADOD A VEVŐNEK' : k === 'TUKOR' ? 'MEGMUTATOD A TÜKÖRBEN' : k === 'BEHOZOM' ? 'BEJÖN A GYEREK JÁTSZANI' : `EZT VÁLASZTOD: ${BIZ_THING[k][1]}`]); }
+  if (player.shop) { const s = player.shop, L = bizOpts(s), k = L[s.sel]; return playFree(s) ? (playRoom.phase === 'szulok' || playRoom.happy ? o('var', playRoom.happy ? ['🥰', 'ÖRÜL, HOGY SEGÍTETTÉL'] : ['👋', 'JÖNNEK A SZÜLŐK']) : o('sajat', playRoom.kids.some((b) => b.need) ? ['🧸', 'ODAMÉSZ, AKINEK SEGÍTSÉG KELL'] : ['🤗', 'MEGSIMOGATOD, AKI MELLETT ÁLLSZ'])) : hairWork(s) ? o('sajat', s.id === 'rendelo' ? ['🏥', 'VIDD AZ ESZKÖZT A KARIKÁKRA'] : ['💇', 'VIDD A SZERSZÁMOT A KARIKÁKRA']) : !k ? o('sajat', ['🚪', 'KIMÉSZ A BOLTODBÓL']) : bizBusy(s) ? o('var', ['⏳', 'VÁRJ EGY PILLANATOT']) : o('sajat', [BIZ_THING[k][0] || bizOf(s.id).icon, k === 'AD' || k === 'FRISS' ? 'ODAADOD A VEVŐNEK' : k === 'TUKOR' ? 'MEGMUTATOD A TÜKÖRBEN' : k === 'BEHOZOM' ? 'BEJÖN A GYEREK JÁTSZANI' : k === 'MATRICA' ? 'MATRICÁT ADSZ, MERT BÁTOR VOLT' : `EZT VÁLASZTOD: ${BIZ_THING[k][1]}`]); }
   if (player.inBed) return o('var', ['😴', 'ALSZOL, MINDJÁRT FELÉBREDSZ']);
   if (player.eating) return o('var', ['😋', 'ESZEL, JÓ ÉTVÁGYAT!']);
   if (menuActive()) return o('menu', menuHelp());

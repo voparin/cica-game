@@ -33,12 +33,13 @@ function hairStage(o, got) {
 }
 
 // ---- a szerszám vezetése ----
-const hairWork = (s) => (s && s.id === 'fodrasz' && s.doneT === -Infinity && bizStage(s.o, s.got).tool) || '';   // a kézben lévő szerszám ('' = most nem dolgozunk)
-function hairStart(s, t) { s.work = { hit: HAIR_SPOTS[t].map(() => false), x: 42, y: -92, bits: [], t: time, on: false, pid: null }; }
+const hairWork = (s) => (s && (s.id === 'fodrasz' || s.id === 'rendelo') && s.doneT === -Infinity && bizStage(s.o, s.got).tool) || '';   // a kézben lévő szerszám ('' = most nem dolgozunk)
+const hairSpots = (s, t) => (s.id === 'rendelo' ? clinicSpots(s.o, t, s.got) : HAIR_SPOTS[t]);   // a szerszám célpontjai (az orvosi rendelő is ezt a vezetést használja)
+function hairStart(s, t) { s.work = { hit: hairSpots(s, t).map(() => false), x: 42, y: -92, bits: [], t: time, on: false, pid: null }; }
 function hairTo(s, x, y, from, reach = HAIR_REACH) {                         // a szerszám az (x, y) pontra megy; amit az útja közben elér, kész (gyors húzásnál sem ugrik át semmit)
   const w = s.work, t = hairWork(s); if (!w || !t) return; x = Math.max(-52, Math.min(52, x)); y = Math.max(-100, Math.min(4, y));
   const x0 = from ? w.x : x, y0 = from ? w.y : y, dx = x - x0, dy = y - y0, q = dx * dx + dy * dy; w.x = x; w.y = y;
-  HAIR_SPOTS[t].forEach(([a, b], i) => { if (w.hit[i]) return; const v = q ? Math.max(0, Math.min(1, ((a - x0) * dx + (b - y0) * dy) / q)) : 0; if (Math.hypot(a - x0 - dx * v, b - y0 - dy * v) > reach) return; w.hit[i] = true; w.okT = time; if (HAIR_CUT.includes(t)) w.bits.push({ x: a, y: b, t: time }); });
+  hairSpots(s, t).forEach(([a, b], i) => { if (w.hit[i]) return; const v = q ? Math.max(0, Math.min(1, ((a - x0) * dx + (b - y0) * dy) / q)) : 0; if (Math.hypot(a - x0 - dx * v, b - y0 - dy * v) > reach) return; w.hit[i] = true; w.okT = time; if (HAIR_CUT.includes(t)) w.bits.push({ x: a, y: b, t: time }); });
 }
 function hairPointer(sx, sy, start) {                    // ujj / egér a képernyőn → a fej egységeiben; start: most ért oda (nincs húzás az előző helyről)
   const s = player.shop; if (mapOpen || !hairWork(s) || !s.work) return; const I = bizView(W, H, 0).item, u = I.s / 104; hairTo(s, (sx - I.x) / u, (sy - I.y) / u, !start && s.work.on, touchMode ? Math.max(HAIR_REACH, 20 / u) : HAIR_REACH); s.work.on = true;   // ujjal, kis telefonon nagyobb a hatókör
@@ -68,6 +69,9 @@ function drawHairTool(k, x, y, s) {                      // szerszám ~s × s; a
   else bizEmoji({ SAMPON: '🧴', ZUHANY: '🚿', OLLO: '✂️', VIRAG: '🌸' }[k], 0, 0, 34);
   ctx.restore();
 }
+function hairRings(L, hit) {                              // rózsaszín karikák: ide vidd a szerszámot
+  L.forEach(([x, y], i) => { if (hit[i]) return; const r = 4.4 + Math.sin(time * 5 + i) * 0.9; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.strokeStyle = '#e0457a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); });
+}
 // a vendég szemből, a pult mögött ülve (0,0: a pult széle). has(szerszám, pont) = az a pont kész-e már; happy: örül
 function drawHairHead(o, has, happy, targets) {
   const sv = HAIR_SVC[o.svc], c = BIZ_CLOTHES[o.who], hair = BIZ_HAIR[(o.who * 3 + o.n) % BIZ_HAIR.length], hi = shade(hair, 0.22), sk = ['#f2cfa6', '#e0b080', '#a8744a'][(o.who + o.n) % 3], blink = (time + o.who) % 3.4 < 0.12, two = (f) => { f(-1); f(1); };
@@ -88,7 +92,7 @@ function drawHairHead(o, has, happy, targets) {
   two((d) => { const i = d < 0 ? 0 : 1; if (has('GUMI', i)) { bizEl(d * 25, -51, 4.4, 5.6, '#ff5f98'); bizEl(d * 25, -51, 2, 2.6, '#ffd0e0'); } });
   HAIR_ALL.forEach(([x, y], i) => { if (!has('SAMPON', i) || has('ZUHANY', i)) return; for (const [a, b, r] of [[0, 0, 8], [-6, 4, 5], [6, 3, 5.5], [2, -6, 5]]) { bizEl(x + a, y + b, r, r, '#d5e6f2'); bizEl(x + a - 0.6, y + b - 0.8, r - 1, r - 1, '#ffffff'); } });   // hab
   HAIR_SPOTS.VIRAG.forEach(([x, y], i) => { if (has('VIRAG', i)) for (let j = 0; j < 6; j++) { if (j < 5) bizEl(x + Math.cos(j * 1.257) * 4, y + 4 + Math.sin(j * 1.257) * 4, 3.4, 3.4, ['#ff8fb4', '#ffffff', '#c79af0'][i]); else bizEl(x, y + 4, 2.4, 2.4, '#ffc93a'); } });
-  if (targets) targets.L.forEach(([x, y], i) => { if (targets.hit[i]) return; const r = 4.4 + Math.sin(time * 5 + i) * 0.9; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); ctx.strokeStyle = '#e0457a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke(); });   // ide vidd a szerszámot
+  if (targets) hairRings(targets.L, targets.hit);
 }
 const hairHas = (o, got, hit) => (t, j) => { const i = o.steps.indexOf(t); return i >= 0 && (got.length >= 2 * i + 2 || (got.length === 2 * i + 1 && !!(hit && hit[j]))); };
 const hairWant = (o) => (t) => o.steps.includes(t) && !(o.svc === 'MOSAS' && t === 'ZUHANY');   // a kért eredmény (a hajmosásnál a habos fej)
