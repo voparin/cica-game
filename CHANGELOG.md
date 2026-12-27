@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.64.0 – 2026-12-27
+
+- ÁRLISTA a BOLTSOR-ban (ADR-0064): rejtett beállítás felnőtteknek. A BOLTSOR felirat 3 másodperces nyomva tartása (gépen `Shift` + `P` is) nyitja. Mind a tizenegy üzletnél átírhatod, mennyibe kerül kinyitni, és mennyit fizet a vevő. Az átírt ár sárga, magától mentődik, és a fiókkal együtt megy. Az ALAPÁRAK VISSZA gomb mindent visszaállít.
+
 ## 0.63.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: FABRIKA, a barkácsműhely. Reggel fából készítesz karácsonyi, szülinapi és húsvéti formákat: kifűrészeled, megcsiszolod, és ha szeretnéd, kifested. A kész darabok a polcra kerülnek, hat fér el. Három darabtól megnyomhatod a NYITÁS gombot: ekkor délután lesz, jönnek a vevők, elmondják, melyik formát kérik, és darabonként 100 Ft-ot fizetnek. Néha olyat kérnek, ami nincs a polcon, azt ott helyben elkészítheted. Ha elfogyott a polc, új reggel kezdődik.

@@ -14,7 +14,7 @@ const BIZ = Object.freeze([
   { id: 'fagyizo', icon: '🍨', label: 'FAGYIZÓ', color: '#2fa89a', fresh: [], pay: 10 },   // pay: gombóconként ennyi (egy jégkrém is 10 Ft); új bolt mindig a sor VÉGÉRE: a rendelések a sorszámból jönnek
   { id: 'menhely', icon: '🐾', label: 'ÁLLATMENHELY', color: '#6f9a3c', fresh: [] },
   { id: 'fodrasz', icon: '💇', label: 'FODRÁSZAT', color: '#d0609a', fresh: [] },   // hair.js
-  { id: 'jatszohaz', icon: '🧸', label: 'JÁTSZÓHÁZ', color: '#4a9ad8', fresh: [] },   // playhouse.js
+  { id: 'jatszohaz', icon: '🧸', label: 'JÁTSZÓHÁZ', color: '#4a9ad8', fresh: [], pay: 100 },   // playhouse.js; gyerekenként
   { id: 'rendelo', icon: '🏥', label: 'RENDELŐ', color: '#d9534a', fresh: [], pay: 80 },   // clinic.js
   { id: 'fabrika', icon: '🔨', label: 'FABRIKA', color: '#b5793a', fresh: [], pay: 100 },   // fabrika.js
 ]);
@@ -25,16 +25,17 @@ const bizOwn = {};
 const bizOf = (id) => BIZ.find((b) => b.id === id);
 const bizHas = (id) => hasOwn(bizOwn, id);
 const bizCount = () => BIZ.filter((b) => bizHas(b.id)).length;
-const bizPrice = () => BIZ_PRICE[Math.min(bizCount(), BIZ_PRICE.length - 1)];
+const bizPrice = (id) => priceOwn(id, 'open') ?? BIZ_PRICE[Math.min(bizCount(), BIZ_PRICE.length - 1)];   // a megnyitás ára: az ÁRLISTÁN átírt (ADR-0064), különben sorban egyre drágább
+const bizPay = (id) => priceOwn(id, 'pay') ?? bizOf(id).pay ?? BIZ_PAY;   // amit egy vevő fizet: az átírt ár vagy az alapár
 const bizLevel = (hearts) => BIZ_STARS.filter((n) => hearts >= n).length;   // 0..3
 function cleanBiz(o) {                                   // tisztított betöltés: csak ismert bolt, véges egész darabszám
   const out = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const b of BIZ) if (hasOwn(o, b.id) && Number.isSafeInteger(o[b.id]) && o[b.id] >= 0) out[b.id] = Math.min(o[b.id], BIZ_MAX);
   return out;
 }
-const packBiz = () => (fab.shelf.length ? { ...bizOwn, polc: packFab() } : { ...bizOwn });   // a mentett alak: a szívek és a FABRIKA polca
-function applyBiz(o) { playRoom = null; fab = cleanFab(o && typeof o === 'object' ? o.polc : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); }
+function packBiz() { const o = { ...bizOwn }, arak = packPrices(); if (fab.shelf.length) o.polc = packFab(); if (arak) o.arak = arak; return o; }   // a mentett alak: a szívek, a FABRIKA polca és az átírt árak
+function applyBiz(o) { playRoom = null; applyPrices(o && typeof o === 'object' ? o.arak : null); fab = cleanFab(o && typeof o === 'object' ? o.polc : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); }
 function openBiz(id) {                                   // egy bolt megnyitása: { ok, msg }
-  const b = bizOf(id), price = bizPrice(); if (!b || bizHas(id)) return { ok: false, msg: '' };
+  const b = bizOf(id), price = bizPrice(id); if (!b || bizHas(id)) return { ok: false, msg: '' };
   if (!(player.money >= price)) return { ok: false, msg: `GYŰJTS MÉG ${price - player.money} Ft-OT` };
   player.money -= price; bizOwn[id] = 0; saveEconomy(); return { ok: true, msg: `KINYITOTT: ${b.label}!` };
 }
@@ -51,7 +52,7 @@ function bizTarget(r, px, py) {                          // a legközelebbi üzl
 function bizAct(r) {                                     // E az üzletnél: a sajátba belép, a többinél a nyitás kérdése; igaz, ha történt valami
   const t = bizTarget(r, player.ix, player.iy); if (!t) return false;
   if (bizHas(t.id)) { enterBiz(t.id); return true; }
-  openList('nyitas', bizOf(t.id).label, [{ id: t.id, label: 'KINYITOM', price: bizPrice() }, { id: '', label: 'BEZÁR' }]); return true;   // a BEZÁR soron indul, mint a többi vásárlós lista: a dupla E nem vesz boltot
+  openList('nyitas', bizOf(t.id).label, [{ id: t.id, label: 'KINYITOM', price: bizPrice(t.id) }, { id: '', label: 'BEZÁR' }]); return true;   // a BEZÁR soron indul, mint a többi vásárlós lista: a dupla E nem vesz boltot
 }
 
 // ---- a rendelés és a menete (tiszta függvények) ----
@@ -165,7 +166,7 @@ function bizPick(k) {                                    // egy gomb megnyomása
 }
 function bizServe(food) {
   const s = player.shop; if (food && !takeCarried(food)) food = '';
-  s.like = s.id === 'cukraszda' && s.got[1] === s.o.wish; s.pay = bizOf(s.id).pay * (s.o.scoops ? s.o.scoops.length : 1) || BIZ_PAY + 10 * s.o.lv + (s.like ? BIZ_WISH : 0) + (food ? bizBonus(food) : 0);
+  s.like = s.id === 'cukraszda' && s.got[1] === s.o.wish; s.pay = bizOf(s.id).pay ? bizPay(s.id) * (s.o.scoops ? s.o.scoops.length : 1) : bizPay(s.id) + 10 * s.o.lv + (s.like ? BIZ_WISH : 0) + (food ? bizBonus(food) : 0);
   player.money = Math.min(MONEY_MAX, player.money + s.pay); if (s.id === 'fabrika') fabSold(s); const a = bizLevel(bizOwn[s.id]); bizOwn[s.id] = Math.min(BIZ_MAX, bizOwn[s.id] + 1);
   s.deco = bizLevel(bizOwn[s.id]) > a; s.food = food; s.doneT = time; s.sel = 0; saveEconomy();
 }
@@ -489,7 +490,7 @@ function drawBizScene() {
   const h = V.head; ctx.fillStyle = 'rgba(20,16,12,0.82)'; ctx.fillRect(h.x, h.y, h.w, h.h); bizText(`${b.label}   ❤️ ${hearts}   💰 ${player.money} Ft`, h.x + h.w / 2, h.y + 29, 18, h.w - 14); ctx.textAlign = 'left'; ctx.lineCap = 'butt';
 }
 function drawBizHall(ox, oy, rw, rh) {                   // a BOLTSOR: a kirakatok
-  const L = bizLayout(rw, rh), t = player.inHouse && !menuActive() ? bizTarget(player.inHouse, player.ix, player.iy) : null, price = bizPrice();
+  const L = bizLayout(rw, rh), t = player.inHouse && !menuActive() ? bizTarget(player.inHouse, player.ix, player.iy) : null;
   ctx.fillStyle = '#e6dccb'; ctx.fillRect(ox + 8, oy + 8, rw - 16, rh - 16); ctx.fillStyle = '#d8cbb4'; for (let y = 0; y < rh - 40; y += 48) for (let x = (y / 48) % 2 ? 0 : 48; x < rw - 40; x += 96) ctx.fillRect(ox + 8 + x, oy + 8 + y, 48, Math.min(48, rh - 16 - y));
   BIZ.forEach((b, i) => {
     const z = L.units[i], x = ox + z.x - z.w / 2, y = oy + z.y - z.h / 2, own = bizHas(b.id), near = t && t.id === b.id;
@@ -498,7 +499,7 @@ function drawBizHall(ox, oy, rw, rh) {                   // a BOLTSOR: a kirakat
     ctx.globalAlpha = own ? 1 : 0.55; bizEmoji(b.icon, ox + z.x, y + 34 + (z.h - 74) / 2 + 2, Math.min(64, z.h - 82)); ctx.globalAlpha = 1;
     ctx.fillStyle = own ? b.color : '#5a544c'; ctx.fillRect(x, y + z.h - 36, z.w, 36); bizText(b.label, ox + z.x, y + z.h - 11, 21, z.w - 12);
     if (own) { const lv = bizLevel(bizOwn[b.id]); bizText(`❤️ ${bizOwn[b.id]}${lv ? '  ' + '⭐'.repeat(lv) : ''}`, ox + z.x, y + z.h + 18, 16, z.w, '#3a2c20'); }
-    else { ctx.fillStyle = player.money >= price ? '#2f8f4a' : '#8a5a4a'; ctx.fillRect(x, y + z.h + 3, z.w, 22); bizText(`KINYITOM: ${price} Ft`, ox + z.x, y + z.h + 19, 14, z.w - 6); }
+    else { const price = bizPrice(z.id); ctx.fillStyle = player.money >= price ? '#2f8f4a' : '#8a5a4a'; ctx.fillRect(x, y + z.h + 3, z.w, 22); bizText(price ? `KINYITOM: ${price} Ft` : 'KINYITOM: INGYEN', ox + z.x, y + z.h + 19, 14, z.w - 6); }
     if (near) { ctx.strokeStyle = '#c7563f'; ctx.lineWidth = 4; ctx.strokeRect(x - 3, y - 3, z.w + 6, z.h + 6); }
   });
   ctx.textAlign = 'left';

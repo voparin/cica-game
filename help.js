@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.63.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.64.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -189,7 +189,7 @@ function helpNowFill() {                                 // a MOST sáv szövege
   N.text.textContent = now ? now.text : player.inHouse ? 'MENJ KÖZELEBB VALAMIHEZ' : 'MENJ EGY AJTÓHOZ, AUTÓHOZ VAGY MEGÁLLÓHOZ';
 }
 function helpTick(dt) {                                  // nyitott súgónál / táskánál képkockánként: a bérlés ideje is áll; a busz / vonat a menetrend szerint megy tovább
-  if (!helpUi.on && !bagOpen()) return;
+  if (!helpUi.on && !bagOpen() && !pricesOpen()) return;
   if (rental) rental.until += dt;
   if (player.ride) transitTick();
   if (!helpUi.on) return;

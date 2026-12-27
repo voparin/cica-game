@@ -5132,6 +5132,66 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
   test('bevágásos telefon: a gombok az E-gombtól balra maradnak, a KI a bal oldali sávon kívül', () => {
     try { G.setTouchMode(true); for (const [w, h] of [[812, 375], [844, 390], [932, 430]]) for (let n = 1; n <= 6; n++) { const V = G.bizView(w, h, n, 159); if (V.btn.some((b) => b.x < 47 || b.x + b.w > w - 147 || b.w < 44) || V.exit.x < 47 || V.head.x + V.head.w > w - 47 - 150) return false; } return true; } finally { G.setTouchMode(false); }
   });
+  test('árlista: az átírt ár él nyitáskor és fizetéskor, minden boltban; a többi alapár marad', () => {
+    if (!G.setPrice('pizzeria', 'open', 50) || G.bizPrice('pizzeria') !== 50 || G.bizPrice('burgeres') !== 200) return false;
+    P.money = 60; if (!G.openBiz('pizzeria').ok || P.money !== 10 || G.bizPrice('burgeres') !== 500) return false;
+    G.setPrice('burgeres', 'open', 0); P.money = 0; if (!G.openBiz('burgeres').ok || P.money !== 0) return false;
+    G.enterHouse(uh);
+    for (const id of ids) { const own = id === 'fabrika' ? { fabrika: 0, polc: [1, [['FENYO', 'FZOLD']]] } : { [id]: 0 }; G.applyBiz(own); P.money = 0; goIn(id); const n = P.shop.o.scoops ? P.shop.o.scoops.length : 1; G.setPrice(id, 'pay', 200); if (!serve()) return false; const like = P.shop.like ? 10 : 0; if (P.money !== 200 * n + like) { console.log('  ', id, P.money); return false; } }
+    G.applyBiz({ jatszohaz: 0 }); G.setPrice('jatszohaz', 'pay', 30); goIn('jatszohaz'); P.money = 0; for (let i = 0; i < 3; i++) pick('BEHOZOM'); const R = G.playState(), kids = R.kids.length; R.phase = 'szulok'; for (let i = 0; i < 800 && G.playState() === R; i++) wait(1);
+    return kids === 3 && P.money === 90;
+  });
+  test('árlista: lépésköz, határok, 5 Ft-os kerekítés, rossz érték', () => {
+    G.stepPrice('fagyizo', 'pay', 1); if (G.bizPay('fagyizo') !== 20) return false; for (let i = 0; i < 5; i++) G.stepPrice('fagyizo', 'pay', -1); if (G.bizPay('fagyizo') !== 10) return false;
+    G.setPrice('fodrasz', 'open', 233); if (G.bizPrice('fodrasz') !== 235) return false; G.stepPrice('fodrasz', 'open', 1); if (G.bizPrice('fodrasz') !== 300) return false; G.setPrice('fodrasz', 'open', 1e12); G.setPrice('fodrasz', 'pay', -4);
+    return G.bizPrice('fodrasz') === 50000 && G.bizPay('fodrasz') === 10 && !G.setPrice('fodrasz', 'pay', NaN) && !G.setPrice('nincs', 'pay', 20) && !G.setPrice('fodrasz', '__proto__', 20);
+  });
+  test('árlista: mentés és fiók oda-vissza; a régi mentés alapárral jön; a sérült érték kiesik; kijelentkezéskor az alapár él', () => {
+    const fx = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'saves-0.64.json'), 'utf8')); lsStore['cica.shops'] = fx['cica.shops']; G.loadEconomy();
+    if (G.bizOwn.cukraszda !== 7 || G.bizPrice('pizzeria') !== 300 || G.bizPay('pizzeria') !== 40 || G.bizPay('cukraszda') !== 75) return false;
+    const pr = JSON.parse(JSON.stringify(G.buildProgress())); G.applyProgress({}); if (G.packPrices() || 'arak' in G.packBiz()) return false; G.applyProgress(pr); if (G.bizPay('cukraszda') !== 75 || G.bizPrice('pizzeria') !== 300) return false;
+    for (const bad of [5, 'x', [], { pizzeria: 5 }, { pizzeria: ['a', null] }, { valami: [1, 2] }, JSON.parse('{"__proto__":{"pizzeria":[1,2]}}')]) { G.applyBiz({ arak: bad }); if (G.packPrices()) return false; }
+    G.applyBiz({ arak: { pizzeria: [-5, 1e9] } }); if (G.bizPrice('pizzeria') !== 0 || G.bizPay('pizzeria') !== 5000) return false; G.resetPrices(); return !G.packPrices();
+  });
+  test('árlista lap: Shift+P nyitja a BOLTSOR-ban, máshol és sima P-re nem; nyitva a játék áll; a gombok, a beírás és a visszaállítás működik; Esc zár', () => {
+    const mk = (tag) => ({ tag, style: {}, textContent: '', kids: [], appendChild(c) { this.kids.push(c); }, blur() {} }), flat = (e) => [e, ...e.kids.flatMap(flat)], doc = global.document, ui = { ...G.priceUi }, key = (k) => { listeners.keydown({ key: k, shiftKey: k === 'P', preventDefault() {} }); listeners.keyup({ key: k }); };
+    global.document = { ...doc, createElement: mk, body: mk('body') };
+    try {
+      G.initPriceUi(); key('P'); if (G.pricesOpen()) return false;
+      G.applyBiz({ cukraszda: 2 }); at('pizzeria'); key('p'); if (G.pricesOpen()) return false; key('P'); if (!G.pricesOpen()) return false;
+      const x = P.ix; key('e'); listeners.keydown({ key: 'ArrowRight', preventDefault() {} }); wait(5); listeners.keyup({ key: 'ArrowRight' }); if (P.list || P.ix !== x) return false;
+      const E = () => flat(G.priceUi.body), by = (l) => E().find((e) => e.ariaLabel === l), pay = by('PIZZÉRIA: 1 VEVŐ FIZET'); if (E().filter((e) => e.tag === 'input').length !== 21 || by('CUKRÁSZDA: KINYITNI') || pay.value !== '40') return false;
+      by('PIZZÉRIA: 1 VEVŐ FIZET, több').onclick(); if (pay.value !== '50' || G.bizPay('pizzeria') !== 50) return false; pay.value = '1 20'; pay.onchange(); if (G.bizPay('pizzeria') !== 120) return false; pay.value = 'abc'; pay.onchange(); if (pay.value !== '120') return false;
+      const r = E().find((e) => /ALAPÁRAK/.test(e.textContent)); r.onclick(); if (G.bizPay('pizzeria') !== 120) return false; r.onclick(); if (G.bizPay('pizzeria') !== 40 || pay.value !== '40') return false;
+      const type = (v) => { pay.value = v; global.document.activeElement = { blur() { global.document.activeElement = null; pay.onchange(); } }; };   // félbehagyott beírás: a fókusz még a mezőben van
+      r.onclick(); by('BURGERES: 1 VEVŐ FIZET, több').onclick(); if (/BIZTOS/.test(r.textContent)) return false; r.onclick(); if (G.bizPay('burgeres') !== 50) return false;   // árváltozás után újra két koppintás kell
+      type('120'); by('PIZZÉRIA: 1 VEVŐ FIZET, több').onclick(); if (G.bizPay('pizzeria') !== 130) return false;
+      type('150'); listeners.keydown({ key: 'p', target: { tagName: 'INPUT' }, preventDefault() {} }); if (!G.pricesOpen()) return false; key('Escape'); if (G.pricesOpen() || !P.inHouse || G.bizPay('pizzeria') !== 150 || !/150/.test(lsStore['cica.shops'])) return false;
+      G.openPrices(); type('170'); G.applyProgress({ shops: { cukraszda: 2, arak: { pizzeria: [null, 90] } } }); if (G.pricesOpen() || G.bizPay('pizzeria') !== 90 || /170/.test(lsStore['cica.shops'])) return false;   // betöltéskor a betöltött ár nyer
+      if (!P.inHouse) at('pizzeria'); G.enterBiz('cukraszda'); key('P'); if (G.pricesOpen()) return false; G.leaveBiz();
+      G.openPrices(); G.applyProgress({ money: 5 }); return !G.pricesOpen();
+    } finally { global.document = doc; Object.assign(G.priceUi, ui); }
+  });
+  test('árlista: a BOLTSOR felirat 3 mp-es nyomva tartása nyitja; rövid, elcsúszó, melléfogott vagy kétujjas nyomás nem; a súgó nem említi', () => {
+    const mk = () => ({ style: {}, textContent: '', kids: [], appendChild(c) { this.kids.push(c); } }), doc = global.document, ui = { ...G.priceUi }, L = {}, old = [window.innerWidth, window.innerHeight]; global.document = { ...doc, createElement: mk, body: mk() };
+    G.priceBind({ addEventListener: (k, f) => { L[k] = f; } }, (e) => ({ x: e.x, y: e.y })); const ev = (k, id, x, y, o = {}) => L[k]({ pointerId: id, pointerType: 'touch', button: 0, x, y, ...o });
+    try {
+      G.initPriceUi();
+      for (const [w, h] of [[568, 320], [667, 375], [1280, 720]]) {
+        window.innerWidth = w; window.innerHeight = h; G.resize(); if (P.inHouse) G.leaveHouse(); G.enterHouse(uh); const S = G.priceSpot(), x = S.x + S.w / 2, y = S.y + S.h / 2; if (x < 0 || y < 0 || S.h < 44) return false;
+        ev('pointerdown', 1, x, y); wait(40); ev('pointerup', 1, x, y); wait(40); if (G.pricesOpen()) return false;
+        ev('pointerdown', 1, x, y); ev('pointermove', 1, x + 30, y); wait(70); if (G.pricesOpen()) return false; ev('pointerup', 1, x, y);
+        ev('pointerdown', 1, x, y + 120); wait(70); ev('pointerup', 1, x, y); if (G.pricesOpen()) return false;
+        ev('pointerdown', 1, x, y); ev('pointerdown', 2, x, y); wait(70); ev('pointerup', 1, x, y); ev('pointerup', 2, x, y); if (G.pricesOpen()) return false;
+        ev('pointerdown', 1, x, y, { pointerType: 'mouse', button: 2 }); wait(70); if (G.pricesOpen()) return false;
+        for (const stop of [() => ev('pointercancel', 1, x, y), () => ev('pointerleave', 1, x, y), () => listeners.blur(), () => ev('pointermove', 1, x, y, { pointerType: 'mouse', buttons: 0 })]) { ev('pointerdown', 1, x, y); wait(20); stop(); wait(70); if (G.pricesOpen()) return false; }
+        ev('pointerdown', 1, x, y, { pointerType: 'mouse', ctrlKey: true }); wait(70); if (G.pricesOpen()) return false;
+        ev('pointerdown', 1, x, y); ev('pointermove', 1, x + 5, y); wait(50); if (G.pricesOpen()) return false; wait(20); if (!G.pricesOpen()) return false; ev('pointerup', 1, x, y); G.closePrices(); wait(70); if (G.pricesOpen()) return false;
+      }
+      if (/ÁRLIST|ÁRAK/.test(JSON.stringify([G.helpControls('uzlet'), G.helpRows('uzlet')]))) return false;
+      G.applyBiz({ cukraszda: 0 }); const S = G.priceSpot(); G.enterBiz('cukraszda'); ev('pointerdown', 1, S.x + S.w / 2, S.y + S.h / 2); wait(70); return !G.pricesOpen();
+    } finally { global.document = doc; Object.assign(G.priceUi, ui); window.innerWidth = old[0]; window.innerHeight = old[1]; G.resize(); }
+  });
   test('fiókbetöltés nyitott boltban: a pult bezárul, a betöltött állás él, a játék megy tovább', () => { G.applyBiz({ cukraszda: 3 }); G.enterHouse(uh); goIn('cukraszda'); G.applyProgress({ money: 777, shops: { burgeres: 4 } }); wait(3); return !P.shop && !!P.inHouse && P.money === 777 && G.bizOwn.burgeres === 4 && !('cukraszda' in G.bizOwn); });
   test('a BOLTSOR-ok nem állnak sínen, buszsávon, megállóban, körforgalmon', () => World.townsOnIsland().filter((t) => t.kind === 'varos').every((t) => { const h = World.housesIn(t.x, t.y, t.r + 300).find((q) => q.type === 'uzlet' && Math.hypot(q.x - t.x, q.y - t.y) < t.r + 100); for (let x = -1; x <= 1; x += 0.25) for (let y = -1; y <= 1; y += 0.25) if (World.onTracks(h.x + x * h.w / 2, h.y + y * h.h / 2, 6)) return false; return !World.onTracks(h.door.x, h.door.y, 0) && World.transit().lines.every((l) => l.stops.every((q) => Math.hypot(q.x - h.x, q.y - h.y) > 120)) && World.roundsIn(h.x, h.y, 150).length === 0; }));
   test('mentés: a cica.shops és a fiók körútja azonos; a sérült érték kiesik; kijelentkezéskor törlődik', () => {
