@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.57.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.58.0', GAME_DATE = '2026-12-27';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -155,7 +155,7 @@ const HELP_PLACES = {
   szalon: { icon: '🚗', title: 'A JÁRMŰSZALONBAN', rows: [['👀', 'NÉZD MEG', 'Állj egy autóhoz vagy a lóhoz.'], ['💰', 'VEDD MEG', 'A tiéd az ajtó előtt vár.']] },
   allatkert: { icon: '🦁', title: 'AZ ÁLLATKERTBEN', rows: [['🚶', 'MENJ BE', 'Állj egy állathoz, és menj be hozzá.'], ['🥕', 'ETETÉS', 'Bent a ládában van az elesége.'], ['🤗', 'SIMOGATÁS', 'Szeretik, ha megsimogatod őket.']] },
   kifuto: { icon: '🤗', title: 'AZ ÁLLATNÁL', rows: [['🥕', 'LÁDA', 'Vedd ki az eleséget, és add oda.'], ['🤗', 'SIMOGATÁS', 'Üres kézzel megsimogatod.'], ['🎪', 'MUTATVÁNY', 'Evés után megmutatja, mit tud.'], ['🚪', 'KAPU', 'Itt mész ki.']] },
-  uzlet: { icon: '🏪', title: 'A BOLTSORON', rows: [['1️⃣', 'NYISS BOLTOT', 'Állj egy üzlethez, és nyisd ki. Az első a legolcsóbb.'], ['2️⃣', 'MENJ BE', 'A saját boltodban te vagy az eladó.'], ['❤️', 'SZÍVEK', 'Sok szívért új díszt kap a boltod.']] },
+  uzlet: { icon: '🏪', title: 'A BOLTSORON', rows: [['1️⃣', 'NYISS BOLTOT', 'Állj egy üzlethez, és nyisd ki. Az első a legolcsóbb.'], ['2️⃣', 'MENJ BE', 'A saját boltodban te vagy az eladó.'], ['❤️', 'SZÍVEK', 'Minden kiszolgált vevő egy szív.'], ['⭐', 'CSILLAGOK', '5, 15 és 30 szívnél csillag és új dísz jár.']] },
   sajat: { icon: '🧑‍🍳', title: 'A BOLTODBAN', rows: [['💬', 'BUBORÉK', 'A vevő képpel mutatja, mit kér.'], ['👇', 'GOMBOK', 'Válaszd ki sorban, ami kell. Ha nem jó, a jó gomb villog.'], ['🤲', 'ODAADOM', 'A végén add oda, és pénzt kapsz.'], ['⭐', 'FRISS', 'Ha hoztál hozzávalót a tanyáról, több pénz jár.'], ['🚪', 'KI', 'Itt mész ki a boltból.']] },
   tanya: { icon: '🐄', title: 'A TANYÁN', rows: [['🌱', 'ÁGYÁS', 'Vess magot, öntözd meg, és szedd le, ha megérett.'], ['🌾', 'TAKARMÁNY', 'A ládából töltsd meg a zsákot.'], ['🐔', 'ÁLLATOK', 'Etesd meg őket, és várj, amíg kész az ajándékuk.'], ['🎒', 'ZSÁK', 'Vidd haza a konyhaasztalra, vagy add el a boltban.']] },
 };

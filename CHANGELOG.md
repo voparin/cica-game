@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.58.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: ÁLLATMENHELY. Jön egy gazdi, és elmondja, melyik állatot vinné haza, és mit kér hozzá; a buborékban képpel és nagy betűkkel is látszik. Kilenc állat várja a gazdit: KUTYA, MACSKA, NYÚL, HÖRCSÖG, TENGERIMALAC, TEKNŐS, GEKKÓ, KAPIBARA, SÖRÉNYES FARKAS. Mindegyikhez két hozzá illő holmi tartozik.
+
 ## 0.57.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: FAGYIZÓ. A vevő fagyit vagy jégkrémet kér. A jégkrém BANÁN, VANÍLIA vagy CSOKI ízű, és keverni is lehet; a fagyihoz SIMA vagy CSOKIS tölcsért választasz, aztán jönnek a gombócok (EPER, CSOKI, CSERESZNYE, VANÍLIA). Minden gombóc 10 Ft (három gombóc 30 Ft), egy jégkrém 10 Ft.

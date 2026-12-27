@@ -3741,7 +3741,7 @@ function drawInterior() {
   else if (r.room && r.room.dining) drawRestaurant(ox, oy, r.rw, r.rh, npcs);     // étterem: asztalok
   else if (r.room && r.room.shop) drawShop(ox, oy, r.rw, r.rh);            // bolt: polcok + áru
   else if (r.room && r.room.zoo) drawZoo(ox, oy, r.rw, r.rh);              // állatkert: kifutók az állatokkal
-  else if (r.room && r.room.biz) drawBizHall(ox, oy, r.rw, r.rh);          // BOLTSOR: a hat saját üzlet
+  else if (r.room && r.room.biz) drawBizHall(ox, oy, r.rw, r.rh);          // BOLTSOR: a saját üzletek
   else if (r.room && r.room.salon) drawSalon(ox, oy, r.rw, r.rh);           // járműszalon: talapzatok a járművekkel
   else if (r.room && r.room.work) drawWork(ox, oy, r.rw, r.rh, r.room.work, npcs);   // iroda/gyár: asztalok
   else if (r.room && r.room.farm) drawFarm(ox, oy, r.rw, r.rh, r.house.seed);   // tanya: ágyások, ól, istálló
