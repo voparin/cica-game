@@ -1164,19 +1164,22 @@ let schoolCheer = -1e9, quizSeq = 0;                   // a tanár tapsának ide
 const pick = a => a[Math.floor(Math.random() * a.length)];
 function shuffle3(a) { const o = a.slice(); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; }
 function newQuiz() {                                   // új feladat a szint szerint; 3 különböző válasz, az egyik helyes
-  const level = schoolLevel(), type = ['kep', 'szam', 'betu'][quizSeq++ % 3], pool = SCHOOL_POOL[level];
+  const level = schoolLevel(), pool = schoolWords(level), type0 = ['kep', 'szam', 'betu'][quizSeq++ % 3], type = pool.length ? type0 : 'szam';   // csak a tanult betűkből (learn.js)
   let q;
   if (type === 'kep') {
-    const word = pick(pool), others = shuffle3(Object.keys(SCHOOL_PICS).filter(w => w !== word)).slice(0, 2), ch = shuffle3([word, ...others]);
-    q = { type, word, choices: ch.map(w => ({ key: w, pic: SCHOOL_PICS[w] })), ans: ch.indexOf(word) };
+    const word = pick(pool), others = shuffle3([...Object.keys(SCHOOL_PICS), ...Object.keys(LEARN_PICS)].filter(w => w !== word)).slice(0, 2), ch = shuffle3([word, ...others]);
+    q = { type, word, choices: ch.map(w => ({ key: w, pic: schoolPic(w) })), ans: ch.indexOf(word) };
   } else if (type === 'betu') {
     const word = pick(pool), at = Math.floor(Math.random() * word.length), right = word[at].toUpperCase();
-    const ch = shuffle3([right, ...shuffle3(SCHOOL_LETTERS.split('').filter(c => c !== right)).slice(0, 2)]);
+    const ch = shuffle3([right, ...shuffle3(schoolLetters().filter(c => c !== right)).slice(0, 2)]);
     q = { type, word, at, choices: ch.map(c => ({ key: c, text: c })), ans: ch.indexOf(right) };
   } else {
     const sub = level >= 2 && Math.random() < 0.5; let a, b;
     if (sub) { a = 2 + Math.floor(Math.random() * 9); b = 1 + Math.floor(Math.random() * (a - 1)); } else { a = 1 + Math.floor(Math.random() * 8); b = 1 + Math.floor(Math.random() * (10 - a)); }
-    const res = sub ? a - b : a + b, ch = shuffle3([res, ...shuffle3([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter(n => n !== res)).slice(0, 2)]);
+    if (learn.max > 10 && schoolBadges() >= 2 && Math.random() < 0.5) {   // a második jelvénytől: 20-ig, illetve százas körben kerek tízesekkel
+      if (learn.max > 20 && Math.random() < 0.5) { a *= 10; b *= 10; } else { a += 10; if (!sub) b = Math.min(b, 20 - a); }
+    }
+    const res = sub ? a - b : a + b, near = res > 10 ? (res % 10 || a % 10 ? [-2, -1, 1, 2] : [-20, -10, 10, 20]).map(d => res + d) : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], ch = shuffle3([res, ...shuffle3(near.filter(n => n !== res && n >= 0)).slice(0, 2)]);
     q = { type, a, b, op: sub ? '−' : '+', choices: ch.map(n => ({ key: n, text: String(n) })), ans: ch.indexOf(res) };
   }
   q.level = level; q.sel = 3; q.wrong = [false, false, false];   // a „FELÁLLOK” soron indul: a szokásos második E feláll
@@ -1737,6 +1740,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
   applyClothes(src.clothes);
   applyHomeDecor(src.home, src.decor);
   applySchool(src.school);
+  applyLearn(src.learn);
   leaveBiz(); applyBiz(src.shops);
   const x = src.xmas;
   if (x && typeof x === 'object' && !Array.isArray(x)) {
@@ -1751,7 +1755,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
 function loadEconomy() {
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
-  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY) });
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY), learn: parse(LEARN_KEY) });
 }
 function saveEconomy() {
   try {
@@ -1765,6 +1769,7 @@ function saveEconomy() {
     localStorage.setItem(CLOTHES_KEY, JSON.stringify(packClothes()));
     localStorage.setItem(HOME_KEY, JSON.stringify(home.seed));
     localStorage.setItem(SCHOOL_KEY, JSON.stringify(school.stars));
+    localStorage.setItem(LEARN_KEY, JSON.stringify(packLearn()));
     localStorage.setItem(SHOPS_KEY, JSON.stringify(packBiz()));
     localStorage.setItem(DECOR_KEY, JSON.stringify(packDecor()));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
@@ -3228,13 +3233,18 @@ function drawSchoolPanel() {
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
   if (q.type === 'kep') { ctx.font = 'bold 30px sans-serif'; ctx.fillText(q.word.toUpperCase(), cx, cy); }
   else if (q.type === 'betu') {
-    ctx.font = '34px sans-serif'; ctx.fillText(SCHOOL_PICS[q.word], M.x + 38, cy);
+    ctx.font = '34px sans-serif'; ctx.fillText(schoolPic(q.word), M.x + 38, cy);
     ctx.font = 'bold 30px sans-serif'; ctx.fillText(q.word.toUpperCase().split('').map((c, i) => (i === q.at ? '_' : c)).join(' '), M.x + 38 + (M.w - 38) / 2 + 6, cy);
   } else {                                             // számolás almákkal: a kivonásnál a lekerülő almák áthúzva
+    const tens = q.a % 10 === 0 && q.b % 10 === 0 && Math.max(q.a, q.b) > 10, many = !tens && q.a > 10, d = Math.min(10, (M.w - 28) / 20.5);   // kerek tízesek: tízes érmék; 10 fölött kisebb almák tízes sorokban, hogy a képlet fölött elférjenek
+    const cross = (x, y, r) => { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - r, y - r); ctx.lineTo(x + r, y + r); ctx.moveTo(x + r, y - r); ctx.lineTo(x - r, y + r); ctx.stroke(); };
     const apple = (x, y, gone) => { ctx.fillStyle = gone ? '#8a4a44' : '#e0453a'; ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = '#4cb85c'; ctx.fillRect(x - 1, y - 9, 3, 4);
       if (gone) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - 5, y - 5); ctx.lineTo(x + 5, y + 5); ctx.moveTo(x + 5, y - 5); ctx.lineTo(x - 5, y + 5); ctx.stroke(); } };
-    const sub = q.op === '−', row = (n, x0, y0, goneFrom) => { for (let i = 0; i < n; i++) apple(x0 + (i % 5) * 15, y0 + Math.floor(i / 5) * 15, i >= goneFrom); };
-    if (sub) row(q.a, cx - 38, cy - 22, q.a - q.b); else { row(q.a, M.x + 14, cy - 22, 99); row(q.b, M.x + M.w / 2 + 22, cy - 22, 99); }
+    const sub = q.op === '−', row = (n, x0, y0, goneFrom) => {
+      if (tens) { ctx.textBaseline = 'alphabetic'; for (let i = 0; i < n / 10; i++) { const x = x0 + (i % 5) * 16, y = y0 - 2 + Math.floor(i / 5) * 16; drawCoin(10, x, y, 7.5); if (i >= goneFrom / 10) cross(x, y, 6); } ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; return; }
+      if (many) { for (let i = 0; i < n; i++) { const x = x0 + (i % 10) * d, y = y0 + Math.floor(i / 10) * 12, gone = i >= goneFrom; ctx.fillStyle = gone ? '#8a4a44' : '#e0453a'; ctx.beginPath(); ctx.arc(x, y, d * 0.42, 0, Math.PI * 2); ctx.fill(); if (gone) cross(x, y, d * 0.38); } return; }
+      for (let i = 0; i < n; i++) apple(x0 + (i % 5) * 15, y0 + Math.floor(i / 5) * 15, i >= goneFrom); };
+    if (sub) row(q.a, cx - (many ? 4.5 * d : 38), cy - 22, q.a - q.b); else { row(q.a, M.x + 14, cy - 22, 999); row(q.b, M.x + M.w / 2 + (many ? 10 : 22), cy - 22, 999); }
     ctx.font = 'bold 22px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(`${q.a} ${q.op} ${q.b} = ?`, cx, cy + 22);
   }
   for (const r of M.rows) {
@@ -5660,7 +5670,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), vehicles: packOwned(), castle: castles.slice() };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), learn: packLearn(), vehicles: packOwned(), castle: castles.slice() };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return fitProgress(pr);
 }

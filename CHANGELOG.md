@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.66.0 – 2026-12-27
+
+- Tanulós feladatok a BOLTSOR-on (ADR-0066). A burgeresben fejből kell megépíteni a burgert, ki kell hagyni, amit a vevő nem kér, vagy meg kell találni a kérttel egyező burgert. A cukrászdában gyertyát kell pótolni, betűnként rá kell írni a nevet a tortára, vagy el kell olvasni, melyik torta kié.
+- PÉNZTÁR: néha a vevő érmékkel fizet, és neked kell megszámolni, elkérni a pontos árat vagy visszaadni. A játszóházban a szülők továbbra is maguktól fizetnek.
+- Három vevőből egy sima, kettő ad feladatot. Az első hiba után újra lehet próbálni, a második után villog a jó gomb. A feladatok maguktól nehezednek és könnyebbednek.
+- A szülői menü új TANULÁS lapja: melyik betűket ismeri, meddig számol, milyen nehezek a feladatok, vagy ne legyenek. Az iskola is ehhez igazodik.
+
 ## 0.65.0 – 2026-12-27
 
 - SZÜLŐI MENÜ, rejtett beállítások felnőtteknek (ADR-0065). A kis térkép 3 másodperces nyomva tartása nyitja (gépen `Shift` + `P` is); a BOLTSOR felirat továbbra is jó hozzá. Öt lapja van: a pénz; a boltsor (árak, szívek, nyitás és bezárás); a napszak és az évszak; a tanya (minden beérik, tele zsákok); az iskolai csillagok. A VISSZAVONÁS gomb mindent visszaállít, amit a menü megnyitása óta átírtál.

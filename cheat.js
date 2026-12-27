@@ -2,8 +2,8 @@
 // Kliens-modul (a game.js ELŐTT töltődik, közös globális tér): betöltéskor csak definiál; a game.js neveit csak a függvények használják, futás közben.
 // ===== SZÜLŐI MENÜ (ADR-0065): rejtett beállítások felnőtteknek =====
 // Megnyitás: 3 mp-ig nyomva tartva a kis térképet (kint) vagy a BOLTSOR feliratot, gépen Shift+P. Se gomb, se súgó nem említi. Nyitva a játék áll.
-// Lapok (CHEAT_TABS): pénz, boltsor (árak: prices.js), idő, tanya, iskola. Új lap: CHEAT_TABS sor + cheatPages ág. Amit egy lap átír, az kerüljön a cheatSnap / cheatUndo párba is.
-const CHEAT_TABS = Object.freeze([['penz', '💰 PÉNZ'], ['bolt', '🏪 BOLTSOR'], ['ido', '🌞 IDŐ'], ['tanya', '🌱 TANYA'], ['iskola', '⭐ ISKOLA']]);
+// Lapok (CHEAT_TABS): pénz, boltsor (árak: prices.js), idő, tanya, iskola, tanulás (learn.js). Új lap: CHEAT_TABS sor + cheatPages ág. Amit egy lap átír, az kerüljön a cheatSnap / cheatUndo párba is.
+const CHEAT_TABS = Object.freeze([['penz', '💰 PÉNZ'], ['bolt', '🏪 BOLTSOR'], ['ido', '🌞 IDŐ'], ['tanya', '🌱 TANYA'], ['iskola', '⭐ ISKOLA'], ['tanulas', '🔤 TANULÁS']]);
 const CHEAT_HOURS = Object.freeze([['REGGEL', 8, '🌅'], ['DÉL', 12, '☀️'], ['ESTE', 19.5, '🌇'], ['ÉJSZAKA', 23, '🌙']]), CHEAT_SEASONS = Object.freeze([['TAVASZ', '🌷'], ['NYÁR', '🌻'], ['ŐSZ', '🍂'], ['TÉL', '⛄']]);   // az évszakok a World.seasonInfo().id sorrendjében
 
 // ---- amit a lapok átírnak (DOM nélkül is hívható) ----
@@ -27,10 +27,10 @@ function readyAnimals() {                                // minden állat termé
 }
 function fillFeed() { player.feedSack = FEED_SACK_MAX; saveEconomy(); }
 function fillProd() { const L = ['himtojas', ...COW_CYCLE]; for (let i = 0; prodCount() < PROD_SACK_MAX; i++) { const k = L[i % L.length]; player.prodSack[k] = (player.prodSack[k] || 0) + 1; } saveEconomy(); }
-function cheatSnap() { return { money: player.money, shops: packBiz(), farm: packFarm(), sacks: packSacks(), stars: school.stars, time: [timeFrozen, frozenT, cycleOffset], snow: snowmen.map((m) => ({ ...m })) }; }
+function cheatSnap() { return { money: player.money, shops: packBiz(), farm: packFarm(), sacks: packSacks(), stars: school.stars, learn: packLearn(), time: [timeFrozen, frozenT, cycleOffset], snow: snowmen.map((m) => ({ ...m })) }; }
 const cheatSig = (s) => JSON.stringify(s, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v));   // összehasonlításhoz: a kulcsok sorrendje nem számít
 function cheatUndo(s) {                                  // vissza a megnyitáskori állásra; a hóemberek is, mert egy évszakváltás eltünteti őket; a játszóház futó délutánja megmarad, ha a boltok nem változtak
-  player.money = s.money; if (cheatSig(packBiz()) !== cheatSig(s.shops)) applyBiz(s.shops); unpackFarm(s.farm); applySacks(s.sacks); school.stars = s.stars; [timeFrozen, frozenT, cycleOffset] = s.time; snowmen = s.snow.map((m) => ({ ...m })); saveEconomy(); saveTimeFreeze(); saveSnowmen();
+  player.money = s.money; if (cheatSig(packBiz()) !== cheatSig(s.shops)) applyBiz(s.shops); unpackFarm(s.farm); applySacks(s.sacks); school.stars = s.stars; applyLearn(s.learn); [timeFrozen, frozenT, cycleOffset] = s.time; snowmen = s.snow.map((m) => ({ ...m })); saveEconomy(); saveTimeFreeze(); saveSnowmen();
 }
 
 // ---- a panel (DOM, a súgó és a táska közös panelje) ----
@@ -70,6 +70,7 @@ const cheatPages = {
     U.head(U.B, 'GYORSAN'); const r = U.row(U.B); for (const n of [100, 500, 1000, 5000]) U.btn(r, `+${n} Ft`, () => setMoney(player.money + n)); U.btn(r, `LEGYEN ${START_MONEY} Ft`, () => setMoney(START_MONEY));
   },
   bolt: (U) => priceFill(U),
+  tanulas: (U) => learnFill(U),
   ido(U) {
     const now = () => cycleClock(), near = () => { const h = World.dayInfo(now()).hour; return h >= 5 && h < 11 ? 0 : h >= 11 && h < 18 ? 1 : h >= 18 && h < 21 ? 2 : 3; };
     U.head(U.B, 'NAPSZAK'); const a = U.row(U.B); CHEAT_HOURS.forEach(([label, h, icon], i) => U.btn(a, `${icon} ${label}`, () => setCycle(null, h), () => near() === i));

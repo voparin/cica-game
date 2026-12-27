@@ -43,6 +43,7 @@ if (typeof global !== 'undefined') {
     FAB_FORM, FAB_THEME, FAB_PAINT, FAB_IN, fabIn, fabCut, fabLine, cleanFab, packFab, packBiz, fabSpots, drawFabPiece, get fab() { return fab; },
     RENT_HORSE, HORSE_RENT, STABLE_HORSES, stableLayout, stableTarget, rentHorse, returnHorse, returnAtDoor, rentedHorse, stallEmpty, stableTick, signFor,
     PRICE_LIM, bizSet, bizPay, priceNow, priceOwn, setPrice, stepPrice, resetPrices, packPrices,
+    drawSchoolPanel, standUp, learn, LEARN_LETTERS, LEARN_TASKS, LEARN_NAMES, learnOrder, learnStage, learnDone, learnKnows, learnNames, cleanLearn, packLearn, applyLearn, setLearn, cashNew, cashStage, bizNow, bizThing, schoolWords,
     cheatUi, cheatOpen, openCheat, closeCheat, initCheatUi, cheatSpot, cheatBind, CHEAT_TABS, setMoney, setStars, setHearts, setBizOpen, setCycle, ripenFarms, readyAnimals, fillFeed, fillProd, cheatSnap, cheatSig, cheatUndo,
     BIZ, BIZ_PRICE, BIZ_STARS, BIZ_THING, BIZ_DONE_T, bizOwn, bizLayout, bizTarget, bizOrder, bizStage, bizOpts, bizView, bizHit, bizPick, bizTick, bizPrice, bizBonus, bizLevel, bizNext, cleanBiz, applyBiz, openBiz, enterBiz, drawBizScene, drawBizHall, HAIR_SPOTS, HAIR_SVC, hairWork, hairPointer, hairTo, hairBind, playState: () => playRoom, playAt, playKidAt, PLAY_NEED, CLINIC, clinicSpots, leaveBiz,
     helpNow, helpPlace, helpRows, helpControls, HELP_PLACES, HELP_MENU, HELP_DOOR, helpOpen, openHelp, closeHelp, helpVersion, helpUi, vehicleNear, farmTarget,
