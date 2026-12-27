@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.62.0 – 2026-12-27
+
+- ISTÁLLÓ minden faluban és városban (ADR-0063): négy ló közül választhatsz (CSOKI, MÉZ, ÉJFÉL, FELHŐ), 50 Ft-ért kibérled, és már ülsz is rajta. Nincs időkorlát. Bármelyik istállónál visszaadhatod, és ha másikat választasz, az előző magától hazamegy.
+- Gazdátlan ló nem áll többé az utak mellett. A járműszalonban vett lovak megmaradnak.
+- Saját otthon minden településen: egy ház OTTHON táblával. A bútoraid mindegyikben ott vannak, a hűtő és a karácsonyfa házanként külön van. A korábban választott otthonod is megmarad. Négy faluban eddig nem volt lakóház, ott új épült.
+
 ## 0.61.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: RENDELŐ. A beteg elmondja, mije fáj: szem, fül, torok, has, hát, fej, fog, kar, láb, boka, vagy hányt, náthás, lázas. Van, aki oltást kér. Mindenkinek megméred a lázát, van, akitől vért is veszel, aztán a panaszhoz illő eszközzel megvizsgálod, és te döntöd el, mi segít. A röntgenképen látszik, eltört-e a csont: gipsz vagy kötés kell. A gipsz lehet fehér vagy színes. Minden beteg 80 Ft.

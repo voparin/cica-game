@@ -368,7 +368,7 @@ function rvHouse(e, d) {
   if (h.roofType === 'lapos') { if (RV.eye > z + rim) rvFill(rvRect(x0, y0, x1, y1, z + rim), rvCol(mixHex(h.roof, SNOW_GROUND, RV.snow * 0.85), 1.05, d), edge, lw); }
   else rvRoof(h, x0, x1, y0, y1, z, d, edge, lw, false);
   if (chim && RV.y <= h.y) chim();
-  const sign = houseSign(h.type, h.seed); if (sign && d < 2000) rvSprite(h.x, h.y + (RV.y > h.y ? h.h / 2 : -h.h / 2), z + rim + 3, () => {   // cégtábla a tető szélén, mindig a kamera felé
+  const sign = signFor(h); if (sign && d < 2000) rvSprite(h.x, h.y + (RV.y > h.y ? h.h / 2 : -h.h / 2), z + rim + 3, () => {   // cégtábla a tető szélén, mindig a kamera felé
     ctx.font = 'bold 17px sans-serif'; const tw = ctx.measureText(sign.label.toUpperCase()).width, bw = tw + 46, bh = 27;
     ctx.fillStyle = rvCol('#4a4038', 1, d); ctx.fillRect(-bw / 2 + 8, -4, 3, 5); ctx.fillRect(bw / 2 - 11, -4, 3, 5);
     ctx.globalAlpha = Math.min(1, 1.25 - rvHazeK(d)); ctx.fillStyle = '#1d1a17'; ctx.fillRect(-bw / 2, -4 - bh, bw, bh); ctx.strokeStyle = sign.color; ctx.lineWidth = 2.5; ctx.strokeRect(-bw / 2, -4 - bh, bw, bh);

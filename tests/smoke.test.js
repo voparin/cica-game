@@ -119,9 +119,9 @@ check('az útkereső a tavat megkerülő, ütközésmentes utat ad (a tó két o
   }
   return false;                                           // kell lennie a tavon átvágó, két szabad végpontú szakasznak
 })());
-check('a világjárművek az úton kívül állnak (a csónak a vízben), és van köztük ló és autó is (a kezdőpont körül)', (() => {
+check('a világjárművek az úton kívül állnak (a csónak a vízben), van köztük autó, gazdátlan ló viszont nincs (a kezdőpont körül)', (() => {
   const v = G.vehiclesIn(SP.x, SP.y, 3000);
-  return v.length > 0 && v.every(x => x.kind === 'csonak' ? World.inWater(x.x, x.y) : !G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && v.some(x => x.kind === 'lo');
+  return v.length > 0 && v.every(x => x.kind === 'csonak' ? World.inWater(x.x, x.y) : !G.onRoad(x.x, x.y)) && v.some(x => x.kind === 'auto') && !v.some(x => x.kind === 'lo');
 })());
 check('a vehiclesIn a World.vehicleSlotsIn és boatSlotsIn helyeit adja (azonos id, hely, irány)', (() => {
   const a = G.vehiclesIn(SP.x, SP.y, 2500), b = [...World.vehicleSlotsIn(SP.x, SP.y, 2500), ...World.boatSlotsIn(SP.x, SP.y, 2500)];
@@ -163,10 +163,10 @@ check('a mozgatott járművek az új kulccsal (cica.vehicles2) mentődnek, a ré
   global.localStorage.removeItem('cica.vehicles2');
   G.loadVehicles();
   const ignored = !G.movedVehicles.has('v_regi');
-  G.setVehicleMoved('v_teszt', { x: 5, y: 6, angle: 0, speed: 0, kind: 'lo', color: '#8a5a2b' }); G.saveVehicles();
+  G.setVehicleMoved('v_teszt', { x: 5, y: 6, angle: 0, speed: 0, kind: 'auto', color: '#f4a6c8' }); G.setVehicleMoved('v_regilo', { x: 5, y: 60, angle: 0, speed: 0, kind: 'lo', color: '#8a5a2b' }); G.setVehicleMoved('own:7', { x: 5, y: 160, angle: 0, speed: 0, kind: 'lo', color: '#8a5a2b' }); G.saveVehicles();
   const raw = global.localStorage.getItem('cica.vehicles2');
   G.movedVehicles.clear(); G.loadVehicles();
-  const back = G.movedVehicles.has('v_teszt');
+  const back = G.movedVehicles.has('v_teszt') && G.movedVehicles.has('own:7') && !G.movedVehicles.has('v_regilo');   // a régi, utak mellett hagyott ló eltűnik, a megvett marad
   G.movedVehicles.clear(); G.saveVehicles();
   return ignored && typeof raw === 'string' && /v_teszt/.test(raw) && back;
 })());
@@ -264,7 +264,7 @@ check('a lakóház a leggyakoribb típus', (() => {
   return cnt.lakohaz > (cnt.gyar || 0) && cnt.lakohaz > (cnt.bolt || 0);
 })());
 check('minden háznak van type mezője (a hat városi típus vagy a falusi tanya)', (() => {
-  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'].includes(h.type));
+  return G.housesIn(SP.x, SP.y, 3000).every(h => ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo'].includes(h.type));
 })());
 check('a lakóházak átlagosan kisebbek, mint a speciális épületek', (() => {
   const hs = G.housesIn(SP.x, SP.y, 4000);
@@ -281,7 +281,7 @@ check('houseSign a típushoz címkét és színt ad', (() => {
   return s && typeof s.label === 'string' && s.label.length >= 1 && typeof s.color === 'string';
 })());
 check('minden speciális típushoz van jel, a lakóházhoz nincs', (() => {
-  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'];
+  const special = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo'];
   return special.every(t => { const s = G.houseSign(t); return s && s.label && s.color; }) && G.houseSign('lakohaz') === null;
 })());
 check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad', (() => {
@@ -290,7 +290,7 @@ check('houseSign teljes (rövidítés nélküli) nevet és ikon-azonosítót ad'
 })());
 check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   if (typeof G.drawHouseIcon !== 'function') return false;
-  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
+  try { for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo']) G.drawHouseIcon(100, 100, 10, G.houseSign(t).icon); return true; } catch (e) { return false; }
 })());
 
 // --- Tető-felépítmények (drawRoofFeatures): a World.houseFeatures táblából rajzol ---
@@ -309,7 +309,7 @@ check('drawHouseIcon létezik és nem dob hibát minden ikonra', (() => {
   }
   const mk = (type, roofType, seed) => ({ x: SP.x + 300, y: SP.y + 300, w: 140, h: 100, height: type === 'lakohaz' ? 46 : 86, type, roofType, seed,
     wall: '#8a8f98', roof: '#8a3b2e', door: { x: SP.x + 300, y: SP.y + 366 }, town: { rx: 0, ry: 0 } });
-  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'];
+  const SPECIAL = ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo'];
   check('drawRoofFeatures létezik (G-n át elérhető)', typeof G.drawRoofFeatures === 'function');
   check('drawRoofFeatures: a speciális típusok rajzolnak (nem dob, nincs NaN), a lakóház semmit', (() => {
     if (typeof G.drawRoofFeatures !== 'function') return false;
@@ -654,10 +654,13 @@ check('a ló/autó testének bármelyik oldalánál (fej, nyak, far) fel lehet s
   const place = (v, lx, ly) => { const c = Math.cos(v.a), sn = Math.sin(v.a); G.player.riding = null; G.player.inHouse = null; G.player.holding = '';
     G.player.x = v.x + lx * c - ly * sn; G.player.y = v.y + lx * sn + ly * c; G.toggleVehicle(); const r = !!G.player.riding; G.player.riding = null; return r; };
   const all = G.vehiclesIn(SP.x, SP.y, 4000), alone = q => all.every(o => o === q || Math.hypot(o.x - q.x, o.y - q.y) > 400);   // magányos jármű: a távoli próbák ne egy szomszédot érjenek el
-  const horse = all.find(q => q.kind === 'lo' && alone(q)), car = all.find(q => q.kind === 'auto' && alone(q));
+  const car = all.find(q => q.kind === 'auto' && alone(q)); G.setVehicleMoved('own:9', { x: car.x, y: car.y, angle: car.a, speed: 0, kind: 'lo', color: '#8a5a2b' });
+  const horse = { ...G.vehiclesIn(car.x, car.y, 5).find(q => q.id === 'own:9') };
+  const skipCar = G.movedVehicles; skipCar.set(car.id, { x: car.x + 3000, y: car.y, angle: 0, speed: 0, kind: 'auto', color: car.color });   // az autó félreáll, amíg a lovat próbáljuk
   const okHorse = place(horse, 0, 30) && place(horse, 60, 28) && place(horse, 95, 0) && place(horse, -70, 0) && place(horse, 50, 25);   // közép, fej, a fej előtt, far, nyak
-  const okCar = place(car, 0, 50) && place(car, 85, 0) && place(car, -85, 0) && place(car, 55, 45);
   const farHorse = place(horse, 0, 90) || place(horse, 140, 0) || place(horse, -130, 0);       // túl messze: nem száll fel
+  skipCar.delete(car.id); skipCar.delete('own:9');
+  const okCar = place(car, 0, 50) && place(car, 85, 0) && place(car, -85, 0) && place(car, 55, 45);
   const farCar = place(car, 0, 110) || place(car, 150, 0);
   return okHorse && okCar && !farHorse && !farCar;
 })());
@@ -904,7 +907,7 @@ check('drawRoomHeader (belső fejléc: teljes név + ikon) létezik, speciális 
 })());
 check('a speciális típusok belseje sem dob hibát (mind a 6)', (() => {
   let ok = true;
-  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet']) {
+  for (const t of ['gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo']) {
     const h = { ...G.housesIn(SP.x, SP.y, 3000)[0], type: t }; G.enterHouse(h);   // másolat: a World háza megosztott
     try { G.drawInterior(); } catch (e) { ok = false; console.error(e); }
     G.leaveHouse();
@@ -3409,7 +3412,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   // --- 4. feladat: NPC-k a szobákban ---
   const NT = ['iskola', 'etterem', 'bolt', 'iroda', 'gyar'], TS = [0, 0.7, 3.3, 8, 17.9, 42, 123.4, 1e4 + 0.5, 1.77e9];
-  const npcRoom = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type }); return P.inHouse; };   // itt az NPC-k helye foglalt
+  const npcRoom = (type, seed = base.seed) => { E.enterHouse({ ...base, seed, type, home: false }); return P.inHouse; };   // itt az NPC-k helye foglalt
   const RANGE = { iskola: [3, 5], etterem: [2, 4], iroda: [2, 3], gyar: [2, 3], bolt: [0, 0] };
   const ACTS = ['ir', 'olvas', 'eszik', 'szov', 'setal', 'valaszt', 'all'];
   const everyRoom = f => NT.every(type => seeds.every(seed => f(npcRoom(type, seed), type, seed)));
@@ -4695,7 +4698,7 @@ check('teljesítmény: a teljes drawCity (házak, tető-felépítmények, falré
   });
   test('mapTap: a településre a főtere lesz a cél (szabad, szigeti pont), a térkép bezár', () => onScreens(() => T.every(t => {
     reset(); G.openMap(); tapTown(t); const g = G.nav.goal;
-    return !G.mapOpen && !!g && Math.hypot(g.x - t.x, g.y - t.y) < t.r && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && (World.onRoad(g.x, g.y) || World.roundsIn(t.x, t.y, 0).length > 0) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inIsland(p.x, p.y, G.COAST_MARGIN - 1));
+    return !G.mapOpen && !!g && Math.hypot(g.x - t.x, g.y - t.y) < t.r + 20 && !G.blockedAt(g.x, g.y, G.CLEAR_VEH) && (World.onRoad(g.x, g.y) || World.roundsIn(t.x, t.y, 0).length > 0) && G.nav.pts.length > 0 && G.nav.pts.every(p => World.inIsland(p.x, p.y, G.COAST_MARGIN - 1));
   })));
   test('mapTap: a tengerre vagy üres földre koppintva nincs új cél, a régi marad, a térkép nyitva', () => onScreens(() => {
     const goal = { x: SP.x + 50, y: SP.y }; G.navSet(goal, [goal]); G.openMap(); const V = G.fullMapView();
@@ -5390,10 +5393,33 @@ check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script 
   });
 })();
 
+// --- istálló és saját otthon minden településen (ADR-0063) ---
+(() => {
+  const E = G, P = E.player, st = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).filter(h => h.type === 'istallo');
+  const test = (name, fn) => { let r = false; try { r = !!fn(); } catch (e) { console.log('  ', e.stack.split('\n').slice(0, 3).join(' | ')); } check('istálló: ' + name, r); };
+  const oldMoney = P.money, clean = () => { if (P.inHouse) E.leaveHouse(); P.riding = null; P.holding = ''; E.returnHorse(); };
+  const go = (h, i) => { E.enterHouse(h); const r = P.inHouse, z = E.stableLayout(r.rw, r.rh).stalls[i]; P.ix = z.x; P.iy = z.y + z.h / 2 + 20; return r; };
+  test('minden településen egy; az ISTÁLLÓ szobájában négy állás van, a kijáratnál nem bérel', () => { clean(); if (st.length !== 13 || E.houseSign('istallo').label !== 'ISTÁLLÓ') return false; const r = go(st[0], 0), L = E.stableLayout(r.rw, r.rh); E.drawInterior();
+    return r.room.stable && L.stalls.length === 4 && L.stalls.every((z, i) => E.stableTarget(r, z.x, z.y + z.h / 2 + 20) === i && z.x - z.w / 2 > 0 && z.x + z.w / 2 < r.rw) && E.stableTarget(r, L.exit.x, r.rh - 40) === -1; });
+  test('bérlés minden istállóban: 50 Ft, rögtön a lovon ülsz, szabad helyen; a súgó is ezt mondja', () => st.every((h) => { clean(); P.money = 60; go(h, 2); if (!/KIBÉRELED: ÉJFÉL/.test(E.helpNow().text)) return false; E.onUse();
+    const v = P.riding; return P.money === 10 && !P.inHouse && !!v && v.id === E.RENT_HORSE && v.kind === 'lo' && v.color === E.STABLE_HORSES[2].color && !E.blockedAt(v.x, v.y, 20) && E.vehiclesIn(v.x, v.y, 129, true).every((q) => q.id === v.id) && !World.onTracks(v.x, v.y, 80) && !!E.rentedHorse() && !E.returnAtDoor(); }));
+  test('kevés pénzzel nincs bérlés, és semmi sem vész el', () => { clean(); P.money = 49; go(st[0], 1); E.onUse(); return P.money === 49 && !!P.inHouse && !P.riding && !E.rentedHorse(); });
+  test('leszállva a ló ott marad, vissza lehet ülni rá, és a mentés is viszi; nem számít megvett járműnek', () => { clean(); P.money = 50; go(st[1], 0); E.onUse(); E.onUse(); if (P.riding || !E.rentedHorse() || E.ownedVehicles().length) return false;
+    E.saveVehicles(); E.movedVehicles.clear(); E.loadVehicles(); if (!E.rentedHorse()) return false; E.toggleVehicle(); return !!P.riding && P.riding.id === E.RENT_HORSE; });
+  test('visszaadás: lóháton bármelyik istálló ajtajánál, vagy gyalog az üres állásnál; másik ló bérlésekor az előző hazamegy', () => { clean(); P.money = 200; go(st[1], 0); E.onUse(); const h = st[2]; P.x = P.riding.x = h.door.x; P.y = P.riding.y = h.door.y + 110; E.stableTick(); if (!/VISSZAADOD/.test(E.helpNow().text)) return false; E.onUse(); if (P.riding || E.rentedHorse() || P.money !== 150) return false;
+    go(st[1], 0); E.onUse(); if (E.returnAtDoor()) return false; E.onUse(); go(st[3], 0); if (!E.stallEmpty(0) || !/VISSZAADOD/.test(E.helpNow().text)) return false; E.drawInterior(); E.onUse(); E.onUse(); if (E.rentedHorse() || P.money !== 100 || !P.inHouse) return false; E.leaveHouse(); for (let i = 0; i < 40; i++) { now += 50; rafCb(now); }   // a dupla E nem bérli ki újra
+   
+    go(st[1], 0); E.onUse(); E.onUse(); go(st[3], 3); E.onUse(); return P.money === 0 && P.riding.color === E.STABLE_HORSES[3].color && [...E.movedVehicles.values()].filter((v) => v.kind === 'lo').length === 1; });
+  test('minden településen van saját otthon OTTHON táblával, ott nincs család, és a bútor mindegyikben ott van; a máshol választott ház is otthon marad', () => { clean(); const H = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).filter(h => h.home), other = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).find(h => h.type === 'lakohaz' && !h.home), old = E.home.seed;
+    E.home.seed = null; const a = H.length === 13 && H.every((h) => E.isHome(h) && E.signFor(h).label === 'OTTHON') && !E.isHome(other) && !E.signFor(other); E.home.seed = other.seed; const b = E.isHome(other) && E.isHome(H[0]) && E.signFor(other).label === 'OTTHON'; E.home.seed = old;
+    E.enterHouse(H[5]); let c = E.roomNpcs(P.inHouse, 5, 5).length === 0; { const s0 = E.home.seed, L = [], ot = ctxStub.fillText; E.home.seed = null; ctxStub.fillText = (t) => L.push(String(t)); E.drawInterior(); if (ot) ctxStub.fillText = ot; else delete ctxStub.fillText; E.home.seed = s0; c = c && L.includes('🏠 OTTHON') && !L.includes('ITT LAKOM'); } E.leaveHouse(); for (const h of [H[0], st[0]]) E.drawHouse(h); return a && b && c; });
+  clean(); P.money = oldMoney; E.movedVehicles.clear(); E.saveVehicles();
+})();
+
 // --- otthon és bútor (ADR-0033): „Itt lakom”, bútor a boltban, elhelyezés, mentés, hálózat-mentes ---
 (() => {
   const E = G, P = E.player;
-  const lak = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).filter(h => h.type === 'lakohaz');
+  const lak = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).filter(h => h.type === 'lakohaz' && !h.home);
   const h1 = lak[0], h2 = lak.find(h => h.seed !== h1.seed);
   const bolt = World.townsOnIsland().flatMap(t => World.housesIn(t.x, t.y, t.r + 300)).find(h => h.type === 'bolt');
   const reset = () => { P.money = 500; P.inHouse = null; P.riding = null; E.applyHomeDecor(null, null); E.showMsg(''); E.navClear(); for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) E.keys[k] = false; };

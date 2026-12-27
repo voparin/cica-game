@@ -68,3 +68,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0060](0060-taskam.md) | TÁSKÁM: egy gomb és egy lap mutatja, mi van nálad | Elfogadva | 2026-12-26 |
 | [0061](0061-sajat-boltok.md) | Saját boltok: a BOLTSOR üzletei | Elfogadva | 2026-12-26 |
 | [0062](0062-ligetek-es-atszallas.md) | Ligetek az átfutó állatoknak, a busz bevárja a vonatot | Elfogadva | 2026-12-27 |
+| [0063](0063-istallo-es-otthonok.md) | Istálló bérelhető lovakkal és saját otthon minden településen | Elfogadva | 2026-12-27 |

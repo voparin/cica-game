@@ -319,7 +319,7 @@
   const HOUSE_ROOFS = ['#8a3b2e', '#5a4632', '#394a5a', '#6b5641', '#3f5e46'];
   const SPECIAL_WALLS = ['#8a8f98', '#9aa6b2', '#7f93a8', '#86a0a6', '#9c9aa8'];   // hűvös/semleges: a speciális épületeknek
   const ROOF_TYPES = ['nyereg', 'sator', 'lapos'];
-  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet'];   // az uzlet (BOLTSOR, ADR-0061) városonként egy, mindig ÚJ ház; az állatkert (ADR-0045) városonként legfeljebb egy, mint a szalon; a tanya csak faluban van, a szalon csak városban (városonként egy, ADR-0032)
+  const HOUSE_TYPES = ['lakohaz', 'gyar', 'iskola', 'iroda', 'bolt', 'etterem', 'tanya', 'szalon', 'allatkert', 'uzlet', 'istallo'];   // az istallo (ADR-0063) minden településen, az uzlet (BOLTSOR, ADR-0061) városonként egy, mindig ÚJ ház; az állatkert (ADR-0045) városonként legfeljebb egy, mint a szalon; a tanya csak faluban van, a szalon csak városban (városonként egy, ADR-0032)
   // determinisztikus városi típus a seedből: a lakóház ~50%, a másik öt a maradékon osztozik
   function houseType(seed) {
     const r = (seed >>> 12) % 10;
@@ -373,6 +373,7 @@
     szalon: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),   // lapos, peremes tető (mint a bolt; a tábla és a nagy kirakat különbözteti meg)
     allatkert: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),   // lapos, peremes tető; a tábla (ZOO) és az ikon különbözteti meg
     uzlet: Object.freeze([feat({ kind: 'tetoperem', fx: 0, fy: -0.9, top: 6, r: 22, up: 0, rw: 22, foot: true })]),   // BOLTSOR: mint a bolt; a tábla, az ikon és a ponyva különbözteti meg
+    istallo: Object.freeze([feat({ kind: 'silo', fx: 0.5, fy: -0.5, top: 20, r: 9, up: 0, rw: 9 })]),   // istálló (ADR-0063): kis takarmány-siló
     tanya: Object.freeze([feat({ kind: 'silo', fx: 0.5, fy: -0.5, top: 34, r: 11, up: 0, rw: 11 })]),   // gabonasiló; a kupola teteje = top
   });
   const NO_FEATURES = Object.freeze([]);
@@ -540,7 +541,7 @@
   // wall/roofType/height változik). Az átsorsolás ELŐTT dől el a takarás: egy jelölt csak akkor kap felépítményeket, ha a város
   // többi házával és a szomszéd városok (még át nem sorsolt) házaival mindkét irányban takarásmentes – a magasabb (70+) magasság
   // sért, a legkisebbet (70) próbáljuk, ha az is, a jelölt kimarad. Determinisztikus: a sorrend (központtól való távolság, seed) rögzített.
-  const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya' && t !== 'szalon' && t !== 'allatkert' && t !== 'uzlet');   // a városi speciálisok (a szalont és az állatkertet külön osztjuk ki)
+  const SPECIAL_TYPES = HOUSE_TYPES.filter((t) => t !== 'lakohaz' && t !== 'tanya' && t !== 'szalon' && t !== 'allatkert' && t !== 'uzlet' && t !== 'istallo');   // a városi speciálisok (a szalont és az állatkertet külön osztjuk ki)
   const MIN_SPECIAL = 3;
   // --- ipari negyed: a város gyárai csoportosan, a csomóponttól nyugatra ('w') vagy keletre ('e') állnak; az oldal a régió hash-éből jön ---
   const industrialSide = (rx, ry) => (rand01(rx, ry, 8) < 0.5 ? 'w' : 'e');
@@ -572,6 +573,7 @@
     while (kinds().size < Math.min(2, n - need) && change((h) => (plant(h) ? (!on(h) && count(plant) > need ? 0 : -1) : spare(h) < 2 ? spare(h) : -1), missing));
     if (n > MIN_SPECIAL && !ofType('lakohaz')) change((h) => (!other(h) ? -1 : ofType(h.type) > 1 ? 0 : kinds().size > (n > 5 ? 2 : 1) ? 1 : -1), () => ['lakohaz']);
   }
+  const STABLE_MARGINS = [0, 40, 80, 100], STABLE_LOTS = [[96, 110], [84, 96], [80, 80]], STABLE_DOOR_MAX = 130;   // 100 = TOWN_PAD: azon túl már a vasút és a táj jön
   function buildTownHouses1(rx, ry) {
     const raw = townHouses0(rx, ry);
     if (!raw.length) return raw;
@@ -595,19 +597,20 @@
     // nem lóg útba, nem fedi a szomszédot / ajtót, az ajtaja az út közelében van. null, ha nem fér.
     // MARGINS: ennyivel lóghat túl a ház a korongon (a TOWN_PAD sávjában); a kisebb nyer. signs: elsősorban olyan telek, ahol a cégtáblája nem fedi a szomszédét.
     const signOf = (h) => proj(h.x, h.y + h.h / 2, h.height);   // a cégtábla képernyő-helye: ~110 × 22 px
-    const signClear = (H) => { const p = signOf(H); return !out.some((o) => { if (o.type === 'lakohaz') return false; const q = signOf(o); return Math.abs(p.x - q.x) < 125 && Math.abs(p.y - q.y) < 26; }); };
-    const addHouse = (type, margins = [0], signs = false) => {
+    const signClear = (H) => { const p = signOf(H); return !out.some((o) => { if ((o.type === 'lakohaz' && !o.home) || o.seed === H.seed) return false; const q = signOf(o); return Math.abs(p.x - q.x) < 125 && Math.abs(p.y - q.y) < 26; }); };
+    const addHouse = (type, margins = [0], signs = false, sizes = [[96, 110], [84, 96]], tried = -Infinity) => {   // tried: eddig a túllógásig már hiába kerestünk, azokat nem nézi újra
       const r0 = g.town.r, r = r0 + margins[margins.length - 1], roads = roadsNear(N.x, N.y, r + 200), sd = hash32(rx * 131 + 7 + out.length * 977, ry * 137 + 11), cand = [], best = [];
       for (let gx = -r; gx <= r; gx += 20) for (let gy = -r; gy <= r; gy += 20) { const d = Math.hypot(gx, gy); if (d <= r) cand.push({ x: N.x + gx, y: N.y + gy, d }); }
       cand.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
-      for (const c of cand) for (const [w, h] of [[96, 110], [84, 96]]) {
+      for (const c of cand) for (const [w, h] of sizes) {
         const x0 = c.x - w / 2, x1 = c.x + w / 2, y0 = c.y - h / 2, y1 = c.y + h / 2;
         const far = Math.max(...[[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([px, py]) => Math.hypot(px - N.x, py - N.y))), m = margins.findIndex((ex) => far <= r0 + ex);
-        if (m < 0 || (best[m] && (!signs || best[margins.length + m]))) continue;   // kilóg, vagy ilyen telek már van
+        if (m < 0 || far <= r0 + tried || (best[m] && (!signs || best[margins.length + m]))) continue;   // kilóg, vagy ilyen telek már van
         if (out.some((o) => Math.abs(o.x - c.x) < (o.w + w) / 2 + HOUSE_GAP && Math.abs(o.y - c.y) < (o.h + h) / 2 + HOUSE_GAP)) continue;
+        if (out.some((o) => { if (o.type !== 'tanya') return false; const Y = yardRect(o, o.x < N.x ? -1 : 1); return x1 + 8 > Y.x0 && x0 - 8 < Y.x1 && y1 + 8 > Y.y0 && y0 - 8 < Y.y1; })) continue;   // a tanya udvarába nem épül ház
         if (roads.some((rd) => rectHitsRoad(rd, x0, y0, x1, y1, LOT_ROAD_PAD))) continue;
         const H = makeHouse(c.x, c.y, w, h, sd, rx, ry, type), rd = roadDist(H.door.x, H.door.y);
-        if (!rd.road || rd.d > VILLAGE_DOOR_MAX || rd.d - rd.road.w / 2 < 4) continue;
+        if (!rd.road || rd.d > (type === 'istallo' ? STABLE_DOOR_MAX : VILLAGE_DOOR_MAX) || rd.d - rd.road.w / 2 < 4) continue;
         const full = H.height;
         for (const hh of [full, SPECIAL_H_MIN]) {
           H.height = hh; if (!fits(H, null)) continue;
@@ -635,6 +638,15 @@
       }
       return false;
     };
+    // minden település legvégén (ADR-0063), új házként, így a meglévő házak (és a hozzájuk kötött mentések) nem változnak: istálló + a saját otthon.
+    // Az otthon a legkésőbb épült olyan lakóház, ahol a táblája elfér (`home: true`); ahol nincs lakóház (a legtöbb falu), új épül. Az istálló lépésenként kijjebb keres telket (STABLE_MARGINS).
+    const finish = () => {
+      if (!out.some((h) => h.type === 'lakohaz') && !addVillageHouse('lakohaz')) addHouse('lakohaz', [0, 40, 80], false, STABLE_LOTS);
+      const L = out.map((h, i) => i).filter((i) => out[i].type === 'lakohaz').reverse(), own = L.find((i) => signClear(out[i])) ?? L[0];   // olyan ház, ahol az OTTHON tábla nem takar másikat
+      if (own !== undefined) out[own] = { ...out[own], home: true };
+      STABLE_MARGINS.some((m, i) => addHouse('istallo', [m], true, STABLE_LOTS, i ? STABLE_MARGINS[i - 1] : -Infinity));
+      return out;
+    };
     if (g.town.kind === 'falu') {   // falu: a tanyák az északi sorban (ott van hely az udvarnak), a bolt lehetőleg délen; a többi lakóház
       const north = (h) => h.y < N.y, count = (t) => out.reduce((n, h) => n + (h.type === t ? 1 : 0), 0);
       const dist = (h) => Math.hypot(h.x - N.x, h.y - N.y), by = (a, b) => dist(out[a]) - dist(out[b]) || out[a].seed - out[b].seed;
@@ -656,7 +668,7 @@
         const south = idx.filter((i) => out[i].type === 'lakohaz' && !north(out[i])).sort(by);
         if (!south.some((i) => swap(i, 'etterem'))) addVillageHouse('etterem');
       }
-      return out;
+      return finish();
     }
     const want = Math.min(MIN_SPECIAL, out.length);
     const typesOf = () => { const t = new Set(); for (const h of out) if (h.type !== 'lakohaz') t.add(h.type); return t; };
@@ -688,7 +700,7 @@
     addHouse('lakohaz');
     { const have = new Set(out.map((h) => h.type)), pool = ['iskola', 'iroda', 'bolt'], miss = pool.filter((t) => !have.has(t)), list = miss.length ? miss : pool; addHouse(list[hash32(rx * 17 + 3, ry * 19 + 5) % list.length]); }
     addHouse('uzlet', [0, 40, 80], true);   // BOLTSOR (ADR-0061): utolsóként, új háznak, így a meglévő házak (és a hozzájuk kötött mentések) nem változnak
-    return out;
+    return finish();
   }
   const townHouses1 = lru(160, buildTownHouses1);
 
@@ -1064,14 +1076,14 @@
         if (housesIn(x, y, 80).some((h) => Math.abs(x - h.x) <= h.w / 2 + VEH_PAD && Math.abs(y - h.y) <= h.h / 2 + VEH_PAD)) continue;
         if (circlesIn(x, y, 100).some((c) => Math.hypot(x - c.x, y - c.y) < c.r + VEH_PAD)) continue;
         if (treesIn(x, y, VEH_PAD + C.TREE_R).length) continue;
-        const k2 = rand01(kx * 131 + i, ky, salt + 3) < 0.5 ? 'auto' : 'lo';
+        const k2 = rand01(kx * 131 + i, ky, salt + 3) < 0.5 ? 'auto' : 'lo';   // a régi lovas helyek (ADR-0063 óta üresek): csak a kiosztásban számítanak, hogy az autók helye és azonosítója ne változzon
         const veh = { id: `v_${road.id}_${i}`, x, y, a: Math.atan2(q.y - p.y, q.x - p.x), kind: k2, color: k2 === 'auto' ? CAR_COLORS[Math.floor(rand01(kx * 131 + i, ky, salt + 4) * CAR_COLORS.length)] : '#8a5a2b' };
         if (k2 === 'auto') veh.model = CAR_MODELS[Math.floor(rand01(kx * 131 + i, ky, salt + 5) * CAR_MODELS.length)];
         out.push(veh);
         break;
       }
     }
-    return out;
+    return out.filter((v) => v.kind === 'auto');   // ló nem áll az utak mellett: az istállóban bérelhető
   }
   const vehCache = new Map();
   const vehiclesOf = (road) => {   // gyorsítótárazott (LRU), útazonosítónként

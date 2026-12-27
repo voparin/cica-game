@@ -108,6 +108,7 @@ function loadVehicles() {
     const o = JSON.parse(raw);
     for (const id of Object.keys(o)) {                 // a szigeten kívül (a régi, végtelen világban) hagyott jármű az eredeti helyén indul
       const m = o[id];
+      if (m && m.kind === 'lo' && id.startsWith('v_')) continue;   // a régi, gazdátlan lovak az istállóba kerültek (ADR-0063)
       if (m && World.inIsland(m.x, m.y) && (m.kind === 'csonak' || !World.inWater(m.x, m.y))) movedVehicles.set(id, m);   // a tóba (a kényszerített tó) esett autó/ló az eredeti helyére tér vissza
     }
     vehiclesVer++;
@@ -1052,12 +1053,12 @@ const SALON = Object.freeze([
 const OWN_MAX = 8, OWN_PREFIX = 'own:', HORSE_COLORS = Object.freeze(['#8a5a2b', '#c9a27a', '#3a2d22', '#d8d0c0']);
 function ownedVehicles() { const out = []; for (const [id, m] of movedVehicles) if (id.startsWith(OWN_PREFIX)) out.push({ id, ...m }); return out; }
 function vehicleSpotNear(h) {                          // szabad hely a ház ajtaja előtt: előbb útmentes, aztán bármi; nem fed másik járművet
-  const others = [...movedVehicles.values()];
-  for (const roadOk of [false, true]) {
+  const others = vehiclesIn(h.door.x, h.door.y, 700, true);   // a mozgatott és a gyárilag parkoló járművek is
+  for (const [roadOk, rail] of [[false, 85], [true, 85], [true, 45]]) {   // rail: ennyire kerüli a vasutat és a buszsávot
     for (let ring = 0; ring < 8; ring++) for (let k = 0; k < 16; k++) {
       const ang = Math.PI / 2 + (k % 2 ? 1 : -1) * Math.floor((k + 1) / 2) * (Math.PI / 8), d = 90 + ring * 40;   // előbb délre (az ajtó elé), aztán oldalra
       const x = h.door.x + Math.cos(ang) * d, y = h.door.y + Math.sin(ang) * d;
-      if (blockedAt(x, y, CLEAR_VEH) || World.inWater(x, y, 30) || (!roadOk && World.onRoad(x, y))) continue;
+      if (blockedAt(x, y, CLEAR_VEH) || World.inWater(x, y, 30) || (!roadOk && World.onRoad(x, y)) || World.onTracks(x, y, rail)) continue;
       if (others.some(m => Math.hypot(m.x - x, m.y - y) < 130)) continue;
       return { x, y };
     }
@@ -1108,7 +1109,7 @@ function applyOwned(src) {                              // csak az „own:” j�
 function openSalon(i) { player.salonOpen = true; player.salonSel = Number.isInteger(i) ? i : 0; navClear(); }
 function closeSalon() { player.salonOpen = false; }
 // ===== Otthon és bútor (ADR-0033): a lakóházban „Itt lakom”, a bútor a boltban vásárolható, az otthon 6 helyére tehető =====
-// home = az otthon ház-seedje (null = nincs); decor.own[id] = megvett bútor; decor.placed[i] = a i. helyen álló bútor (id | null). Egy darab/fajta.
+// home = az otthon ház-seedje (a választott ház; null = nincs, ettől még minden településen van egy saját otthon: isHome); decor.own[id] = megvett bútor; decor.placed[i] = a i. helyen álló bútor (id | null). Egy darab/fajta.
 const DECOR = Object.freeze({                              // cat = a bolti részleg: butor / elektro / barkacs / sport (ADR-0036)
   noveny: { label: 'NÖVÉNY', price: 120, cat: 'butor' }, kep: { label: 'KÉP', price: 150, cat: 'butor' }, lampa: { label: 'LÁMPA', price: 200, cat: 'butor' }, hinta: { label: 'HINTALÓ', price: 350, cat: 'butor' },
   akvarium: { label: 'AKVÁRIUM', price: 450, cat: 'butor' }, kanape: { label: 'KANAPÉ', price: 500, cat: 'butor' }, tv: { label: 'TÉVÉ', price: 600, cat: 'elektro' }, zongora: { label: 'ZONGORA', price: 800, cat: 'butor' },
@@ -1122,14 +1123,14 @@ const DECOR = Object.freeze({                              // cat = a bolti rés
 const DECOR_KEYS = Object.keys(DECOR), DECOR_SLOTS = 6, furnKeys = cat => DECOR_KEYS.filter(k => DECOR[k].cat === cat), isDecor = k => typeof k === 'string' && Object.prototype.hasOwnProperty.call(DECOR, k);
 const home = { seed: null }, decor = { own: {}, placed: Array(DECOR_SLOTS).fill(null) };
 let decorLast = -1;                                    // az utoljára felvett bútor indexe: a következő letételnél onnan folytatjuk (körbe)
-const isHome = h => home.seed != null && !!h && h.seed === home.seed;
+const isHome = h => !!h && (h.home === true || (home.seed != null && h.seed === home.seed));   // minden településen van egy saját otthon (World: `home`, ADR-0063), és a régen választott ház is az marad
 function claimHome(h) { if (!h || !Number.isSafeInteger(h.seed)) return false; home.seed = h.seed; saveEconomy(); return true; }
 function buyDecor(id) {                                // vásárlás (elég pénz kell); az otthonba az E teszi a helyére
   if (!isDecor(id)) return { ok: false, msg: '' };
   if (decor.own[id]) return { ok: false, msg: 'MÁR MEGVAN' };
   const d = DECOR[id], price = priceOf(id); if (!(player.money >= price)) return { ok: false, msg: 'KEVÉS A PÉNZ' };
   startAct('pay'); player.money -= price; decor.own[id] = true; saveEconomy();
-  return { ok: true, msg: home.seed == null ? `MEGVETTED: ${d.label} – KELL EGY OTTHON` : `MEGVETTED: ${d.label} – TEDD A HELYÉRE` };
+  return { ok: true, msg: `MEGVETTED: ${d.label} – TEDD A HELYÉRE` };
 }
 function useDecorSlot(i) {                             // az otthon i. helyénél: áll valami → felveszi; üres → a következő letehető bútor
   if (!Number.isInteger(i) || i < 0 || i >= DECOR_SLOTS) return { ok: false, msg: '' };
@@ -2234,7 +2235,7 @@ function nearestDoor(x, y, range) {
 }
 // a szoba leírása a ház típusa szerint: a lakóház berendezett (felirat nélkül),
 // a többi egyszerű szoba a típus magyar nevével
-const TYPE_LABEL = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'Tanya', szalon: 'Szalon', allatkert: 'Állatkert', uzlet: 'Boltsor' };
+const TYPE_LABEL = { gyar: 'Gyár', iskola: 'Iskola', iroda: 'Iroda', bolt: 'Bolt', etterem: 'Étterem', tanya: 'Tanya', szalon: 'Szalon', allatkert: 'Állatkert', uzlet: 'Boltsor', istallo: 'Istálló' };
 function roomFor(type, seed) {                            // a gyár felirata a fajtája (a seedből); seed nélkül általános
   if (type === 'lakohaz') return { furnished: true, label: '', type };
   if (type === 'iskola') return { furnished: false, label: 'Iskola', school: true, type };
@@ -2244,6 +2245,7 @@ function roomFor(type, seed) {                            // a gyár felirata a 
   if (type === 'gyar') return { furnished: false, label: houseSign(type, seed).label, work: 'gyar', type };
   if (type === 'szalon') return { furnished: false, label: 'Járműszalon', salon: true, type };
   if (type === 'allatkert') return { furnished: false, label: 'Állatkert', zoo: true, type };
+  if (type === 'istallo') return { furnished: false, label: 'ISTÁLLÓ', stable: true, type };   // bérelhető lovak (ADR-0063)
   if (type === 'uzlet') return { furnished: false, label: 'BOLTSOR', biz: true, type };   // a saját boltok (ADR-0061)
   if (type === 'tanya') return { furnished: false, label: 'Tanya', farm: true, type };   // a tanya belseje a teljes képernyős gazdaság (ADR-0038: a szoba-tanya visszatért)
   return { furnished: false, label: TYPE_LABEL[type] || 'Ház', type };
@@ -2386,6 +2388,11 @@ function onUse() {
       if (near(L.exit, 60)) leaveHouse();
       return;
     }
+    if (r.room && r.room.stable) {                       // istálló: állás → bérlés / visszaadás, kijárat (ADR-0063)
+      if (near(L.exit, 40)) { leaveHouse(); return; }
+      const i = stableTarget(r, player.ix, player.iy); if (i >= 0) stableUse(i); else if (near(L.exit, 60)) leaveHouse();
+      return;
+    }
     if (r.room && r.room.salon) {                        // járműszalon: talapzat → panel / kijárat
       if (menuActive()) { menuConfirm(); return; }
       if (near(L.exit, 40)) { leaveHouse(); return; }
@@ -2427,7 +2434,7 @@ function onUse() {
     for (const it of groundItems()) { const d = Math.hypot(it.x - player.x, it.y - player.y); if (d < bd) { bd = d; best = it; } }
     if (best) { takeItem(best.id); player.holding = best.name; return; }
   }
-  if (player.riding) { toggleVehicle(); return; }        // járműből kiszállás
+  if (player.riding) { if (!returnAtDoor()) toggleVehicle(); return; }   // járműből kiszállás; a bérelt ló az istálló ajtajánál visszaadható
   const h = nearestDoor(player.x, player.y, 52);         // bőkezű belépési táv, hogy könnyű legyen odaállni
   if (h) { enterHouse(h); return; }
   toggleVehicle();                                       // különben jármű be-/felszállás
@@ -2975,7 +2982,7 @@ function drawBedroom(ox, oy, rw, rh, npcs = []) {
   ctx.fillStyle = '#8a6a47'; ctx.fillRect(cx + 4, cy + 4, c.w - 8, c.h - 8);
   ctx.fillStyle = '#5a4026'; ctx.fillRect(cx + 4, oy + c.y + 18, c.w - 8, 4);
   for (const i of ornInCabinet(seed)) drawOrnament(ox + L.ornSlots[i].x, oy + L.ornSlots[i].y, i, 8);
-  const cl = L.claim, mine = home.seed === seed;                                                     // „ITT LAKOM” lábtörlő (otthon: zöld, pipa)
+  const cl = L.claim, mine = home.seed === seed || (!!player.inHouse && isHome(player.inHouse.house));                                                     // „ITT LAKOM” lábtörlő (otthon: zöld, pipa)
   ctx.fillStyle = mine ? '#3c9a4a' : '#c7563f'; ctx.fillRect(ox + cl.x - cl.w / 2, oy + cl.y - cl.h / 2, cl.w, cl.h);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText(mine ? '🏠 OTTHON' : 'ITT LAKOM', ox + cl.x, oy + cl.y + 4);
   if (mine) L.decorSlots.forEach((z, i) => {                                                         // az otthon bútor-helyei: üres = halvány keret, áll = a bútor
@@ -3743,6 +3750,7 @@ function drawInterior() {
   else if (r.room && r.room.shop) drawShop(ox, oy, r.rw, r.rh);            // bolt: polcok + áru
   else if (r.room && r.room.zoo) drawZoo(ox, oy, r.rw, r.rh);              // állatkert: kifutók az állatokkal
   else if (r.room && r.room.biz) drawBizHall(ox, oy, r.rw, r.rh);          // BOLTSOR: a saját üzletek
+  else if (r.room && r.room.stable) drawStable(ox, oy, r.rw, r.rh);        // istálló: bérelhető lovak
   else if (r.room && r.room.salon) drawSalon(ox, oy, r.rw, r.rh);           // járműszalon: talapzatok a járművekkel
   else if (r.room && r.room.work) drawWork(ox, oy, r.rw, r.rh, r.room.work, npcs);   // iroda/gyár: asztalok
   else if (r.room && r.room.farm) drawFarm(ox, oy, r.rw, r.rh, r.house.seed);   // tanya: ágyások, ól, istálló
@@ -3780,7 +3788,7 @@ function drawInterior() {
   }
   if (menuActive()) drawMenuPanel();                                                      // étterem: a menü ülve
   ctx.fillStyle = '#fff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'left';
-  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : (familyHere(r) ? 'család (csatlakozás) / ágy / hűtő / asztal / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat')) : r.room && r.room.shop ? 'áru / kosár / pénztár / eladás / kijárat' : r.room && r.room.biz ? 'bolt (megnyitás / belépés) / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.zoo ? 'bemegyek az állathoz / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
+  const what = menuActive() ? 'kiválasztott sor' : r.room && r.room.school ? 'pad (feladat) / tábla / kijárat' : r.room && r.room.furnished ? (isHome(r.house) ? 'ágy / szekrény / hűtő / asztal / bútor / kijárat' : (familyHere(r) ? 'család (csatlakozás) / ágy / hűtő / asztal / kijárat' : 'ágy / szekrény / hűtő / asztal / itt lakom / kijárat')) : r.room && r.room.shop ? 'áru / kosár / pénztár / eladás / kijárat' : r.room && r.room.biz ? 'bolt (megnyitás / belépés) / kijárat' : r.room && r.room.stable ? 'ló / kijárat' : r.room && r.room.salon ? 'jármű / kijárat' : r.room && r.room.zoo ? 'bemegyek az állathoz / kijárat' : r.room && r.room.farm ? 'ágyás / állat / etető / kijárat' : r.room && r.room.dining ? 'asztal (rendelés) / kijárat' : r.room && r.room.work === 'gyar' ? 'szövőszék / kijárat' : r.room && r.room.work ? 'íróasztal / kijárat' : 'kijárat';
   ctx.fillText(`${touchMode ? 'E-gomb' : 'E'}: ${what}`, 12, 24);
   if (r.sale) drawSalePosters(r);                                                         // a mai akció plakátjai a szoba mellett
   drawEconomyHud();                                                                       // pénz, szatyor és a rövid üzenetek a házban is
@@ -4360,9 +4368,12 @@ function houseSign(type, seed) {                          // a gyár neve a fajt
     case 'szalon': return { label: 'SZALON', color: '#2f8f9a', icon: 'szalon' };
     case 'allatkert': return { label: 'ZOO', color: '#5aa84a', icon: 'allatkert' };
     case 'uzlet': return { label: 'BOLTSOR', color: '#e86a9a', icon: 'uzlet' };
+    case 'istallo': return { label: 'ISTÁLLÓ', color: '#a8692e', icon: 'istallo' };
     default: return null;                            // lakóház: nincs jel
   }
 }
+const HOME_SIGN = Object.freeze({ label: 'OTTHON', color: '#e86a9a', icon: 'otthon' });
+const signFor = h => (h.type === 'lakohaz' && isHome(h) ? HOME_SIGN : houseSign(h.type, h.seed));   // a ház cégtáblája; a saját otthoné OTTHON (ADR-0063)
 // egy háztípus-ikon kirajzolása (sx,sy) köré, r sugárral – egyszerű, felismerhető vektor
 function drawHouseIcon(sx, sy, r, icon) {
   ctx.save(); ctx.translate(sx, sy);
@@ -4383,6 +4394,12 @@ function drawHouseIcon(sx, sy, r, icon) {
   } else if (icon === 'allatkert') {                   // állatkert: zsiráf-nyak és fej
     ctx.fillStyle = '#f0c040'; ctx.fillRect(-r * 0.15, -r, r * 0.4, r * 1.7); ctx.beginPath(); ctx.ellipse(r * 0.35, -r * 0.85, r * 0.55, r * 0.3, -0.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#9a6a1a'; ctx.fillRect(-r * 0.05, -r * 0.2, r * 0.18, r * 0.18); ctx.fillRect(r * 0.05, r * 0.3, r * 0.15, r * 0.15); ctx.fillStyle = '#222'; ctx.fillRect(r * 0.45, -r * 0.9, 2, 2);
+  } else if (icon === 'istallo') {                     // istálló: patkó
+    ctx.strokeStyle = '#d9dde2'; ctx.lineWidth = r * 0.42; ctx.beginPath(); ctx.arc(0, -r * 0.1, r * 0.62, Math.PI * 0.72, Math.PI * 2.28); ctx.stroke();
+    ctx.fillStyle = '#5a5f66'; for (const [px, py] of [[-0.6, 0.05], [-0.42, -0.52], [0.42, -0.52], [0.6, 0.05]]) ctx.fillRect(px * r - 1, py * r - 1, 2, 2);
+  } else if (icon === 'otthon') {                      // saját otthon: házikó szívvel
+    ctx.fillStyle = '#fff3d8'; ctx.fillRect(-r * 0.7, -r * 0.1, r * 1.4, r * 1.1); ctx.fillStyle = '#c7563f'; ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(0, -r); ctx.lineTo(r, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e8447a'; ctx.beginPath(); ctx.arc(-r * 0.2, r * 0.3, r * 0.22, 0, Math.PI * 2); ctx.arc(r * 0.2, r * 0.3, r * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(-r * 0.42, r * 0.38); ctx.lineTo(r * 0.42, r * 0.38); ctx.lineTo(0, r * 0.85); ctx.closePath(); ctx.fill();
   } else if (icon === 'uzlet') {                       // BOLTSOR: csíkos ponyvás kis üzlet
     ctx.fillStyle = '#fff3d8'; ctx.fillRect(-r * 0.85, -r * 0.2, r * 1.7, r * 1.2); ctx.fillStyle = '#8a5a34'; ctx.fillRect(r * 0.15, r * 0.25, r * 0.45, r * 0.75); ctx.fillStyle = '#9fd8ee'; ctx.fillRect(-r * 0.6, r * 0.2, r * 0.55, r * 0.45);
     for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : '#e86a9a'; ctx.fillRect(-r + i * r * 0.5, -r * 0.85, r * 0.5, r * 0.7); }
@@ -4597,9 +4614,9 @@ const WALL_STYLE = {
   tanya:   { py: { w: 14, wh: 20, pitch: 40, zb: 20, rows: 1, rowGap: 0, edge: 6, dg: 6, top: 14, minWh: 12, max: 1 },
              px: { w: 18, wh: 20, pitch: 44, zb: 20, rows: 1, rowGap: 0, edge: 10, dg: 0, top: 14, minWh: 12, max: 2 } },
 };
-WALL_STYLE.allatkert = WALL_STYLE.bolt; WALL_STYLE.uzlet = WALL_STYLE.bolt;
+WALL_STYLE.allatkert = WALL_STYLE.bolt; WALL_STYLE.uzlet = WALL_STYLE.bolt; WALL_STYLE.istallo = WALL_STYLE.tanya;
 WALL_STYLE.szalon = WALL_STYLE.bolt;                    // a szalon nagy kirakatai a boltéval azonosak (a tábla és az ikon különbözteti meg)
-const WALL_GLASS = { lakohaz: GLASS, iskola: GLASS, iroda: '#5f8fbd', gyar: '#8fb0c0', bolt: '#cfe8f2', etterem: '#f2d38a', tanya: '#f4dfa6', szalon: '#bfe6ee', allatkert: '#c8ecc0', uzlet: '#ffe0ec' };
+const WALL_GLASS = { lakohaz: GLASS, iskola: GLASS, iroda: '#5f8fbd', gyar: '#8fb0c0', bolt: '#cfe8f2', etterem: '#f2d38a', tanya: '#f4dfa6', szalon: '#bfe6ee', allatkert: '#c8ecc0', uzlet: '#ffe0ec', istallo: '#f4dfa6' };
 const NO_SLOTS = [];
 function computeSlots(h, side) {
   const st = WALL_STYLE[h.type];
@@ -4765,7 +4782,7 @@ function drawHouse(h) {
     fillIsoPoly(inset, '#4a2f1c');                        // ajtólap
     const [kx, ky] = worldToScreen(h.door.x + 6, h.door.y, 10); ctx.fillStyle = '#e8d9a0'; ctx.fillRect(kx - 1, ky - 1, 3, 3);   // kilincs
   }
-  const sign = houseSign(h.type, h.seed);
+  const sign = signFor(h);
   if (sign) {                                           // tábla a tető fölött: ikon + teljes név
     const up = h.type === 'uzlet' ? 26 : 0, [lx, ly] = worldToScreen(h.x, h.y + hh, z + 10 + up);   // a BOLTSOR táblája két rúdon, magasabban: a szomszéd táblája ne takarja
     if (up) { ctx.fillStyle = '#8a5a34'; for (const d of [-24, 21]) ctx.fillRect(lx + d, ly, 3, up + 8); }
@@ -5808,7 +5825,7 @@ function frame(now) {
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
-    rentalTick(); iceTick();                           // strand: a bérlés lejárta, a fagyi elfogyása
+    rentalTick(); stableTick(); iceTick();                           // strand: a bérlés lejárta, a fagyi elfogyása
     updateTracks(dt);                                  // keréknyom: a letért autó nyoma (házban: csak a halványodás)
     updateTraffic(dt);                                 // a forgalom lépése (házban nem)
     checkAnimalHits(dt);                               // átkelő állat elütése (enyhe) + a kamera-rándulás lecsengése
