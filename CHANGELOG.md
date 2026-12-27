@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.65.0 – 2026-12-27
+
+- SZÜLŐI MENÜ, rejtett beállítások felnőtteknek (ADR-0065). A kis térkép 3 másodperces nyomva tartása nyitja (gépen `Shift` + `P` is); a BOLTSOR felirat továbbra is jó hozzá. Öt lapja van: a pénz; a boltsor (árak, szívek, nyitás és bezárás); a napszak és az évszak; a tanya (minden beérik, tele zsákok); az iskolai csillagok. A VISSZAVONÁS gomb mindent visszaállít, amit a menü megnyitása óta átírtál.
+
 ## 0.64.0 – 2026-12-27
 
 - ÁRLISTA a BOLTSOR-ban (ADR-0064): rejtett beállítás felnőtteknek. A BOLTSOR felirat 3 másodperces nyomva tartása (gépen `Shift` + `P` is) nyitja. Mind a tizenegy üzletnél átírhatod, mennyibe kerül kinyitni, és mennyit fizet a vevő. Az átírt ár sárga, magától mentődik, és a fiókkal együtt megy. Az ALAPÁRAK VISSZA gomb mindent visszaállít.

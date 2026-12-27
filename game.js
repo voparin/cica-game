@@ -1716,7 +1716,7 @@ function unpackFarm(o) {                              // tisztított betöltés:
   }
 }
 function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
-  src = src && typeof src === 'object' ? src : {};
+  src = src && typeof src === 'object' ? src : {}; closeCheat();   // a nyitott szülői menü előbb zár: a félbehagyott beírás ne a betöltött állásba írjon
   player.money = START_MONEY; player.holding = ''; bagReset();
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
@@ -1774,7 +1774,7 @@ function saveEconomy() {
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
-  if (pricesOpen() ? priceKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || priceKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
+  if (cheatOpen() ? cheatKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || cheatKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
   if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
   if (e.key === 'Escape' && (player.pen || player.shop) && !mapOpen) { leavePen(); leaveBiz(); return; }   // Esc: ki a kifutóból / a saját boltból
   if (mapOpen) { if (e.key === 'Escape') closeMap(); return; }   // nyitott térképnél nincs más parancs
@@ -1786,7 +1786,7 @@ window.addEventListener('keydown', e => {
   if ((e.key === 'v' || e.key === 'V') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleRideView();   // utazás közben: belső nézet / felülnézet (ADR-0051)
   keys[e.key] = true;
 });
-function releaseKeys() { priceHold = null; for (const k of Object.keys(keys)) delete keys[k]; rideView.drag = null; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
+function releaseKeys() { cheatHold = null; for (const k of Object.keys(keys)) delete keys[k]; rideView.drag = null; }   // elveszett fókusz: ne ragadjon be a lenyomott billentyű (és az _e sem)
 window.addEventListener('blur', releaseKeys);
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
 window.addEventListener('keyup', e => { if (e.key === 'e' || e.key === 'E') keys._e = false; keys[e.key] = false; });
@@ -1898,7 +1898,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   });
   canvas.addEventListener('pointercancel', () => tracker.cancel());
   hairBind(canvas, pos);                                // fodrászat: a szerszám követi az ujjat / az egeret
-  priceBind(canvas, pos);                               // a rejtett árlista: a BOLTSOR felirat nyomva tartása
+  cheatBind(canvas, pos);                               // a rejtett szülői menü: a kis térkép / a BOLTSOR felirat nyomva tartása
   rideBind(canvas, pos);                                // húzás: körülnézés a járműből
 }
 
@@ -2294,7 +2294,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
-  if (helpOpen() || bagOpen() || pricesOpen()) return;
+  if (helpOpen() || bagOpen() || cheatOpen()) return;
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
   if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
@@ -5822,7 +5822,7 @@ function frame(now) {
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
-  if (!mapOpen && !helpOpen() && !bagOpen() && !pricesOpen()) {   // nyitott térképnél / súgónál / táskánál / árlistánál a játék áll (a hálózat él)
+  if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
@@ -5833,7 +5833,7 @@ function frame(now) {
     checkTransitHits(dt);                              // sorompó, busz és vonat (ADR-0050)
     checkTrafficHits(dt);                              // a forgalmi autók tömörek: ütközés / kitolás
   }
-  helpTick(dt); priceTick();
+  helpTick(dt); cheatTick();
   updateNet(dt);
   updateLeaves(dt);                                  // őszi falevelek / téli hópelyhek (csak képernyő)
   draw();
@@ -5848,7 +5848,7 @@ acctRestore();                                        // a mentett belépés (to
 initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
 initBagUi();                                          // a TÁSKÁM lap (csak böngészőben)
 initHelpUi();                                         // a ❓ gomb és a súgó (csak böngészőben)
-initPriceUi();                                        // a BOLTSOR árlistája (csak böngészőben)
-if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { closePrices(); acctFlush(); });   // a félbehagyott ár is mentődik
+initCheatUi();                                        // a rejtett szülői menü (csak böngészőben)
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { closeCheat(); acctFlush(); });   // a félbehagyott beírás is mentődik
 loadVehicles();                                       // a korábban mozgatott járművek helye
 netConnect();                                         // többjátékos mód, ha a saját szerverről fut a játék

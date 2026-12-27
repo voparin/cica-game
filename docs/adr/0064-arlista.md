@@ -2,6 +2,7 @@
 
 - Állapot: Elfogadva
 - Dátum: 2026-12-27
+- Kiegészítés: a lap a szülői menü része lett ([ADR-0065](0065-szuloi-menu.md)); a megnyitás és a panel ott van leírva, az árak szabályai itt érvényesek.
 
 ## Kontextus
 A felhasználó kérése: a kisboltokhoz legyen egy lap, amelyen át lehet állítani a boltok árát és a boltban elkért árakat. Eddig mindkettő állandó volt a kódban (ADR-0061).
