@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.57.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: FAGYIZÓ. A vevő fagyit vagy jégkrémet kér. A jégkrém BANÁN, VANÍLIA vagy CSOKI ízű, és keverni is lehet; a fagyihoz SIMA vagy CSOKIS tölcsért választasz, aztán jönnek a gombócok (EPER, CSOKI, CSERESZNYE, VANÍLIA). Minden gombóc 10 Ft (három gombóc 30 Ft), egy jégkrém 10 Ft.
+
 ## 0.56.0 – 2026-12-27
 
 - Az úton és a sínen átrohanó állatok nem tűnnek el az út mellett: egy kis ligetből jönnek, átszaladnak, és a túloldali ligetben tűnnek el a fák között. Ha megijednek, gyorsabban szaladnak (ADR-0062).

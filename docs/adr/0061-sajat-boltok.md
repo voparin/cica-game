@@ -1,4 +1,4 @@
-# ADR-0061: Saját boltok – a BOLTSOR öt üzlete, ahol a játékos a boltos
+# ADR-0061: Saját boltok – a BOLTSOR üzletei, ahol a játékos a boltos
 
 - Állapot: Elfogadva
 - Dátum: 2026-12-26
@@ -8,10 +8,12 @@ A felhasználó kérése: a játékos ne csak dolgozhasson, hanem saját üzlete
 
 ## Döntés
 - Új háztípus: `'uzlet'` (jele BOLTSOR). A városokba öt külön ház nem fér, egy viszont minden szigeti városba: utolsóként, ÚJ házként kerül be (`addHouse('uzlet', [0, 40, 80], true)`, legfeljebb 80 px-szel a város korongján túl), így a meglévő házak és a hozzájuk kötött mentések nem változnak.
-- Bent öt kis üzlet áll egymás mellett (`shops.js`, `bizLayout`). A megnyitott bolt nem házhoz, hanem a játékoshoz tartozik: minden BOLTSOR-ban ugyanaz. Az első 200 Ft, a továbbiak 500 / 900 / 1400 / 2000 Ft, bármilyen sorrendben.
+- Bent hat kis üzlet áll egymás mellett (`shops.js`, `bizLayout`). A megnyitott bolt nem házhoz, hanem a játékoshoz tartozik: minden BOLTSOR-ban ugyanaz. Az első 200 Ft, a továbbiak 500 / 900 / 1400 / 2000 / 2700 Ft, bármilyen sorrendben.
 - A pult mögött (`player.shop`) jönnek a vevők, a kérésüket kép mutatja. A menetet egyetlen tiszta függvény adja (`bizStage(o, got)`), a boltok ebben különböznek: cukrászda = szabad alkotás, állatorvos = hol fáj és mi segít, pizzéria = alap (tészta, szósz, sajt), számolás, sütés (0.55.1: a `bake` 0..1 a nyers és a sült kinézet közt vált), burgeres = sorrend, virágbolt = színek és mintasor.
 - Nincs idő és nincs büntetés: rossz gombnál a jó gomb villan fel. A tanyáról hozott hozzávaló nem kötelező, de több pénz jár érte (a felár az átvételi és a bolti ár közé esik, így nem lehet vele pénzt gyártani).
 - 5 / 15 / 30 szívnél új dísz kerül a boltba; az első kettőnél a rendelés is kicsit nagyobb lesz.
+
+- **Fagyizó (0.57.0, a felhasználó kérése):** hatodik üzletként, a sor közepén. A vevők felváltva fagyit (sima vagy csokis tölcsér, 1–3 gombóc sorrendben: eper, csoki, cseresznye, vanília) és jégkrémet kérnek (banán, vanília, csoki; egy íz vagy keverve, a sorrend mindegy). Ára gombóconként 10 Ft, egy jégkrém 10 Ft (`BIZ[].pay`), felár és szintenkénti emelés nincs. A hatodik bolt megnyitása 2700 Ft. Új bolt mindig a `BIZ` végére kerül, mert a rendelések a sorszámból jönnek.
 
 ## Következmények
 - (+) Új bolthoz egy `BIZ` sor, egy ág a `bizOrder` / `bizStage`-ben és egy termékrajz kell.
