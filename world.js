@@ -1575,7 +1575,12 @@
   function isleOnRoad(x, y) { const r = isleRoadDist(x, y); return (!!r.road && r.d <= r.road.w / 2) || inTurn(x, y); }
   function isleHousesIn(cx, cy, r) { return housesIn(cx, cy, r).filter((h) => islandRegion(h.town.rx, h.town.ry)); }
   const treeOk = new WeakMap();                          // fa → marad-e a szigeten (a fák megosztott, cache-elt objektumok)
-  function isleTreesIn(cx, cy, r) { return treesIn(cx, cy, r).filter((t) => { let ok = treeOk.get(t); if (ok === undefined) treeOk.set(t, ok = inIsland(t.x, t.y, t.r) && !onTracks(t.x, t.y, 18) && !nearStation(t.x, t.y) && !inTurn(t.x, t.y, 20)); return ok; }); }   // a sín és a buszsáv szabad (ADR-0050)
+  function isleBaseTrees(cx, cy, r) { return treesIn(cx, cy, r).filter((t) => { let ok = treeOk.get(t); if (ok === undefined) treeOk.set(t, ok = inIsland(t.x, t.y, t.r) && !onTracks(t.x, t.y, 18) && !nearStation(t.x, t.y) && !inTurn(t.x, t.y, 20)); return ok; }); }   // a sín és a buszsáv szabad (ADR-0050)
+  function isleTreesIn(cx, cy, r) {                      // + a ligetek (ADR-0062), ahová az úton / pályán átfutó állatok bemennek
+    const out = isleBaseTrees(cx, cy, r), D = GROVE.CELL; if (!reaches(cx, cy, r)) return out;
+    for (let i = Math.floor((cx - r) / D); i <= Math.floor((cx + r) / D); i++) for (let j = Math.floor((cy - r) / D); j <= Math.floor((cy + r) / D); j++) for (const t of groveCell(i, j)) if (Math.hypot(t.x - cx, t.y - cy) <= r) out.push(t);
+    return out;
+  }
   function isleVehicleSlotsIn(cx, cy, r) { return vehicleSlotsIn(cx, cy, r, isleRoadsNear).filter((v) => !onTracks(v.x, v.y, v.kind === 'lo' ? 85 : 65) && !nearGate(v.x, v.y) && !inTurn(v.x, v.y, 75)); }
   function isleBoatSlotsIn(cx, cy, r) { return boatSlotsIn(cx, cy, r).filter((b) => inIsland(b.x, b.y, BOAT_EDGE)); }
   function isleCrossingsIn(cx, cy, r) { return crossingsIn(cx, cy, r, isleRoadsNear); }
@@ -1614,19 +1619,106 @@
     }
     movedSigns.set(s.id, out === s ? true : out); return out;
   }
+  // --- ligetek (ADR-0062): az átfutó állatok nem az út mellett tűnnek el, hanem egy kis facsoportig szaladnak, és onnan is jönnek ---
+  // groveLeg(id, x, y, a, m): az (x, y) pontból (az út / pálya melletti hely) az a irányú út m (±1) oldalán a legközelebbi hely, ahová egyenes, szabad futás vezet:
+  // { x0, y0, x, y (a liget közepe), len, trees } vagy null. Tiszta függvény, igény szerint számolódik (a többi ligettől nem függ).
+  const GROVE = Object.freeze({ MIN: 260, MAX: 1100, REACH: 1500, GAP: 66, FADE: 70, CELL: 600 }), groveMap = new Map();
+  const groveSpots = (n) => { const o = [[0, 0]]; for (let q = 1; q <= n; q++) for (let i = 0; i < 6 * q; i++) { const e = Math.floor(i / q), f = (i % q) / q, a = e * Math.PI / 3, b = a + Math.PI / 3; o.push([q * GROVE.GAP * (Math.cos(a) * (1 - f) + Math.cos(b) * f), q * GROVE.GAP * (Math.sin(a) * (1 - f) + Math.sin(b) * f)]); } return o; };
+  function groveLeg(id, x, y, a, m, skip = 40) {         // skip: az első ennyi px-en lehet pálya (átkelőnél a crossBlocked figyeli a járműveket)
+    const key = id + '|' + m; if (groveMap.has(key)) return groveMap.get(key);
+    const T = isleTerrainIn(x, y, GROVE.REACH), houses = isleHousesIn(x, y, GROVE.REACH), rocks = isleCirclesIn(x, y, GROVE.REACH), circ = [...turnsIn(x, y, GROVE.REACH), ...roundsIn(x, y, GROVE.REACH)];
+    const segs = []; for (const q of isleRoadsNear(x, y, GROVE.MAX + 300)) for (let i = 1; i < q.pts.length; i++) { const A = q.pts[i - 1], B = q.pts[i]; if (Math.min(dist2(A, { x, y }), dist2(B, { x, y })) < GROVE.MAX + 400) segs.push([A, B, q.w / 2]); }   // egyszer gyűjtve: a roadDist pontonként lassú
+    const noHouse = (px, py, pad) => !houses.some((h) => Math.abs(px - h.x) < h.w / 2 + pad && Math.abs(py - h.y) < h.h / 2 + pad), noRock = (px, py, pad) => !rocks.some((q) => Math.hypot(q.x - px, q.y - py) < q.r + pad);
+    const roadFree = (px, py, pad) => segs.every(([A, B, w]) => { const dx = B.x - A.x, dy = B.y - A.y, u = Math.max(0, Math.min(1, ((px - A.x) * dx + (py - A.y) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(px - A.x - dx * u, py - A.y - dy * u) > w + pad; }) && !circ.some((q) => Math.hypot(q.x - px, q.y - py) < q.r + pad);
+    const run = (px, py) => {                             // szabad-e az egyenes futás a (px, py) pontig (az induló buszsávot elhagyva pálya sincs rajta)
+      const L = Math.hypot(px - x, py - y);
+      for (let d = 0; d < L; d += 20) { const qx = x + (px - x) * d / L, qy = y + (py - y) * d / L; if (!inIsland(qx, qy, 40) || (d > 0 && !roadFree(qx, qy, 6)) || (d > skip && onTracks(qx, qy, 12)) || !noRock(qx, qy, 14) || !noHouse(qx, qy, 22) || inBeachSand(qx, qy, 10)) return false; }
+      return true;
+    };
+    // e: a liget fél szélessége – a középpontra egyszer, a fák mindegyike helyett (a tópart szabad marad a csónakból kiszállni)
+    const free = (px, py, e) => inIsland(px, py, 60 + e) && noHouse(px, py, 70 + e) && noRock(px, py, 160 + e) && !inBeachSand(px, py, 60 + e) && !isleTownAt(px, py) && roadFree(px, py, 60 + e)
+      && !T.fields.some((f) => Math.abs(px - f.x) < f.w / 2 + 30 + e && Math.abs(py - f.y) < f.h / 2 + 30 + e);
+    const bare = (px, py, r) => !isleVehicleSlotsIn(px, py, r + 90).length && !isleSignsIn(px, py, r + 60).length;   // a teljes ligetre egyszerre, kis sugárral (a nagy sugarú lekérdezés lassú)
+    let out = null; const nx = -Math.sin(a) * m, ny = Math.cos(a) * m;
+    for (const w of T.woods) {                            // valódi erdő a közelben: annak a szélétől beljebb
+      const d = Math.hypot(w.x - x, w.y - y), k = d - w.r + 110, px = x + (w.x - x) * k / d, py = y + (w.y - y) * k / d;
+      if (k > 60 && k < GROVE.MAX && (px - x) * nx + (py - y) * ny > 0.3 * k && run(px, py)) { out = { x: px, y: py, trees: [] }; break; }
+    }
+    for (const [n, d0] of [[2, GROVE.MIN], [1, 160], [0, 120]]) for (let d = d0; d <= GROVE.MAX && !out; d += 60) for (const u of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.25, -1.25]) {   // 19, 7, végül 3 fa
+      const c = Math.cos(u), q = Math.sin(u), px = x + (nx * c - ny * q) * d, py = y + (ny * c + nx * q) * d; if (!free(px, py, Math.max(42, n * GROVE.GAP))) continue;
+      const P = (n ? groveSpots(n) : [[-36, -20], [36, -20], [0, 42]]).map(([dx, dy], i) => { const j = strHash(key) + i * 37; return { x: px + dx + (rand01(j, 1, 97) - 0.5) * 10, y: py + dy + (rand01(j, 2, 97) - 0.5) * 10, big: rand01(j, 3, 97) > 0.4 }; });
+      if (P.some((t) => onTracks(t.x, t.y, 45) || nearStation(t.x, t.y)) || !run(px, py) || !bare(px, py, Math.max(40, n * GROVE.GAP))) continue;
+      const base = isleBaseTrees(px, py, 260); out = { x: px, y: py, trees: P.filter((t) => !base.some((b) => Math.hypot(b.x - t.x, b.y - t.y) < C.TREE_GAP)).map((t) => Object.freeze({ x: t.x, y: t.y, r: C.TREE_R, big: t.big })) }; break;
+    }
+    if (out) out = Object.freeze({ ...out, key, trees: Object.freeze(out.trees), x0: x, y0: y, len: Math.hypot(out.x - x, out.y - y) });
+    groveMap.set(key, out); return out;
+  }
+  // a futás pontja: d px-re az úttól (0 = az út mellett, len = a liget közepe); a liget fái között tűnik el
+  const legAt = (g, d, away) => { const u = d / g.len, a = Math.atan2(g.y - g.y0, g.x - g.x0); return { x: g.x0 + (g.x - g.x0) * u, y: g.y0 + (g.y - g.y0) * u, a: away ? a : a + Math.PI, alpha: Math.max(0, Math.min(1, (g.len - d) / GROVE.FADE)) }; };
+  const crossLeg = (c, m) => { const H = c.w / 2 + CROSS_MARGIN; return groveLeg(c.id, c.x - Math.sin(c.a) * H * m, c.y + Math.cos(c.a) * H * m, c.a, m, 260); };
+  function grovesIn(cx, cy, r) {                          // a ligetek, amiknek a fái beleérhetnek a körbe
+    const out = [], R = r + GROVE.MAX + 400, add = (g) => { if (g && g.trees.length && Math.hypot(g.x - cx, g.y - cy) < r + 200) out.push(g); };
+    for (const c of isleCrossingsIn(cx, cy, R)) for (const m of [1, -1]) add(crossLeg(c, m));
+    for (const l of transit().lines) for (const q of hopSpotsNear(l, cx, cy, R)) for (const m of q.side ? [q.side] : [1, -1]) add(hopLeg(l, q, m));
+    return out;
+  }
+  const groveCells = new Map();                          // cella → a benne álló liget-fák (egyszer számolva: a treesIn képkockánként sokszor fut)
+  function groveCell(i, j) {
+    const key = i + ',' + j; if (groveCells.has(key)) return groveCells.get(key);
+    const D = GROVE.CELL, x = (i + 0.5) * D, y = (j + 0.5) * D, out = []; if (reaches(x, y, D)) {
+      const gs = grovesIn(x, y, D * 0.75);                // egymásba érő ligeteknél a kisebb kulcsú fái maradnak (a hívási sorrendtől független)
+      for (const g of gs) for (const t of g.trees) if (Math.floor(t.x / D) === i && Math.floor(t.y / D) === j && !gs.some((o) => o.key < g.key && o.trees.some((q) => dist2(q, t) < C.TREE_GAP))) out.push(t);
+    }
+    groveCells.set(key, out); return out;
+  }
   // átkelő állat: abban a körben, amikor busz menne át rajta, nem indul el (a crossingAnimal a szűretlen változat)
-  const crossBus = new Map();
-  function isleCrossingAnimal(c, t) {
-    const an = crossingAnimal(c, t); if (!an) return null;
+  const crossBus = new Map(), CROSS_BUS_PAD = 2.5;       // ennyi mp-cel az átkelés előtt / után se járjon ott busz (az állat a buszsávon is átfut)
+  const crossDur = (c) => (c.kind === 'tehen' ? C.CROSS_DUR_TEHEN : C.CROSS_DUR_VAD);
+  function crossBlocked(c, t0) {                          // a t0-kor kezdődő átkelést busz vagy vonat zavarná
     let ws = crossBus.get(c.id);
     if (!ws) {
-      ws = []; const need = c.w / 2 + CROSS_MARGIN + 30;
+      ws = []; const need = c.w / 2 + CROSS_MARGIN + 60;
       if (inIsland(c.x, c.y)) for (const l of transit().lines) { const s = nearestS(l.path, l.cum, c); if (dist2(arcAt(l.path, l.cum, s), c) < need) for (const o of l.offs) { const a = phaseAtS(l, s - 130, true); ws.push({ on: mod(a - o, l.period), len: mod(phaseAtS(l, s + 130, false) - a, l.period), period: l.period }); } }
       crossBus.set(c.id, ws);
     }
-    if (!ws.length) return an;
-    const dur = c.kind === 'tehen' ? C.CROSS_DUR_TEHEN : C.CROSS_DUR_VAD, t0 = t - an.k * dur;
-    return ws.some((w) => { const x = mod(w.on - t0, w.period); return x < dur || x + w.len > w.period; }) ? null : an;
+    const dur = crossDur(c) + 2 * CROSS_BUS_PAD, hits = (w, a, len) => { const x = mod(w.on - a, w.period); return x < len || x + w.len > w.period; };
+    if (ws.some((w) => hits(w, t0 - CROSS_BUS_PAD, dur))) return true;
+    const an = crossingAnimal(c, t0 + crossDur(c) * 1e-6); if (!an) return false;   // a ligetig vezető futás is keresztezhet pályát
+    const v = legSpeed(an.kind); return [an.side, -an.side].some((m) => legTracks(c, m).some((w) => hits(w, (m === an.side ? t0 + crossDur(c) + w.d0 / v : t0 - w.d1 / v) - 1, (w.d1 - w.d0) / v + 2)));
+  }
+  const legTrackMap = new Map();
+  function legTracks(c, m) {                             // a futás pályán vezető szakaszai a járművek idejével: [{ d0, d1 (px az úttól), on, len, period }]
+    const key = c.id + '|' + m; if (legTrackMap.has(key)) return legTrackMap.get(key);
+    const out = [], g = crossLeg(c, m);
+    if (g) for (const l of transit().lines) {
+      let d0 = -1, d1 = 0, best = Infinity, bs = 0; const hw = l.kind === 'bus' ? TRANSIT.LANE_HW : TRANSIT.RAIL_HW;
+      for (let d = 0; d <= Math.min(g.len, 320); d += 10) { const p = legAt(g, d, true), s = nearestS(l.path, l.cum, p), q = dist2(arcAt(l.path, l.cum, s), p); if (q > hw + 20) continue; if (d0 < 0) d0 = d; d1 = d; if (q < best) { best = q; bs = s; } }
+      const pad = (l.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2) + 60 + (d1 - d0) / 2;
+      if (d0 >= 0) for (const o of l.offs) { const a = phaseAtS(l, bs - pad, true); out.push({ d0, d1, on: mod(a - o, l.period), len: mod(phaseAtS(l, bs + pad, false) - a, l.period), period: l.period }); }
+    }
+    legTrackMap.set(key, out); return out;
+  }
+  function isleCrossingAnimal(c, t) { const an = crossingAnimal(c, t); return an && !crossBlocked(c, t - an.k * crossDur(c)) ? an : null; }
+  // az átkelő állatok a teljes futásukkal (ADR-0062): ligettől az útig, át az úton, és tovább a túloldali ligetig. [{ …mint a crossingAnimal, alpha, leg: 'be' | 'at' | 'ki', step }]
+  // boost(n): az n-edik állat ennyi px-szel előrébb jár (megijedt: gyorsabban szalad); a liget közepén túl nincs.
+  const legSpeed = (kind) => (kind === 'tehen' ? 40 : 95);
+  function crossingRun(c, t, boost) {
+    const out = [], dur = crossDur(c), n0 = Math.floor((t - c.phase) / c.cycle);
+    for (const n of [n0 - 1, n0, n0 + 1]) {
+      const t0 = c.phase + n * c.cycle, first = crossingAnimal(c, t0 + dur * 1e-6); if (!first || crossBlocked(c, t0)) continue;
+      const v = legSpeed(first.kind), H2 = c.w + 2 * CROSS_MARGIN, ex = boost ? boost(n) : 0; let u = t - t0, over = 0;
+      if (ex > 0 && u >= 0) { const sp = H2 / dur, d = u * sp + ex; if (u >= dur || d >= H2) { over = u >= dur ? (u - dur) * v + ex : d - H2; u = dur; } else u = d / sp; } else if (u >= dur) over = (u - dur) * v;
+      const base = { kind: first.kind, side: first.side, n, moving: true };
+      if (u < 0) {
+        const g = crossLeg(c, -first.side), d = -u * v; if (!g || d >= g.len) continue;
+        out.push({ ...base, ...legAt(g, d, false), leg: 'be', k: 0, step: -d / 8, hop: first.kind === 'oz' ? Math.abs(Math.sin(Math.PI * d / 90)) : 0 });
+      } else if (u < dur) out.push({ ...crossingAnimal(c, Math.min(t0 + u, t0 + dur * (1 - 1e-6))), leg: 'at', alpha: 1, step: u / dur * H2 / 8 });
+      else {
+        const g = crossLeg(c, first.side); if (!g || over >= g.len) continue;
+        out.push({ ...base, ...legAt(g, over, true), leg: 'ki', k: 1, step: (H2 + over) / 8, hop: first.kind === 'oz' ? Math.abs(Math.sin(Math.PI * (H2 + over) / 90)) : 0 });
+      }
+    }
+    return out;
   }
   // A táj-foltok a határon átlóghatnak: ami a szigetre ráér, az egészben megmarad (a tó és a hegy a parton innen ne csonkuljon),
   // de a teljesen kinti lekérdezés (a kör nem ér a szigetre) üres.
@@ -1660,7 +1752,7 @@
   // sorompónál a menetrend szerint megáll, ezért a busz körideje a vonatok követési idejének egész többszöröse.
   const TRANSIT = { BUS_SPEED: 150, BUS_ACCEL: 75, TRAIN_SPEED: 330, TRAIN_ACCEL: 110, DWELL: 12, BUS_FLEET: 3, TRAIN_FLEET: 3, TRAIN_CARS: 4, CAR_LEN: 96, CAR_GAP: 8, CAR_HW: 23, BUS_HL: 70, BUS_HW: 22,
     LANE_HW: 26, LANE_OFF: 32, BYPASS: 125, RAIL_HW: 32, HUB_GAP: 165, STATION_OUT: 150, STATION_HALF: 230, STEP: 20,
-    GATE_LEAD: 8, GATE_TAIL: 1, ARM_DELAY: 2, ARM_T: 2.5, OPEN_T: 2, BUS_LEAD: 4, STOP_GAP: 10 };
+    GATE_LEAD: 8, GATE_TAIL: 1, ARM_DELAY: 2, ARM_T: 2.5, OPEN_T: 2, BUS_LEAD: 4, STOP_GAP: 10, MEET: 6 };
   const TRAIN_LEN = TRANSIT.TRAIN_CARS * TRANSIT.CAR_LEN + (TRANSIT.TRAIN_CARS - 1) * TRANSIT.CAR_GAP;
   const mod = (a, n) => ((a % n) + n) % n, dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   // zárt pontsor egyenletes mintavétele (az utolsó pont NEM ismétli az elsőt), majd zárt Gauss-simítás (3 dobozszűrő)
@@ -1888,11 +1980,13 @@
       }).filter(Boolean).sort((a, b) => a.s - b.s);
       const V = K.BUS_SPEED, A = K.BUS_ACCEL, B = K.BUS_HL;
       const blocked = (h, a, b) => h.wins.some((w) => { const e = w.len + K.OPEN_T, x = mod(w.on - a, train.period); return x < b - a || x + e > train.period; });   // az [a, b] áthaladás közben tilos-e
+      // átszálló: a busz megvárja a vonatot (ADR-0062): legalább MEET mp-ig egyszerre állnak ott
+      const trainAt = stops.map((q) => (q.hub ? mod(train.tStart[train.stops.findIndex((r) => r.town === q.town)], H) : -1)), meet = (k, t) => { const a = t - K.DWELL + K.MEET; return trainAt[k] < 0 ? 0 : a + mod(trainAt[k] - a, H) + K.MEET; };
       const sim = (t0, extra) => {   // egy kör: megálló → (sorompónál várakozás) → megálló …
         const segs = []; let t = t0, held = 0;
         for (let k = 0; k < stops.length; k++) {
           const S0 = stops[k].s, D = mod(stops[(k + 1) % stops.length].s - S0, len), hs = holds[i].map((h) => ({ ...h, d: mod(h.s - S0, len) })).filter((h) => h.d < D).sort((a, b) => a.d - b.d);
-          segs.push({ t0: t - t0, t1: (t += K.DWELL + extra) - t0, s0: S0, d: 0, stop: k });
+          segs.push({ t0: t - t0, t1: (t = Math.max(t + K.DWELL + extra, meet(k, t))) - t0, s0: S0, d: 0, stop: k });
           let x = 0;
           for (let guard = 0; x < D - 1e-6 && guard < 20; guard++) {
             let goal = D;
@@ -1911,7 +2005,7 @@
         for (let k = 0; k < 10; k++) { const e = extra + (n * H - r.lap) / stops.length * 0.7, q = sim(t0, e); if (!q || q.lap > n * H) break; extra = e; r = q; }
         const rest = n * H - r.lap, sc = n * 1000 + r.held * 2 + rest; if (!best || sc < best.sc) best = { sc, t0, r, n, rest };
       }
-      const per = best.n * H, segs = best.r.segs.map((g, k) => (k ? { ...g, t0: g.t0 + best.rest, t1: g.t1 + best.rest } : { ...g, t1: g.t1 + best.rest })), F = Math.min(best.n, Math.max(K.BUS_FLEET - 1, Math.round(per / 95)));
+      const per = best.n * H, segs = best.r.segs.map((g, k) => (k ? { ...g, t0: g.t0 + best.rest, t1: g.t1 + best.rest } : { ...g, t1: g.t1 + best.rest })), F = Math.min(best.n, Math.max(K.BUS_FLEET, Math.round(per / 95)));
       // a maradékidő az első megállóban telik: a kör az induláshoz képest korábban kezdődik
       const offs = Array.from({ length: F }, (_, k) => mod(Math.round(k * best.n / F) * H - best.t0 + best.rest, per));
       const line = mkLine({ id: p.id, kind: 'bus', name: p.name, color: p.color, path, cum, len, stops, segs, period: per, speed: V, accel: A, cars: 1, w: 2 * K.BUS_HW, offs });
@@ -1966,7 +2060,7 @@
   const HOP_H = 220, HOP_IN = 2.3, HOP_T = 0.65;          // a futás fél-hossza a pálya két oldalán (px); ennyi mp-cel a jármű eleje előtt indul, illetve ér középre (onnan megijedve, gyorsabban szalad el)
   const hopMid = (line) => (line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2) + HOP_T * line.speed;   // ekkora távolságban (a jármű közepétől) ér az állat a pálya közepére
   const hopReach = (line) => (line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2) + HOP_IN * line.speed;
-  const hopFree = (x, y, near) => inIsland(x, y, 30) && !isleOnRoad(x, y) && (near || !onTracks(x, y, 6)) && !inBeachSand(x, y, 10) && !isleCirclesIn(x, y, 6).length && !isleInWater(x, y, -10) && !isleTreesIn(x, y, 22).length && !isleHousesIn(x, y, 200).some((h) => Math.abs(x - h.x) < h.w / 2 + 16 && Math.abs(y - h.y) < h.h / 2 + 16);
+  const hopFree = (x, y, near) => inIsland(x, y, 30) && !isleOnRoad(x, y) && (near || !onTracks(x, y, 6)) && !inBeachSand(x, y, 10) && !isleCirclesIn(x, y, 6).length && !isleInWater(x, y, -10) && !isleBaseTrees(x, y, 22).length && !isleHousesIn(x, y, 200).some((h) => Math.abs(x - h.x) < h.w / 2 + 16 && Math.abs(y - h.y) < h.h / 2 + 16);
   // a pálya gap hosszú szakaszokra van osztva, mindegyiken legfeljebb egy hely: { s, x, y, a, side } vagy null. side: 0 = mindkét oldal szabad (átszalad), ±1 = csak az az oldal
   // (kiugrik a pályára, és visszafut). Szakaszonként, csak akkor számoljuk, amikor jármű közelít (induláskor nem terhel).
   const hopGap = (line) => (line.kind === 'bus' ? 1300 : 1600), hopCount = (line) => Math.floor(line.len / hopGap(line)), hopSpots = new Map();
@@ -1977,28 +2071,41 @@
       if (rest.some((q) => mod(s - q, line.len) < reach + 5 || mod(q - s, line.len) < 260)) continue;   // közben nem állhat meg a jármű
       const p = arcAt(line.path, line.cum, s), cam = arcAt(line.path, line.cum, mod(s - hopMid(line) - 130, line.len)), off = Math.atan2(p.y - cam.y, p.x - cam.x) - cam.a; if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > 0.24) continue;   // a fülkéből (rideview.js RIDE_BACK) nézve a kép közepén legyen
       const okOn = (m) => { for (let d = 0; d <= HOP_H; d += 20) for (const e of [0, -22, 22]) if (!hopFree(p.x - Math.sin(p.a) * d * m + Math.cos(p.a) * e, p.y + Math.cos(p.a) * d * m + Math.sin(p.a) * e, d < 60)) return false; return true; };
-      const a = okOn(1), b = okOn(-1); if (a && b) out = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: 0 }); else if ((a || b) && !half) half = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: a ? 1 : -1 });
+      const leg = (m) => okOn(m) && !!hopLeg(line, { s, x: p.x, y: p.y, a: p.a }, m), a = leg(1), b = leg(-1); if (a && b) out = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: 0 }); else if ((a || b) && !half) half = Object.freeze({ s, x: p.x, y: p.y, a: p.a, side: a ? 1 : -1 });
     }
     out = out || half; hopSpots.set(key, out); return out;
   }
-  // az épp futó állatok az (x, y) körüli r sugárban: [{ id, x, y, a, kind, hop, k (0..1), side, back, alpha, line, n (jármű) }]; tiszta függvény
+  // a vonal helyei, amik az (x, y) körüli R sugárba eshetnek (csak ezeket számoljuk ki)
+  function hopSpotsNear(line, x, y, R) {
+    const out = [], G = hopGap(line); for (let i = 0; i < hopCount(line); i++) { const p = arcAt(line.path, line.cum, (i + 0.5) * G); if (Math.hypot(p.x - x, p.y - y) > R + G / 2 + 60) continue; const q = animalSpot(line, i); if (q) out.push(q); }
+    return out;
+  }
+  const hopLeg = (line, q, m) => groveLeg(`${line.id}@${Math.round(q.s)}`, q.x - Math.sin(q.a) * HOP_H * m, q.y + Math.cos(q.a) * HOP_H * m, q.a, m);   // a pályától HOP_H px-re a ligetig (ADR-0062)
+  const HOP_V_IN = 135, HOP_V_OUT = 260;                  // a ligettől a pályáig / a pályától a ligetig (px/mp): a pálya menti futás sebességéhez illik
+  // az épp futó állatok az (x, y) körüli r sugárban: [{ id, x, y, a, kind, hop, k (0..1), side, back, alpha, leg, step, line, n (jármű) }]; tiszta függvény.
+  // A pálya HOP_H px-es körzetében a jármű hátralévő távolsága vezérli (k), előtte a ligetből jön (leg 'be'), utána a ligetig fut ('ki').
   function transitAnimals(t, x, y, r) {
     const out = [];
-    for (const line of transit().lines) { const front = line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2, reach = hopReach(line), N = hopCount(line), G = hopGap(line);
-      for (let n = 0; n < line.fleet; n++) {
-        const v = transitAt(line, n, t); if (Math.hypot(v.x - x, v.y - y) > r + reach) continue;
-        const lap = Math.floor((t + line.phase + line.offs[n]) / line.period), i0 = Math.floor((v.s + front) / G), i1 = Math.floor((v.s + reach) / G), done = new Set();
-        for (let j = i0; j <= i1 + 1; j++) {
-          const s = mod(j * G, line.len), i = j * G < line.len ? j : Math.floor(s / G), q = i < N ? animalSpot(line, i) : null; if (!q || done.has(i)) continue; done.add(i);
-          const D = mod(q.s - v.s, line.len); if (D >= reach || D <= front) continue;
-          const sh = strHash(line.id) + i * 131 + n * 17, u = rand01(sh, lap, 94), kind = u < 0.4 ? 'nyul' : u < 0.7 ? 'oz' : 'roka', back = q.side !== 0, side = q.side || (rand01(sh, lap, 95) < 0.5 ? 1 : -1), c = hopMid(line), k = D > c ? 0.5 * (reach - D) / (reach - c) : 1 - 0.5 * (D - front) / (c - front), tx = Math.cos(q.a), ty = Math.sin(q.a);
+    for (const line of transit().lines) { const front = line.kind === 'bus' ? TRANSIT.BUS_HL : TRAIN_LEN / 2, reach = hopReach(line), c = hopMid(line), G = hopGap(line);
+      for (const q of hopSpotsNear(line, x, y, r + GROVE.MAX + HOP_H)) {
+        const i = Math.floor(q.s / G), p0 = phaseAtS(line, q.s - reach), p1 = p0 + mod(phaseAtS(line, q.s - front) - p0, line.period);   // ekkor ér a jármű a hely elé / a helyhez
+        for (let n = 0; n < line.fleet; n++) {
+          const T = t + line.phase + line.offs[n], lap = Math.round((T - (p0 + p1) / 2) / line.period), u = T - lap * line.period, sh = strHash(line.id) + i * 131 + n * 17, w0 = rand01(sh, lap, 94), kind = w0 < 0.4 ? 'nyul' : w0 < 0.7 ? 'oz' : 'roka';
+          const back = q.side !== 0, side = q.side || (rand01(sh, lap, 95) < 0.5 ? 1 : -1), tx = Math.cos(q.a), ty = Math.sin(q.a), id = `${line.id}|${i}|${n}`;
           for (let m = 0; m < (kind === 'nyul' ? 2 : 1); m++) {   // a nyulak párban ugrálnak
-            const ZF = 6 * Math.PI, w = back ? Math.abs(2 * k - 1) : 2 * k - 1, dir = back && k < 0.5 ? -1 : 1, lat = side * (HOP_H * w + (back ? m * 26 : -m * 34)), al = kind === 'nyul' ? 14 * Math.sin(ZF * k + m) + m * 16 : 0, dl = 2 * HOP_H * side * dir, da = kind === 'nyul' ? 14 * ZF * Math.cos(ZF * k + m) : 0;
-            out.push({ id: `${line.id}|${i}|${n}|${m}|${lap}`, x: q.x - ty * lat + tx * al, y: q.y + tx * lat + ty * al, a: Math.atan2(dl * tx + da * ty, -dl * ty + da * tx), kind, moving: true, hop: kind === 'oz' ? Math.abs(Math.sin(Math.PI * k * 2 * HOP_H / 90)) : kind === 'nyul' ? 0.5 * Math.abs(Math.sin(ZF * 1.5 * k + m)) : 0, k, side, back, alpha: Math.min(1, k * 8, (1 - k) * 8), line, n });
+            const base = { id: `${id}|${m}|${lap}`, kind, moving: true, side, back, line, n }, ZF = 6 * Math.PI;
+            const at = (k) => { const w = back ? Math.abs(2 * k - 1) : 2 * k - 1, dir = back && k < 0.5 ? -1 : 1, lat = side * (HOP_H * w + (back ? m * 26 : -m * 34)), al = kind === 'nyul' ? 14 * Math.sin(ZF * k + m) + m * 16 : 0, dl = 2 * HOP_H * side * dir, da = kind === 'nyul' ? 14 * ZF * Math.cos(ZF * k + m) : 0; return { x: q.x - ty * lat + tx * al, y: q.y + tx * lat + ty * al, a: Math.atan2(dl * tx + da * ty, -dl * ty + da * tx) }; };
+            if (u > p0 && u < p1) {
+              const D = mod(q.s - transitAt(line, n, t).s, line.len), k = Math.max(0, Math.min(1, D > c ? 0.5 * (reach - D) / (reach - c) : 1 - 0.5 * (D - front) / (c - front)));
+              out.push({ ...base, ...at(k), hop: kind === 'oz' ? Math.abs(Math.sin(Math.PI * k * 2 * HOP_H / 90)) : kind === 'nyul' ? 0.5 * Math.abs(Math.sin(ZF * 1.5 * k + m)) : 0, k, alpha: 1, leg: 'at', step: k * 40 }); continue;
+            }
+            const inn = u <= p0, d = inn ? (p0 - u) * HOP_V_IN : (u - p1) * HOP_V_OUT, g = hopLeg(line, q, inn && !back ? -side : side); if (!g || d >= g.len) continue;
+            const e = at(inn ? 0 : 1), f = 1 - d / g.len, z = legAt(g, d, !inn), h = kind === 'oz' ? Math.abs(Math.sin(Math.PI * d / 90)) : kind === 'nyul' ? 0.5 * Math.abs(Math.sin(d / 26 + m)) : 0;
+            out.push({ ...base, ...z, x: z.x + (e.x - g.x0) * f, y: z.y + (e.y - g.y0) * f, hop: h, k: inn ? 0 : 1, leg: inn ? 'be' : 'ki', step: inn ? -d / 11 : 40 + d / 11 });
           }
         }
       } }
-    return out;
+    return out.filter((q) => Math.hypot(q.x - x, q.y - y) <= r + 100);
   }
   // a szerelvény kocsijai hátulról előre: [{ x, y, a, loco }] – mindegyik a sínen, a két forgóváza közti húr irányában
   function transitCars(line, k, t) {
@@ -2139,7 +2246,7 @@
     housesIn: isleHousesIn, treesIn: isleTreesIn, vehicleSlotsIn: isleVehicleSlotsIn, boatSlotsIn: isleBoatSlotsIn,
     inWater: isleInWater, nearestShore: isleNearestShore, signsIn: isleSignsIn, crossingsIn: isleCrossingsIn, lightsIn: isleLightsIn,
     terrainIn: isleTerrainIn, circlesIn: isleCirclesIn,
-    coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal: isleCrossingAnimal, lightState, dayInfo, seasonInfo,
+    coversDoor, silhouette, houseFeatures, farmyardOf, beach, inBay, inBeachSand, BEACH, ISO_X, ISO_Y, townName, spawnPoint, crossingAnimal: isleCrossingAnimal, crossingRun, grovesIn, lightState, dayInfo, seasonInfo,
     terrainAt: terrainOf, terrainCandidate: candidateOf, treeBlocksDoor, speedLimit, zebrasIn: isleZebrasIn, transit, transitAt, transitNext, transitCars, gatesIn, gateState, onTracks, TRANSIT, turnsIn, roadEnd, roundsIn, roundsOn, roundPath, animalSpot, transitAnimals,
     CAR_MODELS, CAR_COLORS, houseType, HOUSE_TYPES, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS,
   };

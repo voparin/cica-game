@@ -27,7 +27,7 @@ if (typeof global !== 'undefined') {
     get canvas() { return canvas; }, buildDrop, buildTake, get localDropped() { return localDropped; }, dropHere, takeItem, groundItems, hash32, rand01,
     onRoad, spawnPoint, housesIn, coversDoor, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS, HOUSE_TYPES, houseType, houseSign, pushOutOfRect,
     collideHouses, collideTerrain, collectObstacles, vehiclesIn, treesIn, collideTrees, TREE_R, treeBlocksDoor, animalFor, animalPose, animalsIn, BARK_RANGE,
-    get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficGhosts, crossingAnimalsIn, checkAnimalHits, setWorldClock,
+    get traffic() { return traffic; }, updateTraffic, checkTrafficHits, resetTraffic, trafficGhosts, crossingAnimalsIn, crossingRunsIn, checkAnimalHits, setWorldClock,
     clockFromSearch, get worldClock() { return worldClock; }, cycleClock, toggleTimeFreeze, loadTimeFreeze, timeButton,
     get timeFrozen() { return timeFrozen; }, nightState, nightLights, drawNight, resetNight, houseLit, NIGHT_MAX, skyHudText, draw,
     get camShake() { return camShake; }, animalHits, movedVehicles, setVehicleMoved, saveVehicles, loadVehicles, updateVehiclePhysics, VEH, VEH_BODY,

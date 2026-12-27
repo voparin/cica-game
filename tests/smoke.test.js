@@ -1355,7 +1355,7 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
     G.checkAnimalHits(0.016);
     const added = G.animalHits.size === 1;
     G.player.inHouse = { back: { x: v.x, y: v.y } };   // házban a checkAnimalHits korán visszatér: a takarításnak ez előtt kell lennie
-    G.setWorldClock(() => t + durOf(CV) + 1);
+    G.setWorldClock(() => t + 45);
     G.checkAnimalHits(0.016);
     const prunedInHouse = G.animalHits.size === 0;
     G.player.inHouse = null; G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; G.animalHits.clear();
@@ -1377,11 +1377,18 @@ check('HUD: a városban a bal felső sarokban a város neve (kiírva), a városo
       const e = drawnNear(base.x, base.y);
       res.push({ e, far: dist(e) - Math.hypot(base.x - v.x, base.y - v.y), shift: Math.hypot(e.wx - base.x, e.wy - base.y) });
     }
-    G.setWorldClock(() => t + durOf(CV) + 1); G.checkAnimalHits(0.016); const gone = G.animalHits.size === 0;   // az ablak után a bejegyzés kiesik
+    // nem tűnik el az út mellett: az átkelés vége után is szalad, folytonosan, és a ligetben (alpha → 0) lesz vége (ADR-0062)
+    const nth = G.crossingAnimalsIn(CV.x, CV.y, 200, t)[0].an.n; let prev = null, jump = 0, lastA = 1, longer = false;
+    for (let u = 0; u < 12; u += 0.05) { G.setWorldClock(() => t + u); const q = G.crossingRunsIn(CV.x, CV.y, 2000, t + u).find(o => o.c.id === CV.id && o.an.n === nth); if (!q) break; if (prev) jump = Math.max(jump, Math.hypot(q.an.x - prev.x, q.an.y - prev.y)); prev = q.an; lastA = q.an.alpha; if (Math.hypot(q.an.x - CV.x, q.an.y - CV.y) > 300) longer = true; }
+    // a valódi képkocka-sorrendben (takarítás + rajz): ha a megijedt állat egyszer beért a ligetbe, ugyanaz az átkelés nem jelenik meg újra
+    let was = null, lost = false, again = 0, back = 0;   // back: a legnagyobb elmozdulás két képkocka között (a visszaugrás itt látszik)
+    for (let u = 0; u < 45; u += 0.05) { G.setWorldClock(() => t + u); G.checkAnimalHits(0.05); const q = G.crossingRunsIn(CV.x, CV.y, 2000, t + u).find(o => o.c.id === CV.id && o.an.n === nth); if (q && lost) again++; if (q && was) back = Math.max(back, Math.hypot(q.an.x - was.x, q.an.y - was.y)); if (q) was = q.an; else if (was) lost = true; }
+    const smooth = longer && jump < 45 && lastA < 0.35 && lost && again === 0 && back < 45;
+    G.setWorldClock(() => t + 45); G.checkAnimalHits(0.016); const gone = G.animalHits.size === 0;   // a ligetben a bejegyzés kiesik
     G.animalHits.clear(); G.setWorldClock(() => t + 1.2);
     const unscared = drawnNear(v.x, v.y);
     G.player.riding = null; G.player.x = SP.x; G.player.y = SP.y; G.setWorldClock(() => Date.now() / 1000);
-    return !!e0 && e0.scared === true && res.every(r => r.e && r.e.scared === true && r.far > 1 && r.shift <= 260) && res[2].shift > res[0].shift && !!unscared && unscared.scared === false && gone && hitSpeed < 120;
+    return !!e0 && e0.scared === true && res.every(r => r.e && r.e.scared === true && r.far > 1 && r.shift <= 300) && res[2].shift > res[0].shift && !!unscared && unscared.scared === false && gone && smooth && hitSpeed < 120;
   })());
 }
 

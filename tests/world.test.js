@@ -1097,7 +1097,8 @@ resz(2, () => {
          console.log(`  (eltérés: ${k} ${x},${y},${r})`); return false; }
         continue;
       }
-      if (!eq(S[k](x, y, r), G[k](x, y, r).filter(kell[k]))) { console.log(`  (eltérés: ${k} ${x},${y},${r})`); return false; }
+      const ligetFa = k === 'treesIn' ? new Set(S.grovesIn(x, y, r).flatMap((g) => g.trees)) : null;   // a ligetek fái (ADR-0062) a generátor listáján felül vannak
+      if (!eq(ligetFa ? S[k](x, y, r).filter((t) => !ligetFa.has(t)) : S[k](x, y, r), G[k](x, y, r).filter(kell[k]))) { console.log(`  (eltérés: ${k} ${x},${y},${r})`); return false; }
     }
     const a = S.terrainIn(900, 900, 2500), b = G.terrainIn(900, 900, 2500);
     return FOLTOK.every((k) => eq(a[k], b[k])) && S.roadDist(900, 900).road === G.roadDist(900, 900).road;

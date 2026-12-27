@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.56.0 – 2026-12-27
+
+- Az úton és a sínen átrohanó állatok nem tűnnek el az út mellett: egy kis ligetből jönnek, átszaladnak, és a túloldali ligetben tűnnek el a fák között. Ha megijednek, gyorsabban szaladnak (ADR-0062).
+- Átszállás: a busz megvárja a vonatot, így a szembejövő vonat tényleg beér, mielőtt a busz elindulna. A 2-es buszvonalon három busz jár.
+
 ## 0.55.1 – 2026-12-27
 
 - PIZZÉRIA: igazi pizza készül. Előbb kinyújtod a TÉSZTÁT, rákened a SZÓSZT, rászórod a SAJTOT, aztán jönnek a feltétek (GOMBA, PARADICSOM, SZALÁMI, KUKORICA szeletekben).

@@ -528,6 +528,15 @@ function crossingAnimalsIn(cx, cy, r, t) {               // [{ c, an }] – az a
   for (const c of crossMemo.list) { const an = World.crossingAnimal(c, t); if (an) out.push({ c, an }); }
   return out;
 }
+// a teljes futás (ADR-0062: ligettől az úton át a túloldali ligetig); a megijedt állat FLEE_SPEED-del gyorsabban szalad, és a ligetben tűnik el: [{ c, an, scared }]
+const runMemo = { x: NaN, y: NaN, r: 0, list: [] };
+function crossingRunsIn(cx, cy, r, t) {
+  if (runMemo.x !== cx || runMemo.y !== cy || runMemo.r !== r) { runMemo.x = cx; runMemo.y = cy; runMemo.r = r; runMemo.list = World.crossingsIn(cx, cy, r + 1300); }   // a liget ≤ 1100 px-re van az úttól
+  const out = [];
+  for (const c of runMemo.list) for (const an of World.crossingRun(c, t, n => fleeBoost(c, n, t))) if (Math.hypot(an.x - cx, an.y - cy) <= r) out.push({ c, an, scared: animalHits.has(c.id + ':' + an.n) });
+  return out;
+}
+const fleeBoost = (c, n, t) => { const h = animalHits.get(c.id + ':' + n); return h ? FLEE_SPEED * Math.max(0, t - h.t0) : 0; };
 // a közlekedési lámpák listája helyenként memoizált (megosztott World-objektumok, nem módosítjuk); az állapotuk időfüggő, azt képkockánként számoljuk
 const lightMemo = { x: NaN, y: NaN, r: 0, list: [] };
 function lightsNear(cx, cy, r) {
@@ -538,8 +547,8 @@ function lightsNear(cx, cy, r) {
 }
 // enyhe ütközés: átkelésenként egyszer (kulcs: c.id + ':' + n) lassít és megrántja a kamerát; az állat megijed (csak a rajzban)
 const HIT_SPEED = 60, HIT_REACH = 20, HIT_SLOW = 0.4, SHAKE_T = 0.25, SHAKE_AMP = 5;
-const FLEE_SPEED = 220, FLEE_MAX = 250;                  // az ütött állat elszalad: a hit óta (mp) × sebesség, legfeljebb FLEE_MAX px-re (az átkelő merőlegese mentén)
-const animalHits = new Map();                            // kulcs → { c, n, t0 } – csak a még tartó átkelések (korlátos); t0 = a hit ideje (worldClock)
+const FLEE_SPEED = 220;                                  // az ütött állat ennyivel (px/mp) gyorsabban szalad tovább a ligetig
+const animalHits = new Map();                            // kulcs → { c, n, t0 } – csak a még futó állatok (korlátos); t0 = a hit ideje (worldClock)
 let camShake = 0;
 const shake = { x: 0, y: 0 };                            // a kamera additív eltolása (képernyő-px)
 function checkAnimalHits(dt) {
@@ -547,7 +556,7 @@ function checkAnimalHits(dt) {
   const f = camShake / SHAKE_T;                          // determinisztikus rezgés, lecsengő amplitúdóval
   shake.x = f > 0 ? Math.sin(time * 60) * SHAKE_AMP * f : 0; shake.y = f > 0 ? Math.cos(time * 47) * SHAKE_AMP * 0.5 * f : 0;
   const t = worldClock();
-  for (const [key, h] of animalHits) { const an = World.crossingAnimal(h.c, t); if (!an || an.n !== h.n) animalHits.delete(key); }   // a véget ért átkelések kiesnek (házban is: nincs korlátlan növekedés)
+  for (const [key, h] of animalHits) { if (!World.crossingRun(h.c, t).some(an => an.n === h.n)) animalHits.delete(key); }   // csak ha a rendes futás is véget ért: előbb törölve az állat visszaugrana az útra; így kiesnek (házban is: nincs korlátlan növekedés)
   if (player.inHouse) return;
   const v = player.riding;
   if (!v || !(Math.abs(v.speed || 0) >= HIT_SPEED)) return;   // gyalogosan / lassan nincs ütközés
@@ -3827,14 +3836,8 @@ function buildDrawList() {
     for (const p of l.poles) list.push({ type: 'lampa', wx: p.x, wy: p.y, axis: p.axis, state: st[p.axis], key: depthKey(p.x, p.y) });
   }
   for (const g of animalsIn(player.x, player.y, R)) list.push({ type: 'allat', wx: g.x, wy: g.y, a: g.a, kind: g.an.kind, color: g.an.color, onTree: g.onTree, barking: g.barking, key: depthKey(g.x, g.y) });
-  for (const { c, an } of crossingAnimalsIn(player.x, player.y, R, worldClock())) {   // átkelő vadak / tehenek
-    const hit = animalHits.get(c.id + ':' + an.n), scared = !!hit;
-    let wx = an.x, wy = an.y;
-    if (hit) {   // megijedt: tovább szalad az átkelő merőlegese mentén (abba az irányba, amerre ment), a hit óta növekvő, korlátos távolságra
-      const d = Math.min(FLEE_MAX, FLEE_SPEED * Math.max(0, lt - hit.t0)), s = an.side || 1;
-      wx += -Math.sin(c.a) * s * d; wy += Math.cos(c.a) * s * d;
-    }
-    list.push({ type: 'allat', wx, wy, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.k * (an.kind === 'tehen' ? 30 : 40) * (scared ? 2.2 : 1), key: depthKey(wx, wy) });
+  for (const { an, scared } of crossingRunsIn(player.x, player.y, R, lt)) {   // átkelő vadak / tehenek: a ligettől a túloldali ligetig
+    list.push({ type: 'allat', wx: an.x, wy: an.y, a: an.a, kind: an.kind, moving: true, hop: an.hop, scared, phase: an.step * (scared ? 2.2 : 1), alpha: an.alpha, key: depthKey(an.x, an.y) });
   }
   { const sm = cycleClock();
     for (const m of snowmenNear(player.x, player.y, R)) if (World.inIsland(m.x, m.y)) list.push({ type: 'hoember', wx: m.x, wy: m.y, s: m.s, melt: snowmanMelt(sm), grow: m.t0 == null ? 1 : Math.max(0, Math.min(1, (time - m.t0) / SNOWMAN_GROW)), key: depthKey(m.x, m.y) }); }
