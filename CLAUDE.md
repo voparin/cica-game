@@ -21,6 +21,7 @@ követi.
 | `zoo.js` | az állatkert (ADR-0045, 0055): `ZOO`, `zooLayout`, `drawZoo`, és a kifutó belső nézete: `PEN`, `enterPen`/`penAct`/`penNav`/`penTap`, `penLayout`, `penState`/`penMove`, `drawZooFriend`, `drawPenScene`; a game.js előtt töltődik |
 | `shops.js` | a saját boltok (ADR-0061): `BIZ`, `bizLayout`/`drawBizHall` (BOLTSOR), `bizOrder`/`bizStage` (rendelés és menete, tiszta), `bizPick`, `drawBizScene`; a zoo.js után töltődik |
 | `hair.js` | a fodrászat (ADR-0061): `HAIR_SVC` (szolgáltatás → szerszámok), `HAIR_SPOTS` (pontok a fejen), `hairOrder`/`hairStage` (tiszta), `hairWork`/`hairTo`/`hairTick` (a szerszám vezetése ujjal, egérrel, nyilakkal), `drawHairHead`; a shops.js után töltődik |
+| `playhouse.js` | a játszóház (ADR-0061): `playRoom` (a futó délután, csak futásidejű), `playTick`, `PLAY_NEED` (mit kérhet egy gyerek), `playStage` (a `bizStage` ága), `drawPlayRoom`/`drawPlayClose`; a hair.js után töltődik |
 | `bag.js` | a TÁSKÁM gomb és lap (ADR-0060): `bagSections`, `bagWatch`, `drawBagFx`, `bagKey`; a help.js után, a game.js előtt töltődik |
 | `help.js` | a súgó (ADR-0059): a ❓ gomb és a panel (DOM), `helpNow`, `HELP_PLACES`, `helpControls`, `GAME_VERSION`; a game.js előtt töltődik |
 | `rounds.js` | a körforgalmak (ADR-0057) rajza (`drawRound`, `drawFountain`, `drawStatue`, `pushRoundItems`, `rideRounds`), szilárd részei (`roundSolids`, `roundBlocked`) és a koppintásos út a kör körül (`roundDetour`, `roundGoal`); a game.js előtt töltődik |
@@ -286,7 +287,7 @@ Apró, kódot nem érintő változtatásnál (dokumentáció, szöveg) a review 
 Függőség nélkül, Node 22+:
 
 ```
-node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check hair.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
+node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check hair.js && node --check playhouse.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check server.js
 node tests/world.test.js
 node tests/traffic.test.js
 node tests/transit.test.js

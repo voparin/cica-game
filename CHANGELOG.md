@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.60.0 – 2026-12-27
+
+- Új üzlet a BOLTSOR-on: JÁTSZÓHÁZ. A szülők behozzák a babákat és a kiscsoportosokat. Az első kettő magában játszik, a harmadiknál bemész a terembe, és vigyázol rájuk. Aki piros körben van, ahhoz oda kell menni: éhes, szomjas, álmos, a gumikacsáját vagy a cumiját keresi, felmászott a kockatoronyra, vagy beszorult az alagútba. Egy idő múlva jönnek a szülők, és gyerekenként 100 Ft-ot fizetnek.
+
 ## 0.59.0 – 2026-12-27
 
 - Új üzlet a BOLTSOR-on: FODRÁSZAT. A vendég beül a székbe, és elmondja, mit szeretne: hajmosást, hajvágást, copfot, szakállvágást, kopasz fejet vagy szép frizurát. Kiválasztod a szerszámot, és te viszed végig a fején, ujjal, egérrel vagy a nyilakkal. Közben habosodik, hullik vagy göndörödik a haja, és a tükörben is látszik.

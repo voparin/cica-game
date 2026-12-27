@@ -1883,7 +1883,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   const tracker = makeTapTracker();
   const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
   let mouseIn = false, curT = 0;                         // az egér a táskagombon nyomódott-e le; a mutató rejtve van, mozgatáskor rövid időre előjön
-  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 : !!bagBox && inBox(bagBox, p.x, p.y));   // a táskagomb, a saját boltban a gombok
+  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) : !!bagBox && inBox(bagBox, p.x, p.y));   // a táskagomb, a saját boltban a gombok
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || !canvas.style || mapOpen || player.ride) return;   // a térkép és az utazás maga állítja a mutatót
     canvas.style.cursor = onBag(pos(e)) ? 'pointer' : 'default';
@@ -2447,7 +2447,7 @@ function updateInterior(dt) {
     if (player.eating.t >= EAT_TIME) { eatHeld(); player.eating = null; standUp(); }
     return;
   }
-  if (player.shop) { navClear(); bizTick(); hairTick(); return; }    // a saját boltban a pult mögött állunk
+  if (player.shop) { navClear(); bizTick(); hairTick(); playTick(); return; }    // a saját boltban a pult mögött állunk
   if (player.pen) { navClear(); return; }                // a kifutóban nem sétálunk: a nyíl a láda / állat / kapu közt lép
   if (player.salonOpen) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeSalon(); else return; }   // a szalon-panelnél áll a játékos
   if (player.list) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeList(); else return; }   // a kosár-panelnél áll a játékos; oldalra lépés / koppintás bezárja
