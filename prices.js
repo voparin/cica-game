@@ -5,7 +5,7 @@
 // Ami nincs benne, az az alapár (bizPrice / bizPay, shops.js). Mentés a boltokkal együtt: packBiz `arak` mezője, [open | null, pay | null] párok.
 // A lap a SZÜLŐI MENÜ BOLTSOR lapja (cheat.js, ADR-0065): priceFill.
 const PRICE_LIM = Object.freeze({ open: Object.freeze({ min: 0, max: 50000, step: 100 }), pay: Object.freeze({ min: 10, max: 5000, step: 10 }) });
-const PRICE_UNIT = Object.freeze({ fagyizo: '1 GOMBÓC / JÉGKRÉM', jatszohaz: '1 GYEREK', rendelo: '1 BETEG', fabrika: '1 DARAB' });   // a többi: 1 VEVŐ
+const PRICE_UNIT = Object.freeze({ fagyizo: '1 GOMBÓC / JÉGKRÉM', jatszohaz: '1 GYEREK', rendelo: '1 BETEG', fabrika: '1 DARAB', konyves: '1 KÖNYV' });   // a többi: 1 VEVŐ
 const bizSet = {};
 const priceOwn = (id, k) => (hasOwn(bizSet, id) && bizSet[id][k] !== undefined ? bizSet[id][k] : null);
 const priceFit = (k, v) => Math.max(PRICE_LIM[k].min, Math.min(PRICE_LIM[k].max, Math.round(v / 5) * 5));   // 5 Ft-ra kerekítve (a legkisebb érme), a határok közé

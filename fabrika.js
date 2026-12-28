@@ -115,10 +115,10 @@ function drawFabShelf(x, y, w, h) {                      // a polc hat hellyel
   for (let r = 0; r < 2; r++) { ctx.fillStyle = '#a0703f'; ctx.fillRect(x, y + 5 + (r + 1) * ch - 6, w, 6); }
   for (let i = 0; i < FAB_MAX; i++) { const q = fab.shelf[i], cx = x + 5 + (i % 3 + 0.5) * cw, by = y + 5 + (Math.floor(i / 3) + 1) * ch - 7; if (q) drawFabPiece(q.f, q.c, cx, by, u); else bizEl(cx, by - 2, Math.min(cw, ch) * 0.2, 2, 'rgba(120,80,40,0.25)'); }
 }
-function drawFabWindow(s, V) {                           // ablak: reggel felkel a nap, délután magasan jár
+function drawFabWindow(s, V, am0) {                         // ablak: reggel felkel a nap, délután magasan jár
   const am = s.o.day !== 'delutan', r = Math.min(H * 0.13, W * 0.075), x = V.cust.x, y = 62 + r, q = Math.min(1, (time - s.t0) / 1.5); ctx.save(); ctx.fillStyle = '#8a5a34'; ctx.fillRect(x - r - 5, y - r - 5, 2 * r + 10, 2 * r + 10); ctx.beginPath(); ctx.rect(x - r, y - r, 2 * r, 2 * r); ctx.clip();
   ctx.fillStyle = am ? '#ffe0c0' : '#8fd0f5'; ctx.fillRect(x - r, y - r, 2 * r, 2 * r); bizEl(x + (am ? -r * 0.3 : r * 0.35), am ? y + r * (1.1 - q * 0.75) : y - r * 0.4, r * 0.32, r * 0.32, am ? '#ff9f43' : '#ffd23a'); bizEl(x, y + r * 1.05, r * 1.5, r * 0.45, '#7fbf5a'); ctx.restore();
-  ctx.fillStyle = '#8a5a34'; ctx.fillRect(x - 2, y - r, 4, 2 * r); if (am) bizText('REGGEL', x, y + r + 24, 16, 2 * r + 30, '#5a3a20');
+  ctx.fillStyle = '#8a5a34'; ctx.fillRect(x - 2, y - r, 4, 2 * r); if (am) bizText(am0, x, y + r + 24, 16, 2 * r + 30, '#5a3a20');
 }
 function drawFabLeft(s, V) {                             // reggel, a vevő helyén: a polc, és hogy mennyi kell még a nyitáshoz
   const B = V.bubble, n = fab.shelf.length, h = B.h - 26; drawFabShelf(B.x, B.y, B.w, h); bizText(n >= FAB_MAX ? 'TELE A POLC!' : n >= FAB_MIN ? 'MÁR NYITHATSZ!' : `MÉG ${FAB_MIN - n} KELL A NYITÁSHOZ`, B.x + B.w / 2, B.y + h + 20, 17, B.w, n >= FAB_MIN ? '#2f6b3a' : '#5a3a20');

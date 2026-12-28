@@ -17,8 +17,9 @@ const BIZ = Object.freeze([
   { id: 'jatszohaz', icon: '🧸', label: 'JÁTSZÓHÁZ', color: '#4a9ad8', fresh: [], pay: 100 },   // playhouse.js; gyerekenként
   { id: 'rendelo', icon: '🏥', label: 'RENDELŐ', color: '#d9534a', fresh: [], pay: 80 },   // clinic.js
   { id: 'fabrika', icon: '🔨', label: 'FABRIKA', color: '#b5793a', fresh: [], pay: 100 },   // fabrika.js
+  { id: 'konyves', icon: '📚', label: 'KÖNYVESBOLT', color: '#2f7fb0', fresh: [], pay: 80 },   // konyv.js; darabonként
 ]);
-const BIZ_PRICE = Object.freeze([200, 500, 900, 1400, 2000, 2700, 3500, 4500, 5500, 6500, 7500]);   // az 1., 2., … bolt ára (mindegy, melyiket nyitja előbb)
+const BIZ_PRICE = Object.freeze([200, 500, 900, 1400, 2000, 2700, 3500, 4500, 5500, 6500, 7500, 8500]);   // az 1., 2., … bolt ára (mindegy, melyiket nyitja előbb)
 const BIZ_STARS = Object.freeze([5, 15, 30]);                   // ennyi ❤️-nél új dísz kerül a boltba, és (az első kettőnél) kicsit nagyobb a rendelés
 const BIZ_PAY = 40, BIZ_WISH = 10, BIZ_DONE_T = 2.4, BIZ_OVEN_T = 2.8, BIZ_TAP_T = 0.35, BIZ_REACH = 44, BIZ_MAX = 99999;
 const bizOwn = {};
@@ -32,18 +33,18 @@ function cleanBiz(o) {                                   // tisztított betölt�
   const out = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const b of BIZ) if (hasOwn(o, b.id) && Number.isSafeInteger(o[b.id]) && o[b.id] >= 0) out[b.id] = Math.min(o[b.id], BIZ_MAX);
   return out;
 }
-function packBiz() { const o = { ...bizOwn }, arak = packPrices(); if (fab.shelf.length) o.polc = packFab(); if (arak) o.arak = arak; return o; }   // a mentett alak: a szívek, a FABRIKA polca és az átírt árak
-function applyBiz(o) { playRoom = null; applyPrices(o && typeof o === 'object' ? o.arak : null); fab = cleanFab(o && typeof o === 'object' ? o.polc : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); }
+function packBiz() { const o = { ...bizOwn }, arak = packPrices(); if (fab.shelf.length) o.polc = packFab(); if (konyv.shelf.length) o.konyv = packKonyv(); if (arak) o.arak = arak; return o; }   // a mentett alak: a szívek, a FABRIKA és a KÖNYVESBOLT polca és az átírt árak
+function applyBiz(o) { playRoom = null; applyPrices(o && typeof o === 'object' ? o.arak : null); fab = cleanFab(o && typeof o === 'object' ? o.polc : null); konyv = cleanKonyv(o && typeof o === 'object' ? o.konyv : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); }
 function openBiz(id) {                                   // egy bolt megnyitása: { ok, msg }
   const b = bizOf(id), price = bizPrice(id); if (!b || bizHas(id)) return { ok: false, msg: '' };
   if (!(player.money >= price)) return { ok: false, msg: `GYŰJTS MÉG ${price - player.money} Ft-OT` };
   player.money -= price; bizOwn[id] = 0; saveEconomy(); return { ok: true, msg: `KINYITOTT: ${b.label}!` };
 }
 
-// ---- a BOLTSOR belseje: hat üzlet fent, öt lent, egy elrendezés-forrásból (rajz, E, súgó) ----
+// ---- a BOLTSOR belseje: hat üzlet fent, hat lent, egy elrendezés-forrásból (rajz, E, súgó) ----
 function bizLayout(rw, rh) {
   const cw = (rw - 20) / 6, w = Math.min(190, cw - 8), h = rh * 0.3;
-  return { units: BIZ.map((b, i) => ({ id: b.id, x: 10 + cw * (i < 6 ? i + 0.5 : i - 5), y: rh * (i < 6 ? 0.22 : 0.66), w, h })), exit: { x: rw / 2, y: rh - 10 } };
+  return { units: BIZ.map((b, i) => ({ id: b.id, x: 10 + cw * (i % 6 + 0.5), y: rh * (i < 6 ? 0.22 : 0.66), w, h })), exit: { x: rw / 2, y: rh - 10 } };
 }
 function bizTarget(r, px, py) {                          // a legközelebbi üzlet, ha elég közel van
   let best = null; for (const z of bizLayout(r.rw, r.rh).units) { const d = edgeDist(z, px, py); if (d <= BIZ_REACH && (!best || d < best.d)) best = { id: z.id, d }; }
@@ -101,7 +102,7 @@ function bizOrder(id, n) {                               // az n. vevő (n = az 
   if (id === 'allatorvos') return { ...o, pet: BIZ_PETS[n % BIZ_PETS.length], hurt: mix(BIZ_SPOT, 3).slice(0, lv ? 2 : 1) };
   if (id === 'pizzeria') { const need = {}; mix(BIZ_PIZZA, 3).slice(0, lv ? 3 : 2).forEach((k, i) => { need[k] = 1 + Math.floor(rnd(10 + i) * (lv > 1 ? 4 : 3)); }); return { ...o, need }; }
   if (id === 'burgeres') { const mid = ['HUS', ...mix(BIZ_BURGER.slice(1), 3).slice(0, 1 + lv)]; return { ...o, stack: ['ALJA', ...mix(mid, 20), 'TETO'] }; }
-  if (id === 'fodrasz') return hairOrder(o, n, s); if (id === 'jatszohaz') return o; if (id === 'rendelo') return clinicOrder(o, n, s); if (id === 'fabrika') return fabOrder(o, n, s);
+  if (id === 'fodrasz') return hairOrder(o, n, s); if (id === 'jatszohaz') return o; if (id === 'rendelo') return clinicOrder(o, n, s); if (id === 'fabrika') return fabOrder(o, n, s); if (id === 'konyves') return konyvOrder(o, n, s);
   if (id === 'menhely') {                                // kilenc vevőnként mind a kilenc állat sorra kerül; négy gomb közt kell megtalálni; öt szívtől mindkét holmit kérik
     const turn = Math.floor(n / 9), round = (q) => BIZ_ADOPT_KEYS.map((k, i) => [rand01(q + 1, s + i, 612), k]).sort((a, b) => a[0] - b[0]).map((e) => e[1]), seq = round(turn);
     if (turn && round(turn - 1)[8] === seq[0]) [seq[0], seq[1]] = [seq[1], seq[0]];   // két egymás utáni vevő ne kérje ugyanazt az állatot
@@ -130,7 +131,7 @@ function bizStage(o, got) {
   }
   if (o.id === 'pizzeria') { if (g < BIZ_BASE.length) return { ask: BIZ_BASE_ASK[g], opts: BIZ_BASE, ok: [BIZ_BASE[g]] }; if (got.includes('SUTO')) return end; const left = bizLeft(o.need, got); return { ask: left.length ? 'TEDD RÁ, AMIT KÉR!' : 'MEHET A KEMENCÉBE!', opts: [...BIZ_PIZZA, 'SUTO'], ok: left.length ? left : ['SUTO'] }; }
   if (o.id === 'burgeres') return g < o.stack.length ? { ask: g ? 'MI JÖN RÁ?' : 'ALULRÓL KEZDJÜK!', opts: BIZ_STACK, ok: [o.stack[g]] } : end;
-  if (o.id === 'fodrasz') return hairStage(o, got); if (o.id === 'jatszohaz') return playStage(); if (o.id === 'rendelo') return clinicStage(o, got); if (o.id === 'fabrika') return fabStage(o, got);
+  if (o.id === 'fodrasz') return hairStage(o, got); if (o.id === 'jatszohaz') return playStage(); if (o.id === 'rendelo') return clinicStage(o, got); if (o.id === 'fabrika') return fabStage(o, got); if (o.id === 'konyves') return konyvStage(o, got);
   if (o.id === 'menhely') {
     if (!g) return { ask: 'MELYIK ÁLLATOT KÉRI?', opts: o.pets, ok: [o.adopt] };
     const left = o.want.filter((k) => !got.includes(k)); return left.length ? { ask: g > 1 ? 'MIT KÉR MÉG HOZZÁ?' : 'MIT KÉR HOZZÁ?', opts: o.things, ok: left } : { ...end, ask: 'MEHET AZ ÚJ OTTHONÁBA!' };
@@ -159,7 +160,7 @@ function bizTick() { const s = player.shop; if (s && s.doneT > -Infinity && time
 function bizPick(k) {                                    // egy gomb megnyomása; igaz, ha jó volt
   const s = player.shop; if (!s || bizBusy(s) || bizSoon(s)) return false; if (s.id === 'jatszohaz') return playPick(k); bizTick(); if (s.cash) return s.doneT > -Infinity ? false : cashPick(s, k);
   const st = bizStage(s.o, s.got);
-  if (s.id === 'fabrika' && st.ok.includes(k) && fabAct(s, k)) return true;
+  if (s.id === 'fabrika' && st.ok.includes(k) && fabAct(s, k)) return true; if (s.id === 'konyves' && st.ok.includes(k) && konyvAct(s, k)) return true;
   if (st.end) { if (k === 'FRISS' ? !bizFresh(s.id) : !st.ok.includes(k)) return false; const food = k === 'FRISS' ? bizFresh(s.id) : ''; if (!cashStart(s, food)) bizServe(food); return true; }
   if (!st.ok.includes(k)) { learnMiss(s); return false; }
   s.miss = 0; const old = st.opts, w0 = k === 'KESZ' ? s.work : null; s.got.push(k); s.okT = time; s.badT = -Infinity; if (k === 'SUTO') s.ovenT = time; if (hairWork(s)) { hairStart(s, hairWork(s)); if (w0) Object.assign(s.work, { x: w0.x, y: w0.y, on: w0.on, pid: w0.pid }); }   // szerszám után rögtön szerszám: a lent tartott ujj viszi tovább
@@ -173,7 +174,7 @@ function bizSum(s, food) {                              // mennyit fizet ez a ve
 function bizServe(food) {
   const s = player.shop; if (food && !takeCarried(food)) food = '';
   s.like = s.id === 'cukraszda' && s.got.includes(s.o.wish); s.pay = bizSum(s, food); if (learnOn(s)) learnDone(s.cash ? 'penztar' : s.id, s.err);
-  player.money = Math.min(MONEY_MAX, player.money + s.pay); if (s.id === 'fabrika') fabSold(s); const a = bizLevel(bizOwn[s.id]); bizOwn[s.id] = Math.min(BIZ_MAX, bizOwn[s.id] + 1);
+  player.money = Math.min(MONEY_MAX, player.money + s.pay); if (s.id === 'fabrika') fabSold(s); if (s.id === 'konyves') konyvSold(s); const a = bizLevel(bizOwn[s.id]); bizOwn[s.id] = Math.min(BIZ_MAX, bizOwn[s.id] + 1);
   s.deco = bizLevel(bizOwn[s.id]) > a; s.food = food; s.doneT = time; s.sel = 0; saveEconomy();
 }
 function bizConfirm() { const s = player.shop, L = bizOpts(s); if (hairWork(s)) return; if (playFree(s)) { playUse(); return; } if (s.sel >= L.length) { leaveBiz(); return; } bizPick(L[s.sel]); }
@@ -292,6 +293,7 @@ function drawBizWish(s, B, f, dark) {                    // a gazdi mondja: elő
 }
 function drawBizThing(k, x, y, s) {                      // egy gomb / kellék képe, kb. s × s
   const T = bizThing(k); if (T[0]) { bizEmoji(T[0], x, y, s * 0.8); return; }
+  if (drawKonyvThing(k, x, y, s * 0.96)) return;
   if (drawClinicTool(k, x, y, s * 0.9) || drawFabThing(k, x, y, s * 0.9)) return;
   if (k === 'KACSA' || k === 'CUMI') { drawPlayThing(k, x, y, s * 0.9); return; }
   if (HAIR_TOOLS.includes(k) || k === 'TUKOR') { drawHairTool(k, x, y, s * 0.9); return; }
@@ -414,7 +416,7 @@ function drawBizIce(o, got, x, y, u) {                   // amennyi már kész: 
 function drawBizProduct(s, x, y, u) {
   const o = s.o, done = s.doneT > -Infinity, ov = (time - s.ovenT) / BIZ_OVEN_T; if (drawLearnProduct(s, x, y, u)) return;
   if (s.id === 'cukraszda') drawBizCake(s.got, x, y, u); else if (s.id === 'allatorvos') drawBizPet(o, s.got, x, y, u, done);
-  else if (s.id === 'pizzeria') drawBizPizza(s.got, x, y, u, ov >= 0 && ov < 1 ? ov : -1, s.got.length === 1 ? Math.min(1, (time - s.okT) / 0.45) : 1); else if (s.id === 'viragbolt') drawBizBouquet(o, s.got, x, y, u); else if (s.id === 'fagyizo') drawBizIce(o, s.got, x, y, u); else if (s.id === 'fodrasz') drawHairGuest(s, x, y, u); else if (s.id === 'rendelo') drawClinicGuest(s, x, y, u); else if (s.id === 'fabrika') drawFabProduct(s, x, y, u); else if (s.id === 'menhely') drawBizShelter(s, x, y, u, done);
+  else if (s.id === 'pizzeria') drawBizPizza(s.got, x, y, u, ov >= 0 && ov < 1 ? ov : -1, s.got.length === 1 ? Math.min(1, (time - s.okT) / 0.45) : 1); else if (s.id === 'viragbolt') drawBizBouquet(o, s.got, x, y, u); else if (s.id === 'fagyizo') drawBizIce(o, s.got, x, y, u); else if (s.id === 'fodrasz') drawHairGuest(s, x, y, u); else if (s.id === 'rendelo') drawClinicGuest(s, x, y, u); else if (s.id === 'fabrika') drawFabProduct(s, x, y, u); else if (s.id === 'konyves') drawKonyvProduct(s, x, y, u); else if (s.id === 'menhely') drawBizShelter(s, x, y, u, done);
   else { bizEl(x, y, 44 * u, 7 * u, '#ffffff'); drawBizBurger(s.got, x, y - 2 * u, u); }
 }
 function drawBizBubble(s, B) {                           // a vevő buborékja: képpel mutatja, mit kér; ami már megvan, ✔-t kap
@@ -423,6 +425,7 @@ function drawBizBubble(s, B) {                           // a vevő buborékja: 
   ctx.beginPath(); ctx.moveTo(tx, B.y + B.h * 0.45); ctx.lineTo(tip, B.y + B.h * 0.62); ctx.lineTo(tx, B.y + B.h * 0.66); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillRect(B.x, B.y, B.w, B.h); ctx.strokeRect(B.x, B.y, B.w, B.h); ctx.fillRect(R ? B.x + B.w - 4 : B.x, B.y + B.h * 0.46, 4, B.h * 0.19);
   if (s.cash && s.doneT === -Infinity) { drawLearnBubble(s, B, Math.max(11, Math.min(18, B.h * 0.15)), '#3a2c20'); return; }   // a pénztárnál minden boltban a pénz látszik
   if (o.form) { drawFabWish(s, B); return; }
+  if (o.book) { drawKonyvWish(s, B); return; }
   const cy = B.y + B.h / 2, dark = '#3a2c20', f = Math.max(11, Math.min(18, B.h * 0.15));
   if (s.doneT > -Infinity) { bizEmoji(s.like ? '😍' : '😊', x, cy - f * 0.7, Math.min(B.h * 0.5, B.w * 0.5)); bizText(s.id === 'allatorvos' || s.id === 'rendelo' ? 'KÖSZÖNÖM, DOKI!' : s.like ? 'PONT ILYET AKARTAM!' : s.id === 'menhely' ? 'SZERETNI FOGOM!' : s.id === 'fodrasz' ? 'DE JÓL NÉZEK KI!' : 'KÖSZÖNÖM!', x, B.y + B.h - 8, f, B.w - 10, dark); return; }
   if (drawLearnBubble(s, B, f, dark)) return;
@@ -473,11 +476,11 @@ function drawBizScene() {
   if (lv >= 3) bizEmoji('🏆', W * 0.93, V.cy - 24, 40);
   const room = playInRoom(s); if (room) drawPlayRoom(s, playRoom); else if (s.id === 'jatszohaz') drawPlayClose(s, playRoom, V); else {
   const come = Math.min(1, (time - s.t0) / 0.5), leave = done ? Math.max(0, (u - 0.75) * 4) : 0, C = V.cust, cx = C.x - (1 - come + leave) * W * 0.3;   // a vevő besétál, a végén kimegy
-  const am = s.o.day === 'reggel'; if (s.id === 'fabrika') drawFabWindow(s, V);   // a FABRIKÁBAN reggel nincs vevő: a polc látszik
-  if (am) drawFabLeft(s, V); else if (s.id === 'fodrasz') drawHairMirror(s, V); else if (s.id === 'rendelo') drawClinicCard(s, V);
+  const am = s.o.day === 'reggel'; if (s.id === 'fabrika') drawFabWindow(s, V, 'REGGEL'); else if (s.id === 'konyves') drawFabWindow(s, V, 'DÉLELŐTT');   // ilyenkor nincs vevő: a polc látszik
+  if (am) (s.id === 'konyves' ? drawKonyvLeft : drawFabLeft)(s, V); else if (s.id === 'fodrasz') drawHairMirror(s, V); else if (s.id === 'rendelo') drawClinicCard(s, V);
   else { ctx.save(); ctx.translate(cx, V.cy + H * 0.06 + (done ? -Math.abs(Math.sin(time * 7)) * H * 0.02 : 0)); ctx.scale(C.k, C.k); drawBizGuest(s.o, done); ctx.restore(); }
   ctx.fillStyle = '#b98552'; ctx.fillRect(0, V.cy, W, H - V.cy); ctx.fillStyle = '#d9a56c'; ctx.fillRect(0, V.cy, W, Math.max(8, H * 0.035)); ctx.fillStyle = '#a0703f'; for (let x = 0; x < W; x += 90) ctx.fillRect(x, V.cy + H * 0.05, 3, H);   // pult
-  if (!am && come >= 1 && !leave) drawBizBubble(s, s.cash || s.o.task || s.o.adopt || s.o.svc || s.o.care || s.o.form ? bizWide(V) : V.bubble);
+  if (!am && come >= 1 && !leave) drawBizBubble(s, s.cash || s.o.task || s.o.adopt || s.o.svc || s.o.care || s.o.form || s.o.book ? bizWide(V) : V.bubble);
   const I = V.item, pop = time - s.okT < 0.25 ? 1 + 0.08 * Math.sin((time - s.okT) / 0.25 * Math.PI) : 1; drawBizProduct(s, I.x, I.y, I.s / 104 * pop);
   if (done) {                                            // siker: szívek, pénz
     for (let i = 0; i < 9; i++) { const v = Math.min(1, u * 1.3 + (i % 3) * 0.1); ctx.globalAlpha = Math.max(0, 1 - v); bizEmoji(i % 3 ? '❤️' : '⭐', I.x + (i - 4) * I.s * 0.13, I.y - I.s * (0.3 + v * 0.6), 24); } ctx.globalAlpha = 1;
@@ -492,7 +495,7 @@ function drawBizScene() {
     const q = V.btn[i], on = s.sel === i, hint = bad && learnHint(s) && st.ok.includes(k) && Math.floor(time * 5) % 2 === 0; ctx.globalAlpha = wait ? 0.45 : 1;
     ctx.fillStyle = hint ? '#9ff0a8' : k === 'FRISS' ? '#fff0b0' : '#fffaf0'; ctx.fillRect(q.x, q.y, q.w, q.h); ctx.strokeStyle = hint ? '#1f8a3a' : on ? '#c7563f' : '#8a6a48'; ctx.lineWidth = hint || on ? 5 : 2; ctx.strokeRect(q.x, q.y, q.w, q.h);
     const sz = Math.min(q.w * 0.8, q.h - 28); if (k === 'FRISS') { drawWare(fresh, q.x + q.w / 2, q.y + 6 + sz / 2, sz * 0.8); bizText(`⭐ FRISS +${bizBonus(fresh)} Ft`, q.x + q.w / 2, q.y + q.h - 8, 14, q.w - 8, '#3a2c20'); }
-    else { const T = bizThing(k)[1].split(' '), two = T.length > 1 && q.w < 140; if (!drawLearnThing(k, q.x + q.w / 2, q.y + (T[0] ? 6 : 14) + sz / 2, sz, s.o)) drawBizThing(k, q.x + q.w / 2, q.y + 6 + (sz - (two ? 12 : 0)) / 2, sz - (two ? 12 : 0)); (two ? [T[0], T.slice(1).join(' ')] : [T.join(' ')]).forEach((t, j, A) => bizText(t, q.x + q.w / 2, q.y + q.h - 8 - (A.length - 1 - j) * 13, 14, q.w - 8, '#3a2c20')); }
+    else { const T = bizWords(k, q.w), two = T.length > 1 && q.w < 140; if (!drawLearnThing(k, q.x + q.w / 2, q.y + (T[0] ? 6 : 14) + sz / 2, sz, s.o)) drawBizThing(k, q.x + q.w / 2, q.y + 6 + (sz - (two ? 12 : 0)) / 2, sz - (two ? 12 : 0)); (two ? [T[0], T.slice(1).join(' ')] : [T.join(' ')]).forEach((t, j, A) => bizText(t, q.x + q.w / 2, q.y + q.h - 8 - (A.length - 1 - j) * 13, 14, q.w - 8, '#3a2c20')); }
   });
   ctx.globalAlpha = 1; const E = V.exit, out = s.sel >= L.length && !hairWork(s) && !playFree(s); ctx.fillStyle = '#c7563f'; ctx.fillRect(E.x, E.y, E.w, E.h); ctx.strokeStyle = out ? '#ffffff' : '#7a2f20'; ctx.lineWidth = out ? 5 : 2; ctx.strokeRect(E.x, E.y, E.w, E.h); bizText('🚪 KI', E.x + E.w / 2, E.y + 29, 18, E.w - 8);
   const h = V.head; ctx.fillStyle = 'rgba(20,16,12,0.82)'; ctx.fillRect(h.x, h.y, h.w, h.h); bizText(`${b.label}   ❤️ ${hearts}   💰 ${player.money} Ft`, h.x + h.w / 2, h.y + 29, 18, h.w - 14); ctx.textAlign = 'left'; ctx.lineCap = 'butt';

@@ -41,6 +41,7 @@ if (typeof global !== 'undefined') {
     drawHomeDetails, drawRoofFeatures, DOOR_W, DOOR_H, windowSlots, gateSlot, drawWallDetails, updateTracks, drawTracks, resetTracks, trackCount,
     initBagUi, packCells, bagOpen, openBag, closeBag, bagUi, bagCount, bagSections, bagTap, bagWatch, bagReset, drawBagFx, moneyPieces, slotList, thingLabel, bagIcon, bagButton: () => bagBox, bagFx: () => bagFx, get ctx() { return ctx; },
     FAB_FORM, FAB_THEME, FAB_PAINT, FAB_IN, fabIn, fabCut, fabLine, cleanFab, packFab, packBiz, fabSpots, drawFabPiece, get fab() { return fab; },
+    KONYV_TYPE, KONYV_COLOR, KONYV_ASK, KONYV_PICK, KONYV_GROUP, cleanKonyv, packKonyv, drawKonyv, drawKonyvPage, konyvKey, get konyv() { return konyv; },
     RENT_HORSE, HORSE_RENT, STABLE_HORSES, stableLayout, stableTarget, rentHorse, returnHorse, returnAtDoor, rentedHorse, stallEmpty, stableTick, signFor,
     PRICE_LIM, bizSet, bizPay, priceNow, priceOwn, setPrice, stepPrice, resetPrices, packPrices,
     drawSchoolPanel, standUp, learn, LEARN_LETTERS, LEARN_TASKS, LEARN_NAMES, learnOrder, learnStage, learnDone, learnKnows, learnNames, cleanLearn, packLearn, applyLearn, setLearn, cashNew, cashStage, bizNow, bizThing, schoolWords,

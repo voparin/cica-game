@@ -99,13 +99,13 @@ function cashPick(s, k) {                                // egy gomb a pénztár
 }
 const learnOn = (s) => !!(s.cash || s.o.task);           // most feladat megy
 function learnMiss(s) { s.badT = time; s.miss++; s.err++; }
-const learnHint = (s) => !learnOn(s) || s.miss >= 2;     // villoghat-e a jó gomb: feladatnál csak a második hiba után
+const learnHint = (s) => !(learnOn(s) || bizNow(s).think) || s.miss >= 2;     // villoghat-e a jó gomb: feladatnál (és a könyvbe írt számolásnál, szónál) csak a második hiba után
 
 // ---- rajz ----
 function learnThing(k) {                                 // a feladatok gombjai: [ikon, SZÓ], mint a BIZ_THING; a többi gombnál null
   if (k === 'JEGYZEM') return ['👀', 'MEGJEGYEZTEM']; return /^([NC]\d+|B\d|K\d|L.)$/.test(k) ? ['', ''] : null;
 }
-const bizThing = (k) => (hasOwn(BIZ_THING, k) ? BIZ_THING[k] : learnThing(k));
+const bizThing = (k) => (hasOwn(BIZ_THING, k) ? BIZ_THING[k] : konyvThing(k) || learnThing(k));
 function learnSay(k, o) { return k[0] === 'B' ? `${+k.slice(1) + 1}. BURGER` : k[0] === 'K' ? `${o.alts[+k.slice(1)]} TORTÁJA` : k[0] === 'C' ? `${k.slice(1)} Ft` : k.slice(1); }   // a súgónak
 function drawCoin(v, x, y, r) { bizEl(x, y, r, r, '#a87a1e'); bizEl(x, y, r * 0.86, r * 0.86, v >= 100 ? '#f0d890' : v >= 50 ? '#d5dae2' : '#e6b64a'); bizText(String(v), x, y + r * 0.34, Math.max(9, Math.round(r * 0.95)), r * 1.6, '#4a3610'); }
 function drawCoins(L, B) {                               // érmék sorokban, ötösével: könnyebb megszámolni
@@ -166,5 +166,5 @@ function learnFill(U) {
   U.text(U.add(U.B, 'div', 'margin-top:8px;'), 'Csak ezekből a betűkből álló szót és nevet kell olvasnia vagy leírnia, az iskolában is.');
   U.head(U.B, 'NEHÉZSÉG (1–3, magától is változik)');
   for (const k of Object.keys(LEARN_SKILL)) { const r = U.add(U.B, 'div', 'display:flex;align-items:center;gap:10px;margin-bottom:6px;'), set = (v) => setLearn({ sk: { ...learn.sk, [k]: [Math.max(0, Math.min(2, v - 1)), 0, 0] } }); U.add(r, 'div', 'width:120px;font:bold 15px sans-serif;', LEARN_SKILL[k]); U.num(r, { name: `${LEARN_SKILL[k]}: NEHÉZSÉG`, get: () => learnLv(k) + 1, set, step: (d) => set(learnLv(k) + 1 + d) }); }
-  U.text(U.B, 'A pénztár 10 és 100 Ft között ad feladatot. Ha egy bolt ára ennél több, vagy csak 10-ig számol, a fizetés magától megy.');
+  U.text(U.B, 'A pénztár 10 és 100 Ft között ad feladatot. Ha egy bolt ára ennél több, vagy csak 10-ig számol, a fizetés magától megy. A könyvesboltban a számoló és az iskolafüzet mindig feladat: ez a tartalmuk.');
 }

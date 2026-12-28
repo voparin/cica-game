@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.67.0 – 2026-12-28
+
+- Új bolt a BOLTSOR-on: KÖNYVESBOLT (ADR-0067). Délelőtt te írod a könyveket, délután jönnek a vevők.
+- Hét fajta van: mesekönyv, képeskönyv, számoló, zenefüzet, iskolafüzet, újság és folyóirat. Hat szín közül választhatsz: citromsárga, piros, kék, zöld, rózsaszín és lila.
+- Mindegyikbe mást írsz: mesét mondatonként, rajzokat, számolást, dalt, szót betűnként, híreket. A lapon látszik, amit eddig írtál.
+- A vevő színt és fajtát kér, például citromsárga mesekönyvet. Ami nincs a polcon, azt megírhatod neki. Egy könyv 80 Ft.
+
 ## 0.66.0 – 2026-12-27
 
 - Tanulós feladatok a BOLTSOR-on (ADR-0066). A burgeresben fejből kell megépíteni a burgert, ki kell hagyni, amit a vevő nem kér, vagy meg kell találni a kérttel egyező burgert. A cukrászdában gyertyát kell pótolni, betűnként rá kell írni a nevet a tortára, vagy el kell olvasni, melyik torta kié.
