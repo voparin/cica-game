@@ -73,3 +73,5 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0065](0065-szuloi-menu.md) | Rejtett szülői menü: pénz, boltsor, idő, tanya, iskola | Elfogadva | 2026-12-27 |
 | [0066](0066-tanulas-a-boltokban.md) | Tanulás a boltokban: a feladat maga a munka | Elfogadva | 2026-12-27 |
 | [0067](0067-konyvesbolt.md) | KÖNYVESBOLT: délelőtt írás, délután eladás | Elfogadva | 2026-12-28 |
+| [0068](0068-boltsor-mindenhol-hang-fizetes.md) | BOLTSOR minden településen, hangok, képes fizetés | Elfogadva | 2026-12-29 |
+| [0069](0069-szepites.md) | Szépítés: megvehető díszek a boltokba és a BOLTSOR-ra | Elfogadva | 2026-12-29 |

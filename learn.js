@@ -107,7 +107,10 @@ function learnThing(k) {                                 // a feladatok gombjai:
 }
 const bizThing = (k) => (hasOwn(BIZ_THING, k) ? BIZ_THING[k] : konyvThing(k) || learnThing(k));
 function learnSay(k, o) { return k[0] === 'B' ? `${+k.slice(1) + 1}. BURGER` : k[0] === 'K' ? `${o.alts[+k.slice(1)]} TORTÁJA` : k[0] === 'C' ? `${k.slice(1)} Ft` : k.slice(1); }   // a súgónak
-function drawCoin(v, x, y, r) { bizEl(x, y, r, r, '#a87a1e'); bizEl(x, y, r * 0.86, r * 0.86, v >= 100 ? '#f0d890' : v >= 50 ? '#d5dae2' : '#e6b64a'); bizText(String(v), x, y + r * 0.34, Math.max(9, Math.round(r * 0.95)), r * 1.6, '#4a3610'); }
+function drawCoin(v, x, y, r) {                          // egy érme; 500-tól bankjegy, mint a táskában
+  if (v >= 500) { const w = r * 2, h = r * 1.15; ctx.fillStyle = '#ffffff'; ctx.fillRect(x - w / 2, y - h / 2, w, h); ctx.fillStyle = NOTE_COLOR[v] || '#4f86b8'; ctx.fillRect(x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4); bizText(String(v), x, y + 5, 14, w - 6, '#ffffff'); return; }
+  bizEl(x, y, r, r, '#a87a1e'); bizEl(x, y, r * 0.86, r * 0.86, v >= 100 ? '#f0d890' : v >= 50 ? '#d5dae2' : '#e6b64a'); bizText(String(v), x, y + r * 0.34, Math.max(11, Math.round(r * 0.95)), r * 1.75, '#4a3610');
+}
 function drawCoins(L, B) {                               // érmék sorokban, ötösével: könnyebb megszámolni
   if (!L.length) return; const per = 5, rows = Math.ceil(L.length / per), r = Math.min(B.w / per, B.h / rows, 56) * 0.46, w = r / 0.46;
   L.forEach((v, i) => { const row = Math.floor(i / per), n = Math.min(per, L.length - row * per); drawCoin(v, B.x + B.w / 2 + (i % per - (n - 1) / 2) * w, B.y + B.h / 2 + (row - (rows - 1) / 2) * w, r); });
@@ -132,13 +135,8 @@ function drawLearnProduct(s, x, y, u) {                  // a készülő áru; i
   else drawLearnCake(g[0], x, y, u, { name: g.filter((k) => k[0] === 'L').map((k) => k.slice(1)).join('') });
   return true;
 }
-function drawLearnBubble(s, B, f, dark) {                // a vevő buborékja feladatnál és a pénztárnál; igaz, ha rajzolt
-  const o = s.o, c = s.cash, x = B.x + B.w / 2, foot = (t) => bizText(t, x, B.y + B.h - 7, f, B.w - 10, dark), box = { x: B.x + 6, y: B.y + 6, w: B.w - 12, h: B.h - f - 18 };
-  if (c) {
-    if (c.kind === 'szamol') { drawCoins(c.coins, box); foot('EZT ADOM ÉRTE!'); return true; }
-    const top = Math.max(15, f * 1.2), back = c.kind === 'vissza'; bizText(back ? `ÁRA: ${c.pay} Ft` : `${c.pay} Ft`, x, B.y + top + 2, Math.round(top), B.w - 10, dark);
-    drawCoins(c.got, { x: box.x, y: B.y + top + 8, w: box.w, h: B.h - top - f - 24 }); foot(back && s.miss >= 2 ? `${c.sum} Ft JÁR VISSZA` : `EDDIG: ${cashSum(c)} Ft`); return true;
-  }
+function drawLearnBubble(s, B, f, dark) {                // a vevő buborékja feladatnál; igaz, ha rajzolt
+  const o = s.o, x = B.x + B.w / 2, foot = (t) => bizText(t, x, B.y + B.h - 7, f, B.w - 10, dark), box = { x: B.x + 6, y: B.y + 6, w: B.w - 12, h: B.h - f - 18 };
   if (!o.task) return false;
   const seen = o.task === 'mem' ? !s.got.length : !o.hide || s.got.length < 2, peek = seen || (s.miss >= 2 && time - s.badT < 1.8);   // a második hiba után egy pillanatra újra látszik
   if (o.id === 'burgeres' && o.task !== 'nem') {
@@ -155,6 +153,41 @@ function drawLearnBubble(s, B, f, dark) {                // a vevő buborékja f
   if (o.task === 'gyertya') { drawLearnCake(s.got[0] || o.wish, x, B.y + B.h - f - 16, Math.min(box.w / 104, box.h / 76), { candles: o.all }); foot(`${o.all} GYERTYÁT KÉREK!`); return true; }
   if (o.task === 'nev' && !peek) { bizEmoji('🤔', x, B.y + B.h * 0.42, Math.min(B.h, B.w) * 0.4); foot('EMLÉKSZEL A NEVEMRE?'); return true; }
   bizText(o.name, x, B.y + B.h * 0.52, Math.round(Math.min(46, B.h * 0.36)), B.w - 14, '#c0356a'); foot(o.task === 'nev' ? 'EZ A NEVEM!' : 'A TORTÁMÉRT JÖTTEM!'); return true;
+}
+
+// ---- a fizetés képe: szöveg nélkül látszik, mennyi az ára, mennyit adott a vevő, és mennyi jár vissza (ADR-0068) ----
+const moneyList = (v) => moneyPieces(v).flatMap((p) => Array(p.n).fill(p.v));   // az összeg darabonként, a nagyoktól lefelé
+function drawMoney(L, B, ghost = []) {                   // pénz egy dobozban, darabonként; ha úgy túl apró lenne a szám rajta, fajtánként összefogva (×3); ghost: halványan, ami még jár
+  const n = L.length + ghost.length; if (!n) return; const fit = (k) => { let best = [1, 0]; for (let p = 1; p <= Math.min(5, k); p++) { const r = Math.min(B.w / p, B.h / Math.ceil(k / p), 60) * 0.46; if (r > best[1] + 0.01) best = [p, r]; } return best; };
+  let A = [...L.map((v) => [v, 1, 1]), ...ghost.map((v) => [v, 1, 0.3])], [per, r] = fit(n);
+  if (r < 13) { const G = new Map(); for (const [v, , a] of A) { const k = v + '/' + a; G.set(k, [v, (G.has(k) ? G.get(k)[1] : 0) + 1, a]); } A = [...G.values()]; [per, r] = fit(A.length); if (A.some((q) => q[1] > 1)) r = Math.max(12, r * 0.86); }
+  const rows = Math.ceil(A.length / per), w = Math.min(B.w / per, r * 2.5), h = Math.min(B.h / rows, r * 2.3);
+  A.forEach(([v, k, a], i) => { const row = Math.floor(i / per), m = Math.min(per, A.length - row * per), x = B.x + B.w / 2 + (i % per - (m - 1) / 2) * w, y = B.y + B.h / 2 + (row - (rows - 1) / 2) * h; ctx.globalAlpha = a; drawCoin(v, x, y, r); if (k > 1) { bizEl(x + r * 0.8, y - r * 0.6, 11, 9, '#c7563f'); bizText('×' + k, x + r * 0.8, y - r * 0.6 + 4, 12, 24, '#ffffff'); } ctx.globalAlpha = 1; });
+}
+function drawTag(x, y, w, h, txt) {                      // árcédula: lyukas, hegyes végű címke
+  ctx.fillStyle = '#ffd84a'; ctx.strokeStyle = '#a87a1e'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y + h / 2); ctx.lineTo(x + h * 0.45, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x + h * 0.45, y + h); ctx.closePath(); ctx.fill(); ctx.stroke(); bizEl(x + h * 0.42, y + h / 2, h * 0.1, h * 0.1, '#7a5a1e');
+  bizText(txt, x + w / 2 + h * 0.25, y + h * 0.72, Math.round(h * 0.66), w - h * 0.75, '#3a2c10');
+}
+// a pénztár táblája. szamol: a vevő pénze → ? ; elker: ár = amit elvettél ; vissza: amit adott − ár = amit visszaadsz
+function cashCells(c) { return c.kind === 'szamol' ? [['ad', 2], ['→'], ['ar', 1]] : c.kind === 'elker' ? [['ar', 1], ['='], ['talca', 1.5]] : [['ad', 1], ['−'], ['ar', 1], ['='], ['talca', 1.25]]; }
+function drawCash(s, B, bad) {
+  const c = s.cash, L = cashCells(c), sum = cashSum(c), op = 26, all = L.reduce((a, q) => a + (q[1] || 0), 0), unit = (B.w - op * (L.length - 1) / 2 - 12) / all, big = Math.max(18, Math.min(30, B.h * 0.16)), dark = '#3a2c20'; let x = B.x + 6;
+  ctx.fillStyle = '#fffaf0'; ctx.fillRect(B.x, B.y, B.w, B.h); ctx.strokeStyle = bad ? '#e08a3a' : '#4a3a2c'; ctx.lineWidth = bad ? 6 : 3; ctx.strokeRect(B.x, B.y, B.w, B.h);
+  for (const [k, m] of L) {
+    if (!m) { bizText(k, x + op / 2, B.y + B.h * 0.5 + 10, 30, op, '#c7563f'); x += op; continue; }
+    const w = unit * m, C = { x: x + 3, y: B.y + 7, w: w - 6, h: B.h - 14 }, top = Math.min(46, C.h * 0.3), cx = C.x + C.w / 2, body = { x: C.x + 5, y: C.y + top + 4, w: C.w - 10, h: C.h - top - big - 16 }, num = (t, col) => bizText(t, cx, C.y + C.h - 8, big, C.w - 8, col); x += w;
+    ctx.fillStyle = k === 'talca' ? '#dff3e2' : k === 'ad' ? '#e3eefb' : '#fff3cf'; ctx.fillRect(C.x, C.y, C.w, C.h);
+    if (k === 'ad') { ctx.save(); ctx.translate(cx - top * 0.45, C.y + top * 0.98); ctx.scale(top / 32, top / 32); drawBizGuest(s.o, false); ctx.restore(); bizEmoji('👉', cx + top * 0.6, C.y + top * 0.6, top * 0.55); drawMoney(c.kind === 'szamol' ? c.coins : [c.given], body); if (c.kind === 'szamol') num('?', '#c7563f'); else num(`${c.given} Ft`, dark); }   // a vevő adja
+    else if (k === 'ar') { const hide = c.kind === 'szamol'; bizEmoji(bizOf(s.id).icon, cx, C.y + top * 0.55, top * 0.8); if (hide) drawTag(C.x + 6, C.y + C.h * 0.45, C.w - 12, Math.min(48, C.h * 0.32), '? Ft'); else { drawMoney(moneyList(c.pay), { ...body, h: body.h - 6 }); drawTag(C.x + 4, C.y + C.h - big - 14, C.w - 8, big + 10, `${c.pay} Ft`); } }   // az áru ára; számolásnál épp ez a kérdés
+    else {                                               // amit a játékos rak: elkérésnél a pénztárba, visszaadásnál a vevő kezébe
+      bizEmoji(c.kind === 'vissza' ? '🤲' : '👛', cx, C.y + top * 0.55, top * 0.8); const left = c.sum - sum; drawMoney(c.got, body, c.kind === 'vissza' && s.miss >= 2 ? moneyList(left).filter((v) => v < 500) : []); num(left ? `${sum} Ft …` : `${sum} Ft`, left ? '#c7563f' : '#1f8a3a');
+      if (!c.got.length && s.miss < 2) { ctx.strokeStyle = '#8fb59a'; ctx.lineWidth = 2.5; ctx.setLineDash && ctx.setLineDash([5, 5]); const r = Math.min(body.w, body.h) * 0.36; ctx.beginPath(); ctx.arc(cx, body.y + body.h / 2, Math.max(4, r), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash && ctx.setLineDash([]); }
+    }
+  }
+}
+function drawPaid(s, B) {                                // az átadás után a gombok helyén: ennyit kaptál, pénzben és számmal
+  ctx.fillStyle = '#eafbe9'; ctx.fillRect(B.x, B.y, B.w, B.h); ctx.strokeStyle = '#2f8f4a'; ctx.lineWidth = 4; ctx.strokeRect(B.x, B.y, B.w, B.h); bizEmoji('👛', B.x + 32, B.y + B.h / 2, 34);
+  drawMoney(moneyList(s.pay), { x: B.x + 60, y: B.y + 6, w: B.w - 190, h: B.h - 12 }); bizText(`+${s.pay} Ft`, B.x + B.w - 66, B.y + B.h / 2 + 10, 28, 118, '#1f6a34');
 }
 
 // ---- a SZÜLŐI MENÜ TANULÁS lapja (U: a cheat.js építőelemei) ----

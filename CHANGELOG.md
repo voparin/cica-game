@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.68.0 – 2026-12-29
+
+- BOLTSOR minden településen van, a falvakban is (ADR-0068). Mindenhol külön boltokat nyithatsz. Ha egy soron mind a 12 bolt a tiéd, mehetsz a következő településre. A régi boltjaid annál a BOLTSOR-nál maradnak, ahová először bemész.
+- Hangok a boltokban: minden lépésnek saját hangja van, a fűrésztől a miaúig. Szól az új vevő, a jó és a hibás válasz, az érme és a fizetés is. A 🔊 gomb (gépen `N`) ki- és bekapcsolja.
+- A fizetés képpel látszik: mennyi az ára, mennyit adott a vevő, és mennyit adtál eddig vissza. Átadás után a kapott pénz is látszik érmékben, bankjegyekben.
+- Szépítés az `R` betűvel vagy a 🎨 gombbal (ADR-0069): a boltban a boltot, a folyosón az egész BOLTSOR-t díszítheted. Van színes és mintás fal (cicás, kutyás, kapibarás), ponyva, növény, pad, zenedoboz és bolti cica, amit meg lehet simogatni.
+- Karácsonyi díszek külön 🎄 lapon: koszorú, zoknik, ajándékok, karácsonyfa, hóember, rénszarvas szánnal és kisvonat. Egy gombbal mind fel- vagy levehető.
+- Az ÁLLATMENHELY gekkója most igazi gekkóra hasonlít.
+
 ## 0.67.0 – 2026-12-28
 
 - Új bolt a BOLTSOR-on: KÖNYVESBOLT (ADR-0067). Délelőtt te írod a könyveket, délután jönnek a vevők.

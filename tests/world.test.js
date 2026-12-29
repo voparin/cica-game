@@ -206,7 +206,7 @@ function hazHibak(H) {
     if (!fields.every((k) => k in h)) return 'hiányzó mező';
     if (h.door.x !== h.x || h.door.y !== h.y + h.h / 2 + 16) return 'ajtó-képlet';
     const falu = World.regionAt(h.town.rx, h.town.ry).town.kind === 'falu';   // a falu saját típuskiosztást kap, nem a houseType(seed)-et
-    if (falu ? !['lakohaz', 'bolt', 'tanya', 'etterem', 'istallo'].includes(h.type) : !World.HOUSE_TYPES.includes(h.type) || h.type === 'tanya') return 'típus';   // a városi ház átsorsolható (min. speciális, ipari negyed)
+    if (falu ? !['lakohaz', 'bolt', 'tanya', 'etterem', 'istallo', 'uzlet'].includes(h.type) : !World.HOUSE_TYPES.includes(h.type) || h.type === 'tanya') return 'típus';   // a városi ház átsorsolható (min. speciális, ipari negyed)
     const sp = h.type !== 'lakohaz';
     if (sp ? !World.SPECIAL_WALLS.includes(h.wall) : !World.HOUSE_WALLS.includes(h.wall)) return 'fal-szín';
     if (!World.HOUSE_ROOFS.includes(h.roof) || !World.ROOF_TYPES.includes(h.roofType) || (sp && h.roofType !== 'lapos')) return 'tető';
@@ -214,7 +214,7 @@ function hazHibak(H) {
     if (h.w < 80 || h.w > 170 || h.h < 80 || h.h > 170) return 'méret';
     const g = World.regionAt(h.town.rx, h.town.ry);
     if (!g.town) return 'nem városban';
-    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (Math.hypot(h.x + sx * h.w / 2 - g.node.x, h.y + sy * h.h / 2 - g.node.y) > g.town.r + (h.type === 'istallo' ? 100 : h.type === 'uzlet' || h.home ? 80 : 0)) return 'a korongon kívül';
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (Math.hypot(h.x + sx * h.w / 2 - g.node.x, h.y + sy * h.h / 2 - g.node.y) > g.town.r + (h.type === 'istallo' || (falu && h.type === 'uzlet') ? 100 : h.type === 'uzlet' || h.home ? 80 : 0)) return 'a korongon kívül';
   }
   // páronként: átfedés (+10 px) és takarás (csak a közeli párokra – messziről nem takarhat)
   const byX = [...H].sort((p, q) => p.x - q.x);
@@ -230,7 +230,7 @@ function hazHibak(H) {
     const R = rectOf(h);
     for (const road of World.roadsNear(h.x, h.y, 300)) if (roadRect(road, R) <= road.w / 2 + 8) return `úton: ${road.id} (${h.x},${h.y})`;
     if (H.some((o) => ptRect(h.door.x, h.door.y, rectOf(o)) === 0)) return 'az ajtó házban';
-    if (!(World.roadDist(h.door.x, h.door.y).d <= (h.type === 'istallo' ? 130 : 90))) return 'az ajtó messze az utcától';
+    if (!(World.roadDist(h.door.x, h.door.y).d <= (h.type === 'istallo' ? 130 : h.type === 'uzlet' && World.regionAt(h.town.rx, h.town.ry).town.kind === 'falu' ? 170 : 90))) return 'az ajtó messze az utcától';
   }
   return '';
 }
@@ -325,7 +325,7 @@ check('falu: a kind a gyorsítótárból kiesve is ugyanaz', () => {
   return FALVAK.length > 0 && TELEPULESEK.every((t) => World.regionAt(t.a, t.b).town.kind === t.kind);
 });
 check('falu: a falu sugara 270..350 (ADR-0048: a falvak nőttek), a városé 380..520', FALVAK.length > 0 && FALVAK.every((t) => t.g.town.r >= 270 && t.g.town.r <= 350) && VAROSOK.every((t) => t.g.town.r >= 380 && t.g.town.r <= 520));
-check('falu: csak lakóház, bolt, tanya, étterem és istálló van benne', FALVAK.length > 0 && FALVAK.every((t) => t.H.every((h) => ['lakohaz', 'bolt', 'tanya', 'etterem', 'istallo'].includes(h.type))));
+check('falu: csak lakóház, bolt, tanya, étterem, istálló és BOLTSOR van benne', FALVAK.length > 0 && FALVAK.every((t) => t.H.every((h) => ['lakohaz', 'bolt', 'tanya', 'etterem', 'istallo', 'uzlet'].includes(h.type))));
 {
   const db = (t, k) => t.H.filter((h) => h.type === k).length;
   const keves = FALVAK.filter((t) => t.H.length < 3), hiany = FALVAK.filter((t) => db(t, 'bolt') < 1 || db(t, 'tanya') < 2);
@@ -1156,19 +1156,20 @@ resz(3, () => {
   check('falu: a déli sorban nincs tanya, és minden faluban van bolt és 2 tanya (udvarral)', FALVAK.every((t) => t.H.filter((h) => h.type === 'tanya').length === 2 && t.H.some((h) => h.type === 'bolt') && t.H.every((h) => h.type !== 'tanya' || h.y < t.g.node.y)));
 });
 
-// --- BOLTSOR (ADR-0061): városonként legfeljebb egy, faluban nincs, a sziget minden városában van ---
+// --- BOLTSOR (ADR-0061, 0068): településenként legfeljebb egy, a sziget mind a 13 településén van ---
 resz(3, () => {
   const db = (t) => t.H.filter((h) => h.type === 'uzlet').length;
-  check('BOLTSOR: faluban nincs, városban legfeljebb egy', FALVAK.every((t) => db(t) === 0) && VAROSOK.every((t) => db(t) <= 1));
+  check('BOLTSOR: településenként legfeljebb egy, a falvak legalább 90%-ában van', FALVAK.every((t) => db(t) <= 1) && VAROSOK.every((t) => db(t) <= 1) && FALVAK.filter((t) => db(t)).length >= FALVAK.length * 0.9);
 });
 // --- istálló és saját otthon (ADR-0063): a sziget minden településén egy-egy; a pályáktól távol, elérhető ajtóval ---
 resz(3, () => {
   const T = Sziget.townsOnIsland().map((t) => Sziget.housesIn(t.x, t.y, t.r + 300).filter((h) => h.town.rx === t.rx && h.town.ry === t.ry));
   check('istálló: a sziget minden településén pontosan egy; az ajtaja az út közelében van', T.length === 13 && T.every((H) => H.filter((h) => h.type === 'istallo').length === 1) && T.flat().filter((h) => h.type === 'istallo').every((h) => { const r = Sziget.roadDist(h.door.x, h.door.y); return r.road && r.d <= 130; }));
-  const uj = T.flat().filter((h) => h.type === 'istallo' || h.home), racs = [-0.5, 0, 0.5];
-  check('istálló és otthon: a házak és az ajtók nem esnek vasútra vagy buszsávra', uj.every((h) => !Sziget.onTracks(h.door.x, h.door.y, 4) && racs.every((a) => racs.every((b) => !Sziget.onTracks(h.x + a * h.w, h.y + b * h.h, 4)))));
+  check('BOLTSOR: a sziget minden településén pontosan egy; az ajtaja legfeljebb 170 px-re van az úttól', T.every((H) => H.filter((h) => h.type === 'uzlet').length === 1) && T.flat().filter((h) => h.type === 'uzlet').every((h) => Sziget.roadDist(h.door.x, h.door.y).d <= 170));
+  const uj = T.flat().filter((h) => h.type === 'istallo' || h.type === 'uzlet' || h.home), racs = [-0.5, 0, 0.5];
+  check('istálló, BOLTSOR és otthon: a házak és az ajtók nem esnek vasútra vagy buszsávra', uj.every((h) => !Sziget.onTracks(h.door.x, h.door.y, 4) && racs.every((a) => racs.every((b) => !Sziget.onTracks(h.x + a * h.w, h.y + b * h.h, 4)))));
   {   // a 0.62.0 előtti 89 ház ujjlenyomata: új ház csak hozzáadódhat (a mentések a ház-seedhez kötöttek)
-    const L = Sziget.townsOnIsland().flatMap((t, i) => T[i].filter((h) => h.type !== 'istallo' && !(t.kind === 'falu' && h.type === 'lakohaz' && T[i].filter((q) => q.type === 'lakohaz').length === 1)));
+    const L = Sziget.townsOnIsland().flatMap((t, i) => T[i].filter((h) => h.type !== 'istallo' && !(t.kind === 'falu' && h.type === 'uzlet') && !(t.kind === 'falu' && h.type === 'lakohaz' && T[i].filter((q) => q.type === 'lakohaz').length === 1)));
     let k = 0; for (const c of L.map((h) => [h.x, h.y, h.w, h.h, h.seed, h.type, h.height].join()).sort().join('|')) k = (k * 31 + c.charCodeAt(0)) >>> 0;
     check('a sziget korábbi 89 háza változatlan (hely, méret, seed, típus, magasság)', L.length === 89 && k === 723772624);
   }

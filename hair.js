@@ -39,7 +39,7 @@ function hairStart(s, t) { s.work = { hit: hairSpots(s, t).map(() => false), x: 
 function hairTo(s, x, y, from, reach = HAIR_REACH) {                         // a szerszám az (x, y) pontra megy; amit az útja közben elér, kész (gyors húzásnál sem ugrik át semmit)
   const w = s.work, t = hairWork(s); if (!w || !t) return; x = Math.max(-52, Math.min(52, x)); y = Math.max(-100, Math.min(4, y));
   const x0 = from ? w.x : x, y0 = from ? w.y : y, dx = x - x0, dy = y - y0, q = dx * dx + dy * dy; w.x = x; w.y = y;
-  hairSpots(s, t).forEach(([a, b], i) => { if (w.hit[i]) return; const v = q ? Math.max(0, Math.min(1, ((a - x0) * dx + (b - y0) * dy) / q)) : 0; if (Math.hypot(a - x0 - dx * v, b - y0 - dy * v) > reach) return; w.hit[i] = true; w.okT = time; if (HAIR_CUT.includes(t)) w.bits.push({ x: a, y: b, t: time }); });
+  hairSpots(s, t).forEach(([a, b], i) => { if (w.hit[i]) return; const v = q ? Math.max(0, Math.min(1, ((a - x0) * dx + (b - y0) * dy) / q)) : 0; if (Math.hypot(a - x0 - dx * v, b - y0 - dy * v) > reach) return; w.hit[i] = true; w.okT = time; soundPlay(soundOf(t)); if (HAIR_CUT.includes(t)) w.bits.push({ x: a, y: b, t: time }); });
 }
 function hairPointer(sx, sy, start) {                    // ujj / egér a képernyőn → a fej egységeiben; start: most ért oda (nincs húzás az előző helyről)
   const s = player.shop; if (mapOpen || !hairWork(s) || !s.work) return; const I = bizView(W, H, 0).item, u = I.s / 104; hairTo(s, (sx - I.x) / u, (sy - I.y) / u, !start && s.work.on, touchMode ? Math.max(HAIR_REACH, 20 / u) : HAIR_REACH); s.work.on = true;   // ujjal, kis telefonon nagyobb a hatókör

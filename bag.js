@@ -96,7 +96,7 @@ function bagFill() {
     } }
   }
 }
-function openBag() { if (!bagUi.panel || bagUi.on || mapOpen || helpOpen()) return; releaseKeys(); bagFill(); bagUi.on = true; bagUi.panel.armed = false; bagUi.panel.style.display = 'flex'; bagUi.body.scrollTop = 0; }
+function openBag() { if (!bagUi.panel || bagUi.on || mapOpen || helpOpen() || szepOpen()) return; releaseKeys(); bagFill(); bagUi.on = true; bagUi.panel.armed = false; bagUi.panel.style.display = 'flex'; bagUi.body.scrollTop = 0; }
 function closeBag() { if (!bagUi.panel) return; bagUi.on = false; bagUi.panel.style.display = 'none'; }
 function bagKey(e) {                                     // igaz, ha a táskáé volt a billentyű (nyitva mindent elnyel)
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, b = (e.key === 'b' || e.key === 'B') && plain && !e.repeat;

@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.67.0', GAME_DATE = '2026-12-28';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.68.0', GAME_DATE = '2026-12-29';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -80,7 +80,7 @@ function helpNowRoom(o) {
   if (m.dining) return seat(restaurantLayout(r.rw, r.rh).tables, ['🍽️', 'LEÜLSZ ENNI']) || far;
   if (m.work) return seat(workLayout(r.rw, r.rh, m.work).tables, ['🪑', 'LEÜLSZ DOLGOZNI']) || far;
   if (m.zoo) { const t = zooTarget(r, x, y); return t ? o('kifutoba', ['🦁', `BEMÉSZ HOZZÁ: ${ZOO[t.i].label}`]) : far; }
-  if (m.biz) { const t = bizTarget(r, x, y); return !t ? far : bizHas(t.id) ? o('sajat', [bizOf(t.id).icon, `BEÁLLSZ A PULT MÖGÉ: ${bizOf(t.id).label}`]) : o('kosar', ['🏪', `MEGNYITHATOD: ${bizOf(t.id).label}`]); }
+  if (m.biz) { const t = bizTarget(r, x, y); return !t ? far : bizHas(t.id) ? o('sajat', [bizOf(t.id).icon, `BEÁLLSZ A PULT MÖGÉ: ${bizOf(t.id).label}`]) : rowBlock() ? o('var', ['🔒', `ELŐBB LEGYEN MEG MIND ITT: ${rowName(rowBlock())}`]) : o('kosar', ['🏪', `MEGNYITHATOD: ${bizOf(t.id).label}`]); }
   if (m.stable) { const i = stableTarget(r, x, y); return i < 0 ? far : stallEmpty(i) ? o('lo', ['🐴', 'VISSZAADOD A LOVAT']) : player.money < HORSE_RENT ? o('var', ['💰', `GYŰJTS MÉG ${HORSE_RENT - player.money} Ft-OT`]) : o('lo', ['🐴', `KIBÉRELED: ${STABLE_HORSES[i].label}, ${HORSE_RENT} Ft`]); }
   if (m.salon) return salonLayout(r.rw, r.rh).pads.some((z) => edgeDist(z, x, y) < 44) ? o('szalon', ['🚗', 'MEGNÉZED, MENNYIBE KERÜL']) : far;
   if (m.farm) {
@@ -158,8 +158,8 @@ const HELP_PLACES = {
   istallo: { icon: '🐴', title: 'AZ ISTÁLLÓBAN', rows: [['👀', 'VÁLASSZ', 'Állj ahhoz a lóhoz, amelyik tetszik.'], ['💰', 'BÉRLÉS', 'Kifizeted, és már ülsz is a lovon.'], ['🏠', 'VISSZAADÁS', 'Bármelyik istállóba visszahozhatod. Ha másikat választasz, az előző magától hazamegy.']] },
   allatkert: { icon: '🦁', title: 'AZ ÁLLATKERTBEN', rows: [['🚶', 'MENJ BE', 'Állj egy állathoz, és menj be hozzá.'], ['🥕', 'ETETÉS', 'Bent a ládában van az elesége.'], ['🤗', 'SIMOGATÁS', 'Szeretik, ha megsimogatod őket.']] },
   kifuto: { icon: '🤗', title: 'AZ ÁLLATNÁL', rows: [['🥕', 'LÁDA', 'Vedd ki az eleséget, és add oda.'], ['🤗', 'SIMOGATÁS', 'Üres kézzel megsimogatod.'], ['🎪', 'MUTATVÁNY', 'Evés után megmutatja, mit tud.'], ['🚪', 'KAPU', 'Itt mész ki.']] },
-  uzlet: { icon: '🏪', title: 'A BOLTSORON', rows: [['1️⃣', 'NYISS BOLTOT', 'Állj egy üzlethez, és nyisd ki. Az első a legolcsóbb.'], ['2️⃣', 'MENJ BE', 'A saját boltodban te vagy az eladó.'], ['❤️', 'SZÍVEK', 'Minden kiszolgált vevő egy szív.'], ['🔨', 'FABRIKA', 'Reggel formákat készítesz fából, délután megveszik.'], ['📚', 'KÖNYVESBOLT', 'Délelőtt könyvet írsz, délután megveszik.'], ['⭐', 'CSILLAGOK', '5, 15 és 30 szívnél csillag és új dísz jár.']] },
-  sajat: { icon: '🧑‍🍳', title: 'A BOLTODBAN', rows: [['💬', 'BUBORÉK', 'A vevő képpel mutatja, mit kér.'], ['👇', 'GOMBOK', 'Válaszd ki sorban, ami kell. Ha nem jó, próbáld újra. Utána a jó gomb villog.'], ['🤲', 'ODAADOM', 'A végén add oda, és pénzt kapsz. Néha te számolod meg.'], ['🔴', 'KARIKÁK', 'Ahol karikát látsz, oda menj, vagy oda vidd a szerszámot.'], ['⭐', 'FRISS', 'Ha hoztál hozzávalót a tanyáról, több pénz jár.'], ['🚪', 'KI', 'Itt mész ki a boltból.']] },
+  uzlet: { icon: '🏪', title: 'A BOLTSORON', rows: [['1️⃣', 'NYISS BOLTOT', 'Állj egy üzlethez, és nyisd ki. Az első a legolcsóbb.'], ['2️⃣', 'MENJ BE', 'A saját boltodban te vagy az eladó.'], ['🗺️', 'MÁS TELEPÜLÉSEK', 'Mindenhol van BOLTSOR. Ha itt mind a 12 bolt a tiéd, mehetsz a következőre.'], ['🔨', 'FABRIKA', 'Reggel formákat készítesz fából, délután megveszik.'], ['📚', 'KÖNYVESBOLT', 'Délelőtt könyvet írsz, délután megveszik.'], ['❤️', 'SZÍVEK', 'Minden vevő egy szív. 5, 15 és 30 szívnél új dísz jár.']] },
+  sajat: { icon: '🧑‍🍳', title: 'A BOLTODBAN', rows: [['💬', 'BUBORÉK', 'A vevő képpel mutatja, mit kér.'], ['👇', 'GOMBOK', 'Válaszd ki sorban, ami kell. Ha nem jó, próbáld újra. Utána a jó gomb villog.'], ['🤲', 'ODAADOM', 'A végén add oda, és pénzt kapsz. Néha te számolod meg, vagy te adsz vissza.'], ['🔴', 'KARIKÁK', 'Ahol karikát látsz, oda menj, vagy oda vidd a szerszámot.'], ['⭐', 'FRISS', 'Ha hoztál hozzávalót a tanyáról, több pénz jár.'], ['🚪', 'KI', 'Itt mész ki a boltból.']] },
   tanya: { icon: '🐄', title: 'A TANYÁN', rows: [['🌱', 'ÁGYÁS', 'Vess magot, öntözd meg, és szedd le, ha megérett.'], ['🌾', 'TAKARMÁNY', 'A ládából töltsd meg a zsákot.'], ['🐔', 'ÁLLATOK', 'Etesd meg őket, és várj, amíg kész az ajándékuk.'], ['🎒', 'ZSÁK', 'Vidd haza a konyhaasztalra, vagy add el a boltban.']] },
 };
 function helpRows(place = helpPlace()) {                 // a hely sorai; télen kint a hóember is
@@ -173,8 +173,10 @@ function helpControls(place = helpPlace()) {             // az irányítás: csa
     : [['← ↑ ↓ →', menu ? 'VÁLASZTÁS' : ride ? 'KÖRÜLNÉZÉS' : player.riding ? 'VEZETÉS' : 'SÉTA'], ['E', 'CSINÁLD!']];
   if (ride) rows.push(t ? ['🗺️', 'KÉP FELÜLRŐL VAGY BELÜLRŐL (JOBBRA FENT)'] : ['V', 'KÉP FELÜLRŐL VAGY BELÜLRŐL']);
   if (!t || place !== 'sajat') rows.push([t ? '🎒' : 'B', t ? (out ? 'TÁSKÁM (JOBBRA FENT): MI VAN NÁLAD' : 'TÁSKÁM (BALRA LENT): MI VAN NÁLAD') : 'TÁSKÁM: MI VAN NÁLAD']);
+  if (player.shop) rows.push([t ? '🔊' : 'N', 'HANG KI ÉS BE']);
   if (!t) rows.push(['M', 'TÉRKÉP'], ['T', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
   else if (out) rows.push(['🗺️', 'KIS TÉRKÉP (BALRA FENT): MEGNYÍLIK A NAGY'], [timeFrozen ? '▶' : '⏸', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
+  if (place === 'uzlet' || place === 'sajat') rows.push([t ? '🎨' : 'R', 'SZÉPÍTÉS: DÍSZEKET VEHETSZ']);
   if (!t) rows.push(['H', 'SÚGÓ']);
   return rows;
 }
@@ -189,7 +191,7 @@ function helpNowFill() {                                 // a MOST sáv szövege
   N.text.textContent = now ? now.text : player.inHouse ? 'MENJ KÖZELEBB VALAMIHEZ' : 'MENJ EGY AJTÓHOZ, AUTÓHOZ VAGY MEGÁLLÓHOZ';
 }
 function helpTick(dt) {                                  // nyitott súgónál / táskánál képkockánként: a bérlés ideje is áll; a busz / vonat a menetrend szerint megy tovább
-  if (!helpUi.on && !bagOpen() && !cheatOpen()) return;
+  if (!helpUi.on && !bagOpen() && !cheatOpen() && !szepOpen()) return;
   if (rental) rental.until += dt;
   if (player.ride) transitTick();
   if (!helpUi.on) return;

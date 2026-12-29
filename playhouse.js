@@ -33,7 +33,7 @@ function playStage() {                                   // a bizStage ága: a k
   const P = playRoom, opts = playOpts(), b = P && P.kids[P.open]; return { ask: !P || P.phase === 'erkezik' ? 'JÖN EGY ÚJ GYEREK!' : P.happy ? 'NAGYON ÜGYES VAGY!' : 'MI SEGÍT NEKI?', opts, ok: opts[0] === 'BEHOZOM' ? opts : b && b.need ? [PLAY_NEED[b.need].give] : [] };
 }
 function playNeed(P, b) {                                // a baba szól: piros körbe kerül, és kitaláljuk a négy gombját
-  b.need = b.plan; b.plan = ''; const ok = PLAY_NEED[b.need].give, r = (k) => playRnd(P, 1000 * (b.i + 1) + b.k * 20 + k);
+  b.need = b.plan; b.plan = ''; soundPlay('szol'); const ok = PLAY_NEED[b.need].give, r = (k) => playRnd(P, 1000 * (b.i + 1) + b.k * 20 + k);
   const rest = PLAY_GIVE.filter((q) => q !== ok).map((q, j) => [r(j), q]).sort((a, c) => a[0] - c[0]).slice(0, 3).map((q) => q[1]); rest.splice(Math.floor(r(9) * 4), 0, ok); b.opts = rest;
 }
 function playPick(k) {                                   // egy gomb; igaz, ha jó volt
@@ -45,7 +45,7 @@ function playPick(k) {                                   // egy gomb; igaz, ha j
   s.okT = time; s.badT = -Infinity; s.sel = 0; return true;
 }
 function playGo(P, i) {                                  // a gondozó odaért a gyerekhez: ha baj van, segítünk, különben csak megsimogatjuk
-  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; } else b.joy = 1.5;
+  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; } else { b.joy = 1.5; soundPlay('hopp'); }
 }
 function playTick() {                                    // képkockánként, a játszóházban állva
   const s = player.shop, P = playRoom; if (!s || s.id !== 'jatszohaz' || !P) return; const dt = Math.max(0, Math.min(0.1, time - (s.pt == null ? time : s.pt))); s.pt = time;
@@ -74,7 +74,7 @@ function playTick() {                                    // képkockánként, a 
   }
 }
 function playPay(P) {                                    // egy szülő fizet: gyerekenként bizPay (alapból 100 Ft) és egy szív
-  const s = player.shop, a = bizLevel(bizOwn.jatszohaz), pay = bizPay('jatszohaz'); player.money = Math.min(MONEY_MAX, player.money + pay); bizOwn.jatszohaz = Math.min(BIZ_MAX, bizOwn.jatszohaz + 1); P.paid += pay; P.deco = bizLevel(bizOwn.jatszohaz) > a; s.sel = 0; saveEconomy();
+  const s = player.shop, a = bizLevel(bizOwn.jatszohaz), pay = bizPay('jatszohaz'); player.money = Math.min(MONEY_MAX, player.money + pay); bizOwn.jatszohaz = Math.min(BIZ_MAX, bizOwn.jatszohaz + 1); P.paid += pay; soundPlay('penz'); P.deco = bizLevel(bizOwn.jatszohaz) > a; s.sel = 0; saveEconomy();
 }
 function playUse() {                                     // E a teremben: a közeli gyereknél segít, különben elindul a legközelebbi piros körhöz
   const P = playRoom; if (!P || P.phase !== 'jatszik' || P.open >= 0) return; const m = P.me, by = (L) => L.map((b) => [Math.hypot(b.x - m.x, b.y - m.y), b.i]).sort((a, b) => a[0] - b[0])[0], red = by(P.kids.filter((b) => b.need)), any = by(P.kids);
@@ -129,7 +129,7 @@ function drawPlayRoom(s, P) {                            // a terem felülről-s
     if (b.need) { bizEl(x, y, 30 * u, 12 * u, `rgba(230,30,40,${0.35 + pulse * 0.3})`); ctx.strokeStyle = '#e01e28'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, y - 27 * u, (31 + pulse * 3) * u, (35 + pulse * 3) * u, 0, 0, Math.PI * 2); ctx.stroke(); }
     drawPlayKid(b, x, y, u, { sad: !!b.need, happy: b.joy > 0, act: b.act, walk: !b.need && !(b.busy > 0) && !(b.rest > 0) }); if (b.need) { bizEl(x + 24 * u, y - 60 * u, 11 * u, 11 * u, '#e01e28'); bizText('!', x + 24 * u, y - 54 * u, Math.round(17 * u), 40); } if (bed) bizText('Zzz', x + 26 * u, y - 48 * u - Math.sin(time * 2) * 3, Math.round(13 * u), 60, '#4a6fb0'); if (b.joy > 0) bizEmoji('❤️', x, y - 66 * u, 15 * u);
   }]);
-  const m = P.me, [mx, my, mu] = playAt(m.x, m.y); L.push([m.y + 0.5, () => { ctx.save(); ctx.translate(mx, my + (m.walk ? -Math.abs(Math.sin(time * 9)) * 3 : 0)); ctx.scale(mu * 2.9, mu * 2.9); bizEl(0, 0, 8, 2, 'rgba(0,0,0,0.16)'); drawBizGuest({ who: 1, n: 1, hat: false }, false); ctx.restore(); }]);
+  const m = P.me, [mx, my, mu] = playAt(m.x, m.y); L.push([m.y + 0.5, () => { ctx.save(); ctx.translate(mx, my + (m.walk ? -Math.abs(Math.sin(time * 9)) * 3 : 0)); ctx.scale(mu * 2.9, mu * 2.9); bizEl(0, 0, 8, 2, 'rgba(0,0,0,0.16)'); drawBizGuest({ who: 1, n: 1, hat: szepOn(szepLook('jatszohaz'), 'sapka') }, false); ctx.restore(); }]);
   if (P.phase === 'szulok' && P.kids.length) { const [x, y, u] = playAt(...PLAY_DOOR), n = P.seed + P.kids[0].i; L.push([PLAY_DOOR[1] - 1, () => drawPlayParent(n, x + 4 * u, y, u * 3.2, P.leaveT > 0.9)]); }
   L.sort((a, b) => a[0] - b[0]).forEach((q) => q[1]());
   const red = P.kids.filter((b) => b.need).length, msg = P.phase === 'szulok' ? (P.deco ? `+${bizPay('jatszohaz')} Ft  ÚJ DÍSZ A BOLTBAN!` : P.paid ? `+${bizPay('jatszohaz')} Ft  KÖSZÖNJÜK, HOGY VIGYÁZTÁL RÁ!` : 'MEGJÖTTEK A SZÜLŐK!') : P.say && time < P.say.until ? P.say.txt : red ? 'VALAKINEK SEGÍTSÉG KELL! MENJ ODA!' : 'JÁTSZANAK A GYEREKEK', V = playView(), w = Math.min(420, V.w), x = V.x + V.w / 2;

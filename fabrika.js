@@ -33,7 +33,7 @@ const fabCut = Object.fromEntries(FAB_FORMS.map((f) => {   // a fűrész célpon
 let fab = { shelf: [], open: false };                    // shelf: [{ f: forma, c: szín }] (≤ FAB_MAX); open: délután van
 
 // ---- mentés: a cica.shops / buildProgress().shops `polc` mezője: [nyitva 0/1, [[forma, szín], …]] ----
-const packFab = () => [fab.open ? 1 : 0, fab.shelf.map((q) => [q.f, q.c])];
+const packFab = (o = fab) => [o.open ? 1 : 0, o.shelf.map((q) => [q.f, q.c])];
 function cleanFab(o) {
   const shelf = Array.isArray(o) && Array.isArray(o[1]) ? o[1].filter((q) => Array.isArray(q) && hasOwn(FAB_FORM, q[0]) && hasOwn(FAB_PAINT, q[1])).slice(0, FAB_MAX).map((q) => ({ f: q[0], c: q[1] })) : [];
   return { shelf, open: shelf.length > 0 && o[0] === 1 };

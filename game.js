@@ -1719,7 +1719,7 @@ function unpackFarm(o) {                              // tisztított betöltés:
   }
 }
 function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
-  src = src && typeof src === 'object' ? src : {}; closeCheat();   // a nyitott szülői menü előbb zár: a félbehagyott beírás ne a betöltött állásba írjon
+  src = src && typeof src === 'object' ? src : {}; closeCheat(); closeSzep();   // a nyitott szülői menü előbb zár: a félbehagyott beírás ne a betöltött állásba írjon
   player.money = START_MONEY; player.holding = ''; bagReset();
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
@@ -1779,9 +1779,10 @@ function saveEconomy() {
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
-  if (cheatOpen() ? cheatKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || cheatKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
+  if (szepOpen() ? szepKey(e) : cheatOpen() ? cheatKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || cheatKey(e) || szepKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
   if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
-  if (e.key === 'Escape' && (player.pen || player.shop) && !mapOpen) { leavePen(); leaveBiz(); return; }   // Esc: ki a kifutóból / a saját boltból
+  if (e.key === 'Escape' && (player.pen || player.shop) && !mapOpen) { if (player.shop) soundPlay('ajto'); leavePen(); leaveBiz(); return; }   // Esc: ki a kifutóból / a saját boltból
+  if ((e.key === 'n' || e.key === 'N') && player.shop && !mapOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { soundSet(!snd.on); return; }   // a boltban: hang ki / be
   if (mapOpen) { if (e.key === 'Escape') closeMap(); return; }   // nyitott térképnél nincs más parancs
   if ((e.key === 'e' || e.key === 'E') && !keys._e && !e.repeat) { keys._e = true; onUse(); }
   if ((e.key === 't' || e.key === 'T') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTimeFreeze();   // a Cmd/Ctrl+T a böngészőé
@@ -1839,6 +1840,7 @@ function handleTap(sx, sy) {
     return;
   }                                                     // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
+  if (szepTap(sx, sy)) return;                           // a 🎨 gomb a BOLTSOR csarnokában (ADR-0069)
   if (player.shop && player.inHouse) { menuTap(sx, sy); return; }   // a saját boltban csak a gombjai élnek
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (!menuActive() && salePosterTap(sx, sy)) return;  // akciós plakát (a térkép-gomb helyére is lóghat: a látható plakát nyer)
@@ -1889,7 +1891,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   const tracker = makeTapTracker();
   const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
   let mouseIn = false, curT = 0;                         // az egér a táskagombon nyomódott-e le; a mutató rejtve van, mozgatáskor rövid időre előjön
-  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) : !!bagBox && inBox(bagBox, p.x, p.y));   // a táskagomb, a saját boltban a gombok
+  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) || szepOn(szepLook(player.shop.id), 'cica') : (szepHall() && inBox(szepBtn(), p.x, p.y)) || (!!bagBox && inBox(bagBox, p.x, p.y)));   // a táskagomb, a saját boltban a gombok
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || !canvas.style || mapOpen || player.ride) return;   // a térkép és az utazás maga állítja a mutatót
     canvas.style.cursor = onBag(pos(e)) ? 'pointer' : 'default';
@@ -1897,7 +1899,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   });
   canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); else mouseIn = e.button === 0 && onBag(pos(e)); });
   canvas.addEventListener('pointerup', e => {
-    if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) { if (player.shop) bizTap(p.x, p.y); else bagTap(p.x, p.y); } mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
+    if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) { if (player.shop) bizTap(p.x, p.y); else if (!szepTap(p.x, p.y)) bagTap(p.x, p.y); } mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
     const tap = tracker.up(pos(e));
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
@@ -2262,10 +2264,12 @@ function enterHouse(h) {
   const home = (h.type || 'lakohaz') === 'lakohaz';      // a lakóház nagyobb: konyha is van benne
   const shop = (h.type || 'lakohaz') === 'bolt', shopRoom = h.type === 'allatkert' || h.type === 'uzlet';   // a bolt nagy áruház (ADR-0036, 0052): minden részleg áruja nagy ikonnal, polcon
   const rw = home ? 620 + ((h.seed >>> 3) % 101) : shop ? 760 + ((h.seed >>> 3) % 61) : shopRoom ? 720 + ((h.seed >>> 3) % 101) : 520 + ((h.seed >>> 3) % 121);   // előjeltelen eltolás; elég nagy a berendezéshez
+  const wide = h.type === 'uzlet' ? 2 * SZEP_WING : 0;     // a csarnok két szélén a nagy díszek helye (ADR-0069)
   const rh = home ? 440 + ((h.seed >>> 11) % 81) : shop ? 560 + ((h.seed >>> 11) % 41) : shopRoom ? 520 + ((h.seed >>> 11) % 81) : 380 + ((h.seed >>> 11) % 101);
-  player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz', h.seed), rw, rh, exit: { x: rw / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
+  player.inHouse = { house: h, type: h.type || 'lakohaz', room: roomFor(h.type || 'lakohaz', h.seed), rw: rw + wide, rh, exit: { x: (rw + wide) / 2, y: rh - 10 }, back: { x: h.door.x, y: h.door.y } };
   if (shop) player.inHouse.sale = saleOf(h.seed, cycleClock());   // a mai akció (ADR-0056): amíg bent vagyunk, nem változik
-  player.ix = rw / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
+  if (h.type === 'uzlet' && enterRow(h)) saveEconomy();  // ennek a településnek a boltsora lesz az élő (ADR-0068)
+  player.ix = (rw + wide) / 2; player.iy = rh - 40;               // a szobában, a kijárat közelében
   standUp(); closeFridge(); closeList(); closeSalon(); closeSeedMenu(); player.weave.done = 0; player.inBed = false; player.eating = null; player.game = null;   // belépéskor állva kezdünk
   stashLast = ''; putBackLast = '';                      // a hűtő fajta-váltogatása elölről indul
   for (const k of Object.keys(player.basket)) delete player.basket[k];   // a bolti kosár nem él át belépést
@@ -2299,7 +2303,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
-  if (helpOpen() || bagOpen() || cheatOpen()) return;
+  if (helpOpen() || bagOpen() || cheatOpen() || szepOpen()) return;
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
   if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
@@ -2460,7 +2464,7 @@ function updateInterior(dt) {
     if (player.eating.t >= EAT_TIME) { eatHeld(); player.eating = null; standUp(); }
     return;
   }
-  if (player.shop) { navClear(); bizTick(); hairTick(); playTick(); return; }    // a saját boltban a pult mögött állunk
+  if (player.shop) { navClear(); bizTick(); hairTick(); playTick(); szepTick(); return; }    // a saját boltban a pult mögött állunk
   if (player.pen) { navClear(); return; }                // a kifutóban nem sétálunk: a nyíl a láda / állat / kapu közt lép
   if (player.salonOpen) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeSalon(); else return; }   // a szalon-panelnél áll a játékos
   if (player.list) { if (keys.ArrowLeft || keys.ArrowRight || nav.goal) closeList(); else return; }   // a kosár-panelnél áll a játékos; oldalra lépés / koppintás bezárja
@@ -3792,7 +3796,7 @@ function drawInterior() {
   people.sort((a, b) => a.y - b.y);
   for (const p of people) p.draw();
   if (r.room && r.room.shop) drawShopFront(ox, oy, r);
-  ctx.restore();
+  ctx.restore(); drawSzepBtn();
   if (player.inBed) {                                                                     // alvás: az egész képernyő sötét
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Zzz…', W / 2, H / 2);
@@ -5832,7 +5836,7 @@ function frame(now) {
   last = now;
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
-  if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
+  if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen() && !szepOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
@@ -5857,7 +5861,9 @@ loadSnowmen();                                        // a téli hóemberek (csa
 acctRestore();                                        // a mentett belépés (token); a kapcsolódáskor a szerver állásával egyeztet
 initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
 initBagUi();                                          // a TÁSKÁM lap (csak böngészőben)
+initSzepUi();                                         // a szépítés lapja (ADR-0069)
 initHelpUi();                                         // a ❓ gomb és a súgó (csak böngészőben)
+soundBind();                                          // a BOLTSOR hangjai (ADR-0068)
 initCheatUi();                                        // a rejtett szülői menü (csak böngészőben)
 if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { closeCheat(); acctFlush(); });   // a félbehagyott beírás is mentődik
 loadVehicles();                                       // a korábban mozgatott járművek helye

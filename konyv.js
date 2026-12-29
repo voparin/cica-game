@@ -40,7 +40,7 @@ let konyv = { shelf: [], open: false };                  // shelf: { t, c, w } d
 const konyvKey = (b) => `KB_${b.t}_${b.c}`;              // egy polcon lévő darab gombja
 
 // ---- mentés: [nyitva 0/1, [[fajta, szín, [tartalom]], …]] ----
-const packKonyv = () => [konyv.open ? 1 : 0, konyv.shelf.map((b) => [b.t, b.c, b.w.slice()])];
+const packKonyv = (o = konyv) => [o.open ? 1 : 0, o.shelf.map((b) => [b.t, b.c, b.w.slice()])];
 function cleanKonyvText(t, w) {                          // ismeretlen vagy hiányos tartalom: üres lap, a könyv megmarad
   if (!Array.isArray(w)) return []; const A = KONYV_ASK[t];
   if (A) return w.length === A.length && w.every((k, i) => A[i][1].includes(k)) ? w.slice() : [];

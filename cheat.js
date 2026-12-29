@@ -91,7 +91,7 @@ const cheatPages = {
 };
 function add2(U) { return U.add(U.B, 'div', 'margin-top:12px;'); }
 function openCheat(tab) {
-  if (!cheatUi.panel || cheatUi.on || helpOpen() || bagOpen() || !cheatHere()) return;
+  if (!cheatUi.panel || cheatUi.on || helpOpen() || bagOpen() || szepOpen() || !cheatHere()) return;
   releaseKeys(); navClear(); if (tab) cheatUi.tab = tab; cheatUi.snap = cheatSnap(); cheatFill(); cheatUi.on = true; cheatUi.panel.armed = false; cheatUi.panel.style.display = 'flex'; cheatUi.body.scrollTop = 0;
 }
 function closeCheat() { if (!cheatUi.on) return; cheatBlur(); cheatUi.on = false; cheatUi.panel.style.display = 'none'; }   // betöltéskor az applyEconomy hívja, mielőtt bármit átírna
@@ -113,7 +113,7 @@ function cheatSpot() {                                   // hol kell nyomni: kin
 function cheatDown(id, x, y) { const s = !cheatHold && !cheatUi.on && cheatHere() ? cheatSpot() : null; cheatHold = s && inBox(s, x, y) ? { id, x, y, t0: last } : null; }
 function cheatMove(id, x, y) { if (cheatHold && cheatHold.id === id && Math.hypot(x - cheatHold.x, y - cheatHold.y) > CHEAT_SLIP) cheatHold = null; }
 function cheatTick() {                                   // képkockánként
-  if (!cheatHold) return; const s = cheatHere() && !helpOpen() && !bagOpen() ? cheatSpot() : null; if (!s || !inBox(s, cheatHold.x, cheatHold.y)) { cheatHold = null; return; }
+  if (!cheatHold) return; const s = cheatHere() && !helpOpen() && !bagOpen() && !szepOpen() ? cheatSpot() : null; if (!s || !inBox(s, cheatHold.x, cheatHold.y)) { cheatHold = null; return; }
   if (last - cheatHold.t0 >= CHEAT_HOLD * 1000) { cheatHold = null; openCheat(cheatHall() ? 'bolt' : ''); }
 }
 function cheatBind(cv, pos) {

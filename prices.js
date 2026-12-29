@@ -32,6 +32,7 @@ function applyPrices(o) {                                // tisztított betölt�
 function priceFill(U) {
   const RESET = '↺ ALAPÁRAK VISSZA'; let sure = false;
   U.text(U.B, 'Koppints a − és + gombra, vagy írd be a számot. Az átírt ár sárga. Ha nem írod át, minden új bolt egyre drágább. 5, 15 és 30 ❤️-nél új dísz jár. A vevő adhat az árnál többet is: FRISS hozzávalóért, kedvenc krémért és ha már sok ❤️ van.');
+  U.head(U.B, rowAt ? `${rowName(rowAt)} BOLTSORA` : 'BOLTSOR'); U.text(U.B, 'Minden településnek saját boltjai vannak. A nyitás és a szívek arra a sorra szólnak, ahol utoljára jártál; az árak mindegyikre.');
   for (const b of BIZ) {
     const row = U.add(U.B, 'div', 'display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 10px;margin-bottom:6px;border-radius:10px;background:rgba(255,255,255,.09);');
     const n = U.add(row, 'div', 'flex:1 1 140px;display:flex;align-items:center;gap:8px;font:bold 15px sans-serif;'); U.add(n, 'div', 'font-size:26px;line-height:1;', b.icon); U.add(n, 'div', '', b.label);

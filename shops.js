@@ -1,7 +1,7 @@
 'use strict';
 // Kliens-modul (a game.js ELŐTT töltődik, közös globális tér): betöltéskor csak definiál; a game.js neveit csak a függvények használják, futás közben.
 // ===== Saját boltok (ADR-0061): a BOLTSOR üzletei – megnyitod, és te szolgálod ki a vevőket =====
-// A BOLTSOR (`'uzlet'` háztípus, városonként egy) bent kis üzleteket mutat (`bizLayout`). A megnyitott boltok közösek minden BOLTSOR-ban:
+// A BOLTSOR (`'uzlet'` háztípus, településenként egy) bent kis üzleteket mutat (`bizLayout`). Minden településen külön boltok vannak (rows.js, ADR-0068); az élő soré:
 // bizOwn[id] = a kiszolgált vevők száma (❤️; mentve: cica.shops + buildProgress().shops). A pult mögött: player.shop = { id, o (rendelés), got (amit eddig
 // választott), sel, okT, badT, doneT, ovenT, pay }. A játék menetét EGY tiszta függvény adja: bizStage(o, got) → mit kérdez, mik a gombok, melyik jó.
 // Nincs idő, nincs büntetés: rossz gombnál a jó villan fel. Új bolt: BIZ sor + bizOrder / bizStage ág + a termék rajza (drawBizProduct).
@@ -33,18 +33,19 @@ function cleanBiz(o) {                                   // tisztított betölt�
   const out = {}; if (o && typeof o === 'object' && !Array.isArray(o)) for (const b of BIZ) if (hasOwn(o, b.id) && Number.isSafeInteger(o[b.id]) && o[b.id] >= 0) out[b.id] = Math.min(o[b.id], BIZ_MAX);
   return out;
 }
-function packBiz() { const o = { ...bizOwn }, arak = packPrices(); if (fab.shelf.length) o.polc = packFab(); if (konyv.shelf.length) o.konyv = packKonyv(); if (arak) o.arak = arak; return o; }   // a mentett alak: a szívek, a FABRIKA és a KÖNYVESBOLT polca és az átírt árak
-function applyBiz(o) { playRoom = null; applyPrices(o && typeof o === 'object' ? o.arak : null); fab = cleanFab(o && typeof o === 'object' ? o.polc : null); konyv = cleanKonyv(o && typeof o === 'object' ? o.konyv : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); }
+function packBiz() { const o = { ...bizOwn }, arak = packPrices(); if (fab.shelf.length) o.polc = packFab(); if (konyv.shelf.length) o.konyv = packKonyv(); if (arak) o.arak = arak; const disz = packSzep(); if (disz) o.disz = disz; return packRows(o); }   // a mentett alak: a szívek, a FABRIKA és a KÖNYVESBOLT polca és az átírt árak
+function applyBiz(o) { playRoom = null; applyPrices(o && typeof o === 'object' ? o.arak : null); fab = cleanFab(o && typeof o === 'object' ? o.polc : null); konyv = cleanKonyv(o && typeof o === 'object' ? o.konyv : null); szep = cleanSzep(o && typeof o === 'object' ? o.disz : null); for (const k of Object.keys(bizOwn)) delete bizOwn[k]; Object.assign(bizOwn, cleanBiz(o)); applyRows(o); }
 function openBiz(id) {                                   // egy bolt megnyitása: { ok, msg }
   const b = bizOf(id), price = bizPrice(id); if (!b || bizHas(id)) return { ok: false, msg: '' };
-  if (!(player.money >= price)) return { ok: false, msg: `GYŰJTS MÉG ${price - player.money} Ft-OT` };
-  player.money -= price; bizOwn[id] = 0; saveEconomy(); return { ok: true, msg: `KINYITOTT: ${b.label}!` };
+  if (rowBlock()) { soundPlay('hibas'); return { ok: false, msg: `ELŐBB LEGYEN MEG MIND A ${BIZ.length} BOLT ITT: ${rowName(rowBlock())}` }; }   // ADR-0068
+  if (!(player.money >= price)) { soundPlay('hibas'); return { ok: false, msg: `GYŰJTS MÉG ${price - player.money} Ft-OT` }; }
+  player.money -= price; bizOwn[id] = 0; saveEconomy(); soundPlay('vasarlas'); return { ok: true, msg: `KINYITOTT: ${b.label}!` };
 }
 
 // ---- a BOLTSOR belseje: hat üzlet fent, hat lent, egy elrendezés-forrásból (rajz, E, súgó) ----
 function bizLayout(rw, rh) {
-  const cw = (rw - 20) / 6, w = Math.min(190, cw - 8), h = rh * 0.3;
-  return { units: BIZ.map((b, i) => ({ id: b.id, x: 10 + cw * (i % 6 + 0.5), y: rh * (i < 6 ? 0.22 : 0.66), w, h })), exit: { x: rw / 2, y: rh - 10 } };
+  const side = rw >= 900 ? SZEP_WING : 0, cw = (rw - 20 - 2 * side) / 6, w = Math.min(190, cw - 8), h = rh * 0.3;
+  return { units: BIZ.map((b, i) => ({ id: b.id, x: 10 + side + cw * (i % 6 + 0.5), y: rh * (i < 6 ? 0.22 : 0.66), w, h })), exit: { x: rw / 2, y: rh - 10 } };
 }
 function bizTarget(r, px, py) {                          // a legközelebbi üzlet, ha elég közel van
   let best = null; for (const z of bizLayout(r.rw, r.rh).units) { const d = edgeDist(z, px, py); if (d <= BIZ_REACH && (!best || d < best.d)) best = { id: z.id, d }; }
@@ -53,6 +54,7 @@ function bizTarget(r, px, py) {                          // a legközelebbi üzl
 function bizAct(r) {                                     // E az üzletnél: a sajátba belép, a többinél a nyitás kérdése; igaz, ha történt valami
   const t = bizTarget(r, player.ix, player.iy); if (!t) return false;
   if (bizHas(t.id)) { enterBiz(t.id); return true; }
+  if (rowBlock()) { showMsg(openBiz(t.id).msg); return true; }
   openList('nyitas', bizOf(t.id).label, [{ id: t.id, label: 'KINYITOM', price: bizPrice(t.id) }, { id: '', label: 'BEZÁR' }]); return true;   // a BEZÁR soron indul, mint a többi vásárlós lista: a dupla E nem vesz boltot
 }
 
@@ -151,13 +153,16 @@ const bizNow = (s) => (s.cash ? cashStage(s.cash) : bizStage(s.o, s.got));   // 
 function bizOpts(s) { const st = bizNow(s); return st.end && bizFresh(s.id) ? [...st.opts, 'FRISS'] : st.opts; }
 
 // ---- a pult mögött ----
-function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, pay: 0, like: false, deco: false, work: null }); }
-function enterBiz(id, fresh = false) { navClear(); if (id === 'jatszohaz' && !playRoom) playRoom = playNew(); player.shop = { id, newT: fresh ? time : -Infinity }; bizNext(player.shop); }
+function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, rung: false, pay: 0, like: false, deco: false, work: null }); if (s.o.day !== 'reggel' && s.id !== 'jatszohaz') soundPlay('belep', time - s.newT < 0.01 ? 0.9 : 0.1); }
+function enterBiz(id, fresh = false) { navClear(); if (id === 'jatszohaz' && !playRoom) playRoom = playNew(); player.shop = { id, newT: fresh ? time : -Infinity }; if (fresh) soundPlay('nyitas', 0.35); bizNext(player.shop); }
 function leaveBiz() { player.shop = null; }
 const bizBusy = (s) => time - s.doneT < BIZ_DONE_T || time - s.ovenT < BIZ_OVEN_T;
 const bizSoon = (s) => time - s.okT < BIZ_TAP_T || time - s.t0 < BIZ_TAP_T;   // egy jó választás / új vevő után rövid ideig nem fogad gombot: a dupla koppintás ne lépjen kettőt
-function bizTick() { const s = player.shop; if (s && s.doneT > -Infinity && time - s.doneT >= BIZ_DONE_T) bizNext(s); }   // jön a következő vevő
-function bizPick(k) {                                    // egy gomb megnyomása; igaz, ha jó volt
+function bizTick() { const s = player.shop; if (s && s.ovenT > -Infinity && !s.rung && time - s.ovenT >= BIZ_OVEN_T) { s.rung = true; soundPlay('ding'); } if (s && s.doneT > -Infinity && time - s.doneT >= BIZ_DONE_T) bizNext(s); }   // jön a következő vevő
+function bizPick(k) {                                    // egy gomb megnyomása a hangjával együtt; igaz, ha jó volt
+  const s = player.shop, was = s && s.o ? { cash: s.cash, task: s.id !== 'jatszohaz' && (learnOn(s) || !!bizNow(s).think) } : {}, ok = bizPress(k); if (s) soundPick(s, k, ok, was); return ok;
+}
+function bizPress(k) {
   const s = player.shop; if (!s || bizBusy(s) || bizSoon(s)) return false; if (s.id === 'jatszohaz') return playPick(k); bizTick(); if (s.cash) return s.doneT > -Infinity ? false : cashPick(s, k);
   const st = bizStage(s.o, s.got);
   if (s.id === 'fabrika' && st.ok.includes(k) && fabAct(s, k)) return true; if (s.id === 'konyves' && st.ok.includes(k) && konyvAct(s, k)) return true;
@@ -177,8 +182,8 @@ function bizServe(food) {
   player.money = Math.min(MONEY_MAX, player.money + s.pay); if (s.id === 'fabrika') fabSold(s); if (s.id === 'konyves') konyvSold(s); const a = bizLevel(bizOwn[s.id]); bizOwn[s.id] = Math.min(BIZ_MAX, bizOwn[s.id] + 1);
   s.deco = bizLevel(bizOwn[s.id]) > a; s.food = food; s.doneT = time; s.sel = 0; saveEconomy();
 }
-function bizConfirm() { const s = player.shop, L = bizOpts(s); if (hairWork(s)) return; if (playFree(s)) { playUse(); return; } if (s.sel >= L.length) { leaveBiz(); return; } bizPick(L[s.sel]); }
-function bizNav(d) { if (hairWork(player.shop) || playFree(player.shop)) return; const s = player.shop, n = bizOpts(s).length + 1; s.sel = (Math.min(s.sel, n - 1) + (d < 0 ? n - 1 : 1)) % n; }   // a gombok után a KI következik
+function bizConfirm() { const s = player.shop, L = bizOpts(s); if (hairWork(s)) return; if (playFree(s)) { playUse(); return; } if (s.sel >= L.length) { soundPlay('ajto'); leaveBiz(); return; } bizPick(L[s.sel]); }
+function bizNav(d) { if (hairWork(player.shop) || playFree(player.shop)) return; const s = player.shop, n = bizOpts(s).length + 1; s.sel = (Math.min(s.sel, n - 1) + (d < 0 ? n - 1 : 1)) % n; soundPlay('lep'); }   // a gombok után a KI következik
 // a kép elrendezése (rajz + koppintás): gombsor alul (érintős módban jobbra az E-gomb helye szabad), felette a kérdés, a pult és a KI gomb
 function bizRight(w) {                                   // jobbra ennyi hely marad szabadon: az E-gomb tényleges helye (bevágásos telefonon beljebb áll)
   if (!touchMode) return 10; const e = typeof document !== 'undefined' && document.getElementById ? document.getElementById('eBtn') : null, q = e && e.getBoundingClientRect ? e.getBoundingClientRect() : null;
@@ -188,14 +193,15 @@ function bizView(w, h, n, right = bizRight(w)) {
   const inset = touchMode ? right - 112 : 0, x0 = 10 + inset, uw = w - x0 - right, g = 6, bh = Math.max(66, Math.min(130, h * 0.24)), bw = Math.min(150, (uw - g * (n - 1)) / n), bx = x0 + (uw - n * bw - (n - 1) * g) / 2, y = h - bh - 10;
   const ask = y - 34, cy = Math.min(h * 0.62, ask - 14);
   return { btn: Array.from({ length: n }, (_, i) => ({ x: bx + i * (bw + g), y, w: bw, h: bh })), exit: { x: 8 + inset, y: 8, w: 76, h: 44 }, ask: { x: x0 + uw / 2, y: ask, w: Math.min(uw, 460), h: 28 }, cy,
-    head: { x: 92 + inset, y: 8, w: Math.max(120, Math.min(420, w - 92 - 172 - 2 * inset)), h: 44 }, cust: { x: Math.max(w * 0.13, inset + h * 0.13), k: h * 0.0135 }, bubble: { x: w * 0.23, y: h * 0.19, w: w * 0.3, h: Math.max(60, cy - h * 0.19 - 14) }, item: { x: w * 0.72, y: cy + h * 0.05, s: Math.min(cy - 52, w * 0.32) } };
+    snd: { x: 90 + inset, y: 8, w: 44, h: 44 }, pal: { x: 138 + inset, y: 8, w: 44, h: 44 }, pay: { x: w * 0.23, y: 58, w: Math.min(620, w - w * 0.23 - right), h: Math.min(300, y - 66) }, done: { x: x0 + (uw - Math.min(uw, 420)) / 2, y, w: Math.min(uw, 420), h: bh },
+    head: { x: 188 + inset, y: 8, w: Math.max(120, Math.min(420, w - 188 - 172 - 2 * inset)), h: 44 }, cust: { x: Math.max(w * 0.13, inset + h * 0.13), k: h * 0.0135 }, bubble: { x: w * 0.23, y: h * 0.19, w: w * 0.3, h: Math.max(60, cy - h * 0.19 - 14) }, item: { x: w * 0.72, y: cy + h * 0.05, s: Math.min(cy - 52, w * 0.32) } };
 }
 const bizWide = (V) => ({ ...V.bubble, w: Math.max(V.bubble.w, Math.min(V.bubble.w * 1.27, V.item.x - V.item.s * 0.48 - V.bubble.x - 4)) });   // szélesebb buborék a mondatokhoz, a termékig
-function bizHit(sx, sy) {                                // a képernyőpont alatti gomb: 0.. = választás, n = KI, −1 = semmi
-  const s = player.shop; if (!s) return -1; const L = bizOpts(s), V = bizView(W, H, L.length); if (inBox(V.exit, sx, sy)) return L.length;
+function bizHit(sx, sy) {                                // a képernyőpont alatti gomb: 0.. = választás, n = KI, n + 1 = 🔊, n + 2 = 🎨, −1 = semmi
+  const s = player.shop; if (!s) return -1; const L = bizOpts(s), V = bizView(W, H, L.length); if (inBox(V.exit, sx, sy)) return L.length; if (inBox(V.snd, sx, sy)) return L.length + 1; if (inBox(V.pal, sx, sy)) return L.length + 2;
   return V.btn.findIndex((b) => inBox(b, sx, sy));
 }
-function bizTap(sx, sy) { const s = player.shop, i = bizHit(sx, sy); if (i >= 0 && (i >= bizOpts(s).length || !(bizBusy(s) || bizSoon(s)))) { if (i >= bizOpts(s).length) leaveBiz(); else { s.sel = i; bizConfirm(); } } else if (i < 0 && playFree(s)) playTouch(sx, sy); return true; }   // amíg a pult nem fogad gombot, a kijelölés sem ugrik el; a KI mindig él
+function bizTap(sx, sy) { const s = player.shop, i = bizHit(sx, sy); if (i === bizOpts(s).length + 2) { openSzep(); return true; } if (i < 0 && szepPet(sx, sy)) return true; if (i > bizOpts(s).length) { soundSet(!snd.on); return true; } if (i >= 0 && (i >= bizOpts(s).length || !(bizBusy(s) || bizSoon(s)))) { if (i >= bizOpts(s).length) { soundPlay('ajto'); leaveBiz(); } else { s.sel = i; bizConfirm(); } } else if (i < 0 && playFree(s)) playTouch(sx, sy); return true; }   // amíg a pult nem fogad gombot, a kijelölés sem ugrik el; a KI mindig él
 
 // ---- rajz ----
 const bizEl = (x, y, rx, ry, c, rot = 0) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot, 0, Math.PI * 2); ctx.fill(); };
@@ -236,6 +242,28 @@ function drawBizCone(cone, L, x, y, u) {                 // tölcsér (alja: y, 
   for (let i = -4; i <= 4; i++) { ctx.moveTo(x + (i * 9 - 16) * u, top); ctx.lineTo(x + (i * 9 + 16) * u, y); ctx.moveTo(x + (i * 9 + 16) * u, top); ctx.lineTo(x + (i * 9 - 16) * u, y); } ctx.stroke(); ctx.restore();
   bizEl(x, top, w + 1.5 * u, 4 * u, l); bizEl(x, top - u, w, 3 * u, c); L.forEach((k, i) => drawBizScoop(k, x, top - (11 + i * 17) * u, 13.5 * u));
 }
+// gekkó felülről, ahogy a falon kapaszkodik: a gerincvonal [x, y, félszélesség] pontjai az orrától a farka hegyéig; a körvonal egyszer számolódik ki
+const GECKO_SPINE = [[-27, -108, 2.5], [-24, -102, 6.5], [-20, -93, 11.5], [-16, -84, 16.5], [-12, -76, 12], [-9, -70, 7.5], [-4, -62, 11.5], [0, -51, 14], [2, -41, 13], [2, -32, 9.5], [0, -25, 7.5], [-1, -18, 8], [3, -10, 7.4], [12, -5, 6.4], [23, -5, 5.3], [33, -10, 4.2], [39, -19, 3.2], [39, -28, 2.3], [34, -33, 1.5], [29, -32, 0.6]];
+const GECKO_LEGS = [[-8, -65, -29, -58, -38, -71, -2.1], [-1, -65, 19, -73, 23, -88, -1.2], [-1, -35, -23, -42, -34, -26, 2.5], [5, -35, 27, -45, 38, -57, -0.75]];   // tő, könyök / térd, talp, a talp iránya
+const geckoSide = (f) => { const at = (d) => GECKO_SPINE.map(([x, y, w], i, S) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [x + d * f * w * (a[1] - b[1]) / l, y + d * f * w * (b[0] - a[0]) / l]; }); return [...at(1), ...at(-1).reverse()]; };
+const GECKO_SKIN = geckoSide(1), GECKO_BACK = geckoSide(0.5);
+function drawBizGecko(happy, blink) {
+  const dark = '#2f7d3c', skin = '#62c24e', pad = '#c9ee9e', shape = (P) => { ctx.beginPath(); P.forEach((p, i) => { const q = P[(i + 1) % P.length], x = (p[0] + q[0]) / 2, y = (p[1] + q[1]) / 2; if (i) ctx.quadraticCurveTo(p[0], p[1], x, y); else ctx.moveTo(x, y); }); ctx.closePath(); };
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [c, more] of [[dark, 2.6], [skin, 0]]) for (const [x0, y0, x1, y1, x2, y2, a] of GECKO_LEGS) {   // behajlított láb, öt szétálló ujj, a végükön kerek tapadókorong
+    ctx.strokeStyle = c; ctx.lineWidth = 7 + more; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.lineWidth = 2.6 + more;
+    for (let i = -2; i <= 2; i++) { const t = a + i * 0.6, r = i ? 9.5 : 10.5, tx = x2 + Math.cos(t) * r, ty = y2 + Math.sin(t) * r; ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(tx, ty); ctx.stroke(); bizEl(tx, ty, 2.7 + more / 2, 2.7 + more / 2, more ? c : pad); }
+  }
+  shape(GECKO_SKIN); ctx.strokeStyle = dark; ctx.lineWidth = 2.6; ctx.stroke(); ctx.fillStyle = skin; ctx.fill(); shape(GECKO_BACK); ctx.fillStyle = '#86d766'; ctx.fill();
+  for (const [x, y, r] of [[-17, -89, 2.2], [-12, -80, 2], [-8, -66, 2.4], [2, -60, 2.8], [-6, -53, 2.8], [6, -49, 2.6], [-2, -43, 2.8], [6, -36, 2.4], [0, -28, 2.4], [-1, -18, 2.6], [6, -9, 2.4], [17, -5, 2.2], [28, -7, 1.9], [36, -15, 1.6]]) bizEl(x, y, r, r, '#e8602c');
+  ctx.save(); ctx.translate(-19, -90); ctx.rotate(-0.42);                  // a fej: két oldalt nagy szem, függőleges pupilla; orrlyuk, mosoly
+  for (const d of [-1, 1]) {
+    bizEl(d * 12, 2, 8, 8.6, dark); bizEl(d * 12, 2, 6.8, 7.4, '#ffd84a');
+    if (happy || blink) { bizEl(d * 12, 2, 6.8, 7.4, skin); ctx.strokeStyle = '#241a18'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(d * 12, 4, 4.6, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); } else { bizEl(d * 12, 2, 2, 6.2, '#1c1614'); bizEl(d * 12 + 1.8, -1, 1.6, 1.6, '#fff'); }
+    bizEl(d * 2.2, -15, 0.9, 0.9, dark);
+  }
+  ctx.strokeStyle = dark; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, -11.5, 5.4, 0.35, Math.PI - 0.35); ctx.stroke(); ctx.restore();
+}
 // ---- állatmenhely: az állatok szemből (talp: 0,0; ~100 egység magas) ----
 function drawBizPal(k, x, y, u, happy) {
   if (k === 'KUTYA' || k === 'MACSKA' || k === 'NYUL') { drawBizPet({ pet: { KUTYA: 'kutya', MACSKA: 'cica', NYUL: 'nyuszi' }[k], hurt: [] }, [], x, y, u * (k === 'NYUL' ? 0.88 : 1), happy); return; }
@@ -257,13 +285,7 @@ function drawBizPal(k, x, y, u, happy) {
     two((d) => bizEl(d * 22, -3, 9, 4.5, '#f2b8b0')); bizEl(0, -25, 43, 25, '#ffffff'); bizEl(26, -28, 18, 20, '#a8622e'); bizEl(-29, -26, 14, 18, '#3a302c'); bizEl(0, -34, 26, 24, '#ffffff');
     ctx.save(); ctx.beginPath(); ctx.ellipse(0, -34, 26, 24, 0, 0, Math.PI * 2); ctx.clip(); bizEl(-19, -44, 16, 22, '#a8622e'); bizEl(19, -44, 16, 22, '#3a302c'); ctx.restore();
     two((d) => bizEl(d * 25, -46, 10, 6.5, d < 0 ? '#8a4e22' : '#2a2220', d * 0.6)); for (const d of [-8, -3, 3, 8]) tri([d - 4, -54, d + 4, -54, d * 1.7, -69], '#ffffff'); bizEl(0, -31, 4, 2.8, '#e88a96'); eyes(13, -39, 4); smile(-27, 7);
-  } else {                                               // gekkó: zöld, narancs pettyek, óriás szem, tapadókorongos ujjak, tekergő farok
-    ctx.strokeStyle = '#5fbf52'; ctx.lineCap = 'round'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(8, -10); ctx.bezierCurveTo(44, -2, 46, -40, 28, -36); ctx.stroke();
-    ctx.lineWidth = 7; two((d) => { for (const [y0, y1, w] of [[-38, -26, 30], [-16, -3, 27]]) { ctx.strokeStyle = '#5fbf52'; ctx.beginPath(); ctx.moveTo(d * 10, y0); ctx.lineTo(d * w, y1); ctx.stroke(); for (const j of [-1, 0, 1]) bizEl(d * (w + 5), y1 + j * 5, 3.4, 2.8, '#8fe07a'); } });
-    bizEl(0, -28, 17, 27, '#5fbf52'); bizEl(0, -26, 10, 21, '#d9f2a8'); two((d) => bizEl(d * 18, -76, 12, 12, '#5fbf52')); bizEl(0, -64, 30, 19, '#5fbf52'); for (const [a, b] of [[-9, -76], [3, -79], [11, -73], [-1, -71]]) bizEl(a, b, 2.6, 2.2, '#ff9a3a');
-    two((d) => { bizEl(d * 18, -76, 9, 9, '#ffe27a'); if (happy || blink) { ctx.strokeStyle = '#241a18'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(d * 18, -74, 6, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); } else { bizEl(d * 18, -76, 4.4, 7.4, '#241a18'); bizEl(d * 18 + 1.6, -79, 1.8, 1.8, '#fff'); } });
-    ctx.strokeStyle = '#2f7a34'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, -68, 17, 0.35, Math.PI - 0.35); ctx.stroke(); two((d) => bizEl(d * 3, -66, 1, 1, '#2f7a34'));
-  }
+  } else drawBizGecko(happy, blink);
   ctx.restore();
 }
 function drawBizPetThing(k, x, y, s) {                   // az emoji nélküli holmik, kb. s × s
@@ -423,7 +445,6 @@ function drawBizBubble(s, B) {                           // a vevő buborékja: 
   const o = s.o, st = bizNow(s), x = B.x + B.w / 2; ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#4a3a2c'; ctx.lineWidth = 2.5;
   const R = !!(o.svc || o.care), tx = R ? B.x + B.w - 2 : B.x + 2, tip = R ? B.x + B.w + 14 : B.x - 14;   // a beszélő felé mutat (a fodrásznál a vendég jobbra ül)
   ctx.beginPath(); ctx.moveTo(tx, B.y + B.h * 0.45); ctx.lineTo(tip, B.y + B.h * 0.62); ctx.lineTo(tx, B.y + B.h * 0.66); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillRect(B.x, B.y, B.w, B.h); ctx.strokeRect(B.x, B.y, B.w, B.h); ctx.fillRect(R ? B.x + B.w - 4 : B.x, B.y + B.h * 0.46, 4, B.h * 0.19);
-  if (s.cash && s.doneT === -Infinity) { drawLearnBubble(s, B, Math.max(11, Math.min(18, B.h * 0.15)), '#3a2c20'); return; }   // a pénztárnál minden boltban a pénz látszik
   if (o.form) { drawFabWish(s, B); return; }
   if (o.book) { drawKonyvWish(s, B); return; }
   const cy = B.y + B.h / 2, dark = '#3a2c20', f = Math.max(11, Math.min(18, B.h * 0.15));
@@ -469,49 +490,57 @@ function drawBizGuest(o, happy) {                        // a vevő szemből (l�
 function drawBizScene() {
   const s = player.shop, b = bizOf(s.id), L = bizOpts(s), V = bizView(W, H, L.length), st = bizNow(s), hearts = bizOwn[s.id] || 0, lv = bizLevel(hearts), done = s.doneT > -Infinity, u = done ? Math.min(1, (time - s.doneT) / BIZ_DONE_T) : 0;
   ctx.fillStyle = rvGrad(0, 0, 0, V.cy, [[0, bizTint(b.color, 0.8)], [1, bizTint(b.color, 0.6)]], bizTint(b.color, 0.7)); ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = 'rgba(255,255,255,0.28)'; for (let x = 0; x < W; x += 56) ctx.fillRect(x, 0, 28, V.cy);                       // csíkos tapéta
-  for (let i = 0, n = Math.ceil(W / 44); i < n; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : b.color; ctx.fillRect(i * 44, 0, 44, 10); bizEl(i * 44 + 22, 10, 22, 11, i % 2 ? '#ffffff' : b.color); }   // ponyva
+  const look = szepLook(s.id), awn = szepOn(look, 'ponyva') ? SZ_BULB6[szepStyle(look, 'ponyva')] : b.color;
+  if (!drawSzepWall(look, W, V.cy)) { ctx.fillStyle = 'rgba(255,255,255,0.28)'; for (let x = 0; x < W; x += 56) ctx.fillRect(x, 0, 28, V.cy); }                       // csíkos tapéta
+  for (let i = 0, n = Math.ceil(W / 44); i < n; i++) { ctx.fillStyle = i % 2 ? '#ffffff' : awn; ctx.fillRect(i * 44, 0, 44, 10); bizEl(i * 44 + 22, 10, 22, 11, i % 2 ? '#ffffff' : awn); }   // ponyva
   if (lv >= 1) ['#ff6f9f', '#ffd23a', '#5fc0e8'].forEach((c, i) => { const x = W * 0.56 + i * 22, y = H * 0.24 + Math.sin(time * 1.3 + i) * 5 - (i % 2) * 14; ctx.strokeStyle = '#8a7a68'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(W * 0.56 + 22, V.cy); ctx.stroke(); bizEl(x, y, 12, 15, c); });   // lufik
   if (lv >= 2) for (let i = 0; i < 16; i++) bizEl(W * (i + 0.5) / 16, 66 + Math.sin(i * 1.9) * 4, 4, 5, (Math.floor(time * 2) + i) % 3 ? ['#ffd23a', '#ff7f6a', '#7fd8a0'][i % 3] : '#fff8d8');   // fényfüzér
-  if (lv >= 3) bizEmoji('🏆', W * 0.93, V.cy - 24, 40);
-  const room = playInRoom(s); if (room) drawPlayRoom(s, playRoom); else if (s.id === 'jatszohaz') drawPlayClose(s, playRoom, V); else {
+  const inRoom = playInRoom(s); if (!inRoom) drawSzepScene(s.id, V); if (lv >= 3) { const busy = ['fa', 'zokni', 'koszoru', 'cica', 'ajandek'].some((k) => szepOn(look, k)); bizEmoji('🏆', busy ? V.exit.x + 14 : W * 0.93, busy ? H * 0.27 : V.cy - 24, busy ? 28 : 40); }
+  const bad = time - s.badT < 1.8, room = inRoom; if (room) drawPlayRoom(s, playRoom); else if (s.id === 'jatszohaz') drawPlayClose(s, playRoom, V); else {
   const come = Math.min(1, (time - s.t0) / 0.5), leave = done ? Math.max(0, (u - 0.75) * 4) : 0, C = V.cust, cx = C.x - (1 - come + leave) * W * 0.3;   // a vevő besétál, a végén kimegy
   const am = s.o.day === 'reggel'; if (s.id === 'fabrika') drawFabWindow(s, V, 'REGGEL'); else if (s.id === 'konyves') drawFabWindow(s, V, 'DÉLELŐTT');   // ilyenkor nincs vevő: a polc látszik
   if (am) (s.id === 'konyves' ? drawKonyvLeft : drawFabLeft)(s, V); else if (s.id === 'fodrasz') drawHairMirror(s, V); else if (s.id === 'rendelo') drawClinicCard(s, V);
   else { ctx.save(); ctx.translate(cx, V.cy + H * 0.06 + (done ? -Math.abs(Math.sin(time * 7)) * H * 0.02 : 0)); ctx.scale(C.k, C.k); drawBizGuest(s.o, done); ctx.restore(); }
-  ctx.fillStyle = '#b98552'; ctx.fillRect(0, V.cy, W, H - V.cy); ctx.fillStyle = '#d9a56c'; ctx.fillRect(0, V.cy, W, Math.max(8, H * 0.035)); ctx.fillStyle = '#a0703f'; for (let x = 0; x < W; x += 90) ctx.fillRect(x, V.cy + H * 0.05, 3, H);   // pult
-  if (!am && come >= 1 && !leave) drawBizBubble(s, s.cash || s.o.task || s.o.adopt || s.o.svc || s.o.care || s.o.form || s.o.book ? bizWide(V) : V.bubble);
-  const I = V.item, pop = time - s.okT < 0.25 ? 1 + 0.08 * Math.sin((time - s.okT) / 0.25 * Math.PI) : 1; drawBizProduct(s, I.x, I.y, I.s / 104 * pop);
+  ctx.fillStyle = '#b98552'; ctx.fillRect(0, V.cy, W, H - V.cy); ctx.fillStyle = '#d9a56c'; ctx.fillRect(0, V.cy, W, Math.max(8, H * 0.035)); ctx.fillStyle = '#a0703f'; for (let x = 0; x < W; x += 90) ctx.fillRect(x, V.cy + H * 0.05, 3, H); if (szepOn(look, 'padlo')) drawSzepFloor(szepStyle(look, 'padlo'), 0, V.cy + Math.max(8, H * 0.035), W, H, 26);   // pult
+  const paying = s.cash && !done; if (!am && come >= 1 && !leave && !paying) drawBizBubble(s, s.o.task || s.o.adopt || s.o.svc || s.o.care || s.o.form || s.o.book ? bizWide(V) : V.bubble);
+  if (paying) drawCash(s, V.pay, bad); const I = V.item, pop = time - s.okT < 0.25 ? 1 + 0.08 * Math.sin((time - s.okT) / 0.25 * Math.PI) : 1; if (!paying) drawBizProduct(s, I.x, I.y, I.s / 104 * pop);
   if (done) {                                            // siker: szívek, pénz
     for (let i = 0; i < 9; i++) { const v = Math.min(1, u * 1.3 + (i % 3) * 0.1); ctx.globalAlpha = Math.max(0, 1 - v); bizEmoji(i % 3 ? '❤️' : '⭐', I.x + (i - 4) * I.s * 0.13, I.y - I.s * (0.3 + v * 0.6), 24); } ctx.globalAlpha = 1;
   }
   }
-  // felirat: a kérdés, siker után a fizetség; rossz gombnál biztatás
-  const bad = time - s.badT < 1.8, open = !bad && time - s.newT < 2, msg = open ? `KINYITOTT: ${b.label}!` : done ? `+${s.pay} Ft  +1 ❤️${s.food ? '  FRISS VOLT!' : ''}${s.deco ? '  ÚJ DÍSZ A BOLTBAN!' : ''}` : time - s.ovenT < BIZ_OVEN_T ? 'SÜL…' : bad ? (learnHint(s) ? 'MAJDNEM! NÉZD, MI VILLOG!' : 'MAJDNEM! PRÓBÁLD ÚJRA!') : st.ask;
-  if (!room) { ctx.fillStyle = done || open ? '#2f8f4a' : bad ? '#c7743f' : 'rgba(20,16,12,0.82)'; const aw = V.ask.w; ctx.fillRect(V.ask.x - aw / 2, V.ask.y, aw, V.ask.h); bizText(msg, V.ask.x, V.ask.y + 20, 17, aw - 14); }
+  // felirat: a kérdés, siker után a szív; rossz gombnál biztatás; a pénztárnál csak kép van (drawCash), a fizetséget a drawPaid mutatja
+  const open = !bad && time - s.newT < 2, msg = open ? `KINYITOTT: ${b.label}!` : done ? `+1 ❤️${s.food ? '  FRISS VOLT!' : ''}${s.deco ? '  ÚJ DÍSZ A BOLTBAN!' : ''}` : time - s.ovenT < BIZ_OVEN_T ? 'SÜL…' : bad ? (learnHint(s) ? 'MAJDNEM! NÉZD, MI VILLOG!' : 'MAJDNEM! PRÓBÁLD ÚJRA!') : st.ask;
+  if (!room && !(s.cash && !done)) { ctx.fillStyle = done || open ? '#2f8f4a' : bad ? '#c7743f' : 'rgba(20,16,12,0.82)'; const aw = V.ask.w; ctx.fillRect(V.ask.x - aw / 2, V.ask.y, aw, V.ask.h); bizText(msg, V.ask.x, V.ask.y + 20, 17, aw - 14); }
   if (hairWork(s)) drawHairBar(s, V);
-  const wait = bizBusy(s), fresh = L.includes('FRISS') ? bizFresh(s.id) : '';
-  L.forEach((k, i) => {
+  const wait = bizBusy(s), fresh = L.includes('FRISS') ? bizFresh(s.id) : ''; if (done && s.id !== 'jatszohaz') drawPaid(s, V.done); else L.forEach((k, i) => {
     const q = V.btn[i], on = s.sel === i, hint = bad && learnHint(s) && st.ok.includes(k) && Math.floor(time * 5) % 2 === 0; ctx.globalAlpha = wait ? 0.45 : 1;
     ctx.fillStyle = hint ? '#9ff0a8' : k === 'FRISS' ? '#fff0b0' : '#fffaf0'; ctx.fillRect(q.x, q.y, q.w, q.h); ctx.strokeStyle = hint ? '#1f8a3a' : on ? '#c7563f' : '#8a6a48'; ctx.lineWidth = hint || on ? 5 : 2; ctx.strokeRect(q.x, q.y, q.w, q.h);
     const sz = Math.min(q.w * 0.8, q.h - 28); if (k === 'FRISS') { drawWare(fresh, q.x + q.w / 2, q.y + 6 + sz / 2, sz * 0.8); bizText(`⭐ FRISS +${bizBonus(fresh)} Ft`, q.x + q.w / 2, q.y + q.h - 8, 14, q.w - 8, '#3a2c20'); }
     else { const T = bizWords(k, q.w), two = T.length > 1 && q.w < 140; if (!drawLearnThing(k, q.x + q.w / 2, q.y + (T[0] ? 6 : 14) + sz / 2, sz, s.o)) drawBizThing(k, q.x + q.w / 2, q.y + 6 + (sz - (two ? 12 : 0)) / 2, sz - (two ? 12 : 0)); (two ? [T[0], T.slice(1).join(' ')] : [T.join(' ')]).forEach((t, j, A) => bizText(t, q.x + q.w / 2, q.y + q.h - 8 - (A.length - 1 - j) * 13, 14, q.w - 8, '#3a2c20')); }
   });
   ctx.globalAlpha = 1; const E = V.exit, out = s.sel >= L.length && !hairWork(s) && !playFree(s); ctx.fillStyle = '#c7563f'; ctx.fillRect(E.x, E.y, E.w, E.h); ctx.strokeStyle = out ? '#ffffff' : '#7a2f20'; ctx.lineWidth = out ? 5 : 2; ctx.strokeRect(E.x, E.y, E.w, E.h); bizText('🚪 KI', E.x + E.w / 2, E.y + 29, 18, E.w - 8);
-  const h = V.head; ctx.fillStyle = 'rgba(20,16,12,0.82)'; ctx.fillRect(h.x, h.y, h.w, h.h); bizText(`${b.label}   ❤️ ${hearts}   💰 ${player.money} Ft`, h.x + h.w / 2, h.y + 29, 18, h.w - 14); ctx.textAlign = 'left'; ctx.lineCap = 'butt';
+  const S = V.snd; ctx.fillStyle = 'rgba(20,16,12,0.82)'; ctx.fillRect(S.x, S.y, S.w, S.h); bizEmoji(snd.on ? '🔊' : '🔇', S.x + S.w / 2, S.y + S.h / 2 + 1, 24); const Q = V.pal; ctx.fillStyle = 'rgba(255,216,74,0.95)'; ctx.fillRect(Q.x, Q.y, Q.w, Q.h); bizEmoji('🎨', Q.x + Q.w / 2, Q.y + Q.h / 2 + 1, 26);
+  const h = V.head; ctx.fillStyle = 'rgba(20,16,12,0.82)'; ctx.fillRect(h.x, h.y, h.w, h.h); if (h.w < 340) { bizText(b.label, h.x + h.w / 2, h.y + 18, 15, h.w - 14); bizText(`❤️ ${hearts}   💰 ${player.money} Ft`, h.x + h.w / 2, h.y + 37, 15, h.w - 14); } else bizText(`${b.label}   ❤️ ${hearts}   💰 ${player.money} Ft`, h.x + h.w / 2, h.y + 29, 18, h.w - 14); drawSzepSign(s.id, h); ctx.textAlign = 'left'; ctx.lineCap = 'butt';
 }
 function drawBizHall(ox, oy, rw, rh) {                   // a BOLTSOR: a kirakatok
   const L = bizLayout(rw, rh), t = player.inHouse && !menuActive() ? bizTarget(player.inHouse, player.ix, player.iy) : null;
   ctx.fillStyle = '#e6dccb'; ctx.fillRect(ox + 8, oy + 8, rw - 16, rh - 16); ctx.fillStyle = '#d8cbb4'; for (let y = 0; y < rh - 40; y += 48) for (let x = (y / 48) % 2 ? 0 : 48; x < rw - 40; x += 96) ctx.fillRect(ox + 8 + x, oy + 8 + y, 48, Math.min(48, rh - 16 - y));
+  drawSzepFloorRow(ox, oy, rw, rh);
+  { const [t, c] = rowSign(), w = Math.min(rw - 60, 520), y = oy + rh * 0.44 - 1; ctx.fillStyle = c; ctx.fillRect(ox + rw / 2 - w / 2, y, w, 30); bizText(t, ox + rw / 2, y + 21, 18, w - 16); }   // melyik település sora, és mennyi van meg
+  const shut = rowBlock();
   BIZ.forEach((b, i) => {
     const z = L.units[i], x = ox + z.x - z.w / 2, y = oy + z.y - z.h / 2, own = bizHas(b.id), near = t && t.id === b.id;
     ctx.fillStyle = own ? bizTint(b.color, 0.6) : '#b9b2a6'; ctx.fillRect(x, y, z.w, z.h); ctx.fillStyle = own ? '#fff6dc' : '#8f897f'; ctx.fillRect(x + 12, y + 34, z.w - 24, z.h - 74);   // fal, kirakat
-    for (let k = 0, n = 8, sw = z.w / n; k < n; k++) { ctx.fillStyle = k % 2 ? '#ffffff' : own ? b.color : '#9a948a'; ctx.fillRect(x + k * sw, y, sw + 0.5, 20); bizEl(x + (k + 0.5) * sw, y + 20, sw / 2, 7, k % 2 ? '#ffffff' : own ? b.color : '#9a948a'); }
+    const look = own ? szepLook(b.id) : {}, awn = !own ? '#9a948a' : szepOn(look, 'ponyva') ? SZ_BULB6[szepStyle(look, 'ponyva')] : b.color;
+    if (own) { ctx.save(); ctx.translate(x, y); ctx.beginPath(); ctx.rect(0, 0, z.w, z.h - 36); ctx.clip(); if (drawSzepWall(look, z.w, z.h - 36)) { ctx.fillStyle = '#fff6dc'; ctx.fillRect(12, 34, z.w - 24, z.h - 74); } ctx.restore(); drawSzepUnit(b.id, x, y, z.w, z.h); }
+    for (let k = 0, n = 8, sw = z.w / n; k < n; k++) { ctx.fillStyle = k % 2 ? '#ffffff' : awn; ctx.fillRect(x + k * sw, y, sw + 0.5, 20); bizEl(x + (k + 0.5) * sw, y + 20, sw / 2, 7, k % 2 ? '#ffffff' : awn); }
     ctx.globalAlpha = own ? 1 : 0.55; bizEmoji(b.icon, ox + z.x, y + 34 + (z.h - 74) / 2 + 2, Math.min(64, z.h - 82)); ctx.globalAlpha = 1;
-    ctx.fillStyle = own ? b.color : '#5a544c'; ctx.fillRect(x, y + z.h - 36, z.w, 36); bizText(b.label, ox + z.x, y + z.h - 11, 21, z.w - 12);
+    ctx.fillStyle = own ? b.color : '#5a544c'; ctx.fillRect(x, y + z.h - 36, z.w, 36); bizText(b.label, ox + z.x, y + z.h - 11, 21, z.w - 12); if (own) drawSzepUnitSign(b.id, x, y, z.w, z.h);
     if (own) { const lv = bizLevel(bizOwn[b.id]); bizText(`❤️ ${bizOwn[b.id]}${lv ? '  ' + '⭐'.repeat(lv) : ''}`, ox + z.x, y + z.h + 18, 16, z.w, '#3a2c20'); }
+    else if (shut) { ctx.fillStyle = '#6a645c'; ctx.fillRect(x, y + z.h + 3, z.w, 22); bizText('🔒', ox + z.x, y + z.h + 19, 15, z.w - 6); }
     else { const price = bizPrice(z.id); ctx.fillStyle = player.money >= price ? '#2f8f4a' : '#8a5a4a'; ctx.fillRect(x, y + z.h + 3, z.w, 22); bizText(price ? `KINYITOM: ${price} Ft` : 'KINYITOM: INGYEN', ox + z.x, y + z.h + 19, 14, z.w - 6); }
     if (near) { ctx.strokeStyle = '#c7563f'; ctx.lineWidth = 4; ctx.strokeRect(x - 3, y - 3, z.w + 6, z.h + 6); }
   });
+  drawSzepRow(ox, oy, rw, rh);
   ctx.textAlign = 'left';
 }
