@@ -36,3 +36,6 @@ mozgatása maradjon engedélyezett.
 - (+) Telefonon játszható; az asztali játék és a szerver változatlan.
 - (−) Valódi telefonon nem tesztelt (a smoke-teszt kamu böngészőben fut); az útkeresés
   koppintáskor számol (kb. ≤ 20 ms), nem követi a közben megjelenő mozgó akadályokat.
+
+## Kiegészítés (2026-12-29, 0.68.1)
+A saját boltban a gombok ujjanként működnek (`makeShopTaps`): az számít, hogy a lenyomás és a felengedés ugyanazon a gombon legyen, az idő és a másik ujj nem. Máshol a 0,6 mp-nél régebben lent lévő ujj pihenőnek számít. A vászon `touch-action: none`, hogy a böngésző ne vegye görgetésnek a csúszó ujjat.

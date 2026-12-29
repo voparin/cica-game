@@ -168,7 +168,7 @@ function bizPress(k) {
   if (s.id === 'fabrika' && st.ok.includes(k) && fabAct(s, k)) return true; if (s.id === 'konyves' && st.ok.includes(k) && konyvAct(s, k)) return true;
   if (st.end) { if (k === 'FRISS' ? !bizFresh(s.id) : !st.ok.includes(k)) return false; const food = k === 'FRISS' ? bizFresh(s.id) : ''; if (!cashStart(s, food)) bizServe(food); return true; }
   if (!st.ok.includes(k)) { learnMiss(s); return false; }
-  s.miss = 0; const old = st.opts, w0 = k === 'KESZ' ? s.work : null; s.got.push(k); s.okT = time; s.badT = -Infinity; if (k === 'SUTO') s.ovenT = time; if (hairWork(s)) { hairStart(s, hairWork(s)); if (w0) Object.assign(s.work, { x: w0.x, y: w0.y, on: w0.on, pid: w0.pid }); }   // szerszám után rögtön szerszám: a lent tartott ujj viszi tovább
+  s.miss = 0; const old = st.opts, w0 = k === 'KESZ' ? s.work : null; s.got.push(k); s.okT = time; s.badT = -Infinity; if (k === 'SUTO') s.ovenT = time; if (hairWork(s)) { hairStart(s, hairWork(s)); if (w0) Object.assign(s.work, { x: w0.x, y: w0.y, on: w0.on, pid: w0.pid, pp: w0.pp }); }   // szerszám után rögtön szerszám: a lent tartott ujj viszi tovább
   if (bizStage(s.o, s.got).opts !== old && !old.includes('SUTO')) s.sel = 0; if (k === 'SUTO') s.sel = 0;
   return true;
 }

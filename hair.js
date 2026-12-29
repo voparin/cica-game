@@ -50,9 +50,10 @@ function hairTick() {                                    // képkockánként: a 
   if (w.hit.every(Boolean) && time - w.okT > 0.35) bizPick('KESZ');
 }
 function hairBind(cv, pos) {                             // a vászon: egérrel elég fölé vinni, ujjal húzni kell
-  const work = () => (hairWork(player.shop) && player.shop.work) || null, mouse = (e) => e.pointerType === 'mouse';   // egyszerre egy ujj viszi a szerszámot: a másik (telefont tartó) ujj nem számít
-  cv.addEventListener('pointerdown', (e) => { const w = work(); if (!w || (!mouse(e) && w.pid != null)) return; if (!mouse(e)) w.pid = e.pointerId; const p = pos(e); hairPointer(p.x, p.y, !mouse(e)); });
-  cv.addEventListener('pointermove', (e) => { const w = work(); if (!w || (!mouse(e) && w.pid !== e.pointerId)) return; const p = pos(e); hairPointer(p.x, p.y, false); });
+  const work = () => (hairWork(player.shop) && player.shop.work) || null, mouse = (e) => e.pointerType === 'mouse';   // egyszerre egy ujj viszi a szerszámot; ha az REST_T óta nem mozdult (a tabletet tartó kéz), vagy az új ujj az elsődleges (elveszett felengedés), az új veszi át
+  const mark = (w, p) => { w.pp = p; }, rests = (w, p) => !w.pp || p.t - w.pp.t > REST_T;
+  cv.addEventListener('pointerdown', (e) => { const w = work(); if (!w) return; const p = pos(e); if (!mouse(e)) { if (w.pid != null && !e.isPrimary && !rests(w, p)) return; w.pid = e.pointerId; mark(w, p); } hairPointer(p.x, p.y, !mouse(e)); });
+  cv.addEventListener('pointermove', (e) => { const w = work(); if (!w || (!mouse(e) && w.pid !== e.pointerId)) return; const p = pos(e); if (!w.pp || Math.hypot(p.x - w.pp.x, p.y - w.pp.y) > 6) mark(w, p); hairPointer(p.x, p.y, false); });
   const up = (e) => { const w = work(); if (w && w.pid === e.pointerId) w.pid = null; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
 

@@ -2,6 +2,11 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.68.1 – 2026-12-29
+
+- Javítás tablethez: a boltokban a gomb akkor is működik, ha hosszan nyomod, ha közben csúszik az ujjad, vagy ha a tabletet tartó kezed egyik ujja a képernyőn pihen. Eddig ilyenkor elveszett a koppintás. A szerszámot (FODRÁSZAT, RENDELŐ, FABRIKA) is lehet húzni a pihenő ujj mellett.
+- Lassabb gépen a boltban nem kell tovább várni két gomb között. Ha egy képkockában hiba történik, a játék nem áll meg.
+
 ## 0.68.0 – 2026-12-29
 
 - BOLTSOR minden településen van, a falvakban is (ADR-0068). Mindenhol külön boltokat nyithatsz. Ha egy soron mind a 12 bolt a tiéd, mehetsz a következő településre. A régi boltjaid annál a BOLTSOR-nál maradnak, ahová először bemész.

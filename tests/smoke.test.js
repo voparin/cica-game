@@ -6375,5 +6375,27 @@ check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script 
   });
 })();
 
+// ---- érintés tableten (0.68.1); a fájl végén, mert a közös órát is előre állítja ----
+check('tapTracker: a régóta pihenő ujj mellett lehet koppintani', (() => {
+  const t = G.makeTapTracker(); t.down({ id: 1, primary: true, x: 10, y: 10, t: 0 }); t.down({ id: 2, primary: false, x: 90, y: 50, t: 900 }); const a = t.up({ id: 2, x: 91, y: 50, t: 960 }); t.down({ id: 3, primary: false, x: 90, y: 50, t: 1300 }); return !!a && !!t.up({ id: 3, x: 90, y: 50, t: 1350 });
+})());
+check('bolti érintés: hosszú nyomás, csúszó ujj és pihenő ujj mellett is működik a gomb; másik gombra csúszva vagy bolton kívül nem', (() => {
+  const P = G.player, was = { inHouse: P.inHouse, x: P.x, y: P.y, riding: P.riding }, own = G.packBiz(); P.riding = null; try {
+    G.applyBiz({ pizzeria: 0 }); G.enterHouse(World.housesIn(0, 0, 9000).find((h) => h.type === 'uzlet')); const T = G.makeShopTaps(), start = () => { G.enterBiz('pizzeria'); G.setTime(G.time + 1); const s = P.shop, L = G.bizOpts(s), B = G.bizView(G.W, G.H, L.length).btn, i = L.indexOf(G.bizNow(s).ok[0]); return [B[i], B[(i + 1) % L.length]]; }, n = () => P.shop.got.length;
+    let [q, o] = start(); T.down({ id: 1, primary: true, x: q.x + 8, y: q.y + 8, t: 0 }); if (!T.up({ id: 1, x: q.x + q.w - 8, y: q.y + q.h - 8, t: 5000 }) || n() !== 1) return false;
+    [q, o] = start(); T.down({ id: 1, primary: true, x: 3, y: G.H / 2, t: 0 }); T.down({ id: 2, primary: false, x: q.x + 9, y: q.y + 9, t: 100 }); T.up({ id: 2, x: q.x + 9, y: q.y + 9, t: 150 }); if (n() !== 1) return false;
+    [q, o] = start(); T.down({ id: 1, primary: true, x: o.x + 9, y: o.y + 9, t: 0 }); T.up({ id: 1, x: q.x + 9, y: q.y + 9, t: 90 }); if (n()) return false; T.down({ id: 4, primary: true, x: q.x + 9, y: q.y + 9, t: 0 }); T.cancel(4); if (T.up({ id: 4, x: q.x + 9, y: q.y + 9, t: 50 }) || n()) return false; G.leaveBiz(); T.down({ id: 5, primary: true, x: 9, y: 9, t: 0 }); return !T.up({ id: 5, x: 9, y: 9, t: 50 });
+  } finally { G.leaveBiz(); G.leaveHouse(); G.applyBiz(own); Object.assign(P, was); }
+})());
+check('bolti érintés: a rossz gombon pihenő ujj felemelve nem választ, ha közben másik ujj nyomott; új gomb az ujj alatt nem nyomódik meg; a szerszámot a pihenő ujjtól az új ujj átveszi', (() => {
+  const P = G.player, was = { inHouse: P.inHouse, x: P.x, y: P.y, riding: P.riding }, own = G.packBiz(); P.riding = null; try {
+    G.applyBiz({ pizzeria: 0, fodrasz: 3 }); G.enterHouse(World.housesIn(0, 0, 9000).find((h) => h.type === 'uzlet')); const T = G.makeShopTaps(), box = () => { const L = G.bizOpts(P.shop); return [L, G.bizView(G.W, G.H, L.length).btn]; };
+    G.enterBiz('pizzeria'); G.setTime(G.time + 1); let [L, B] = box(), i = L.indexOf(G.bizNow(P.shop).ok[0]), j = (i + 1) % L.length; const err0 = P.shop.err; T.down({ id: 1, primary: true, x: B[j].x + 9, y: B[j].y + 9, t: 0 }); T.down({ id: 2, primary: false, x: B[i].x + 9, y: B[i].y + 9, t: 50 }); T.up({ id: 2, x: B[i].x + 9, y: B[i].y + 9, t: 90 }); G.setTime(G.time + 1); T.up({ id: 1, x: B[j].x + 9, y: B[j].y + 9, t: 2000 }); if (P.shop.got.length !== 1 || P.shop.err !== err0) return false;
+    G.enterBiz('fodrasz'); for (let n = 0; n < 6 && !G.hairWork(P.shop); n++) { G.setTime(G.time + 1); G.bizPick(G.bizNow(P.shop).ok[0]); } const s = P.shop; if (!G.hairWork(s)) return false; const tn = s.got.length;
+    const H = {}, I = G.bizView(G.W, G.H, 0).item, u = I.s / 104, ev = (k, id, x, y, t, pr) => H[k].forEach((f) => f({ pointerId: id, pointerType: 'touch', isPrimary: pr, x, y, t })); G.hairBind({ addEventListener: (k, f) => { (H[k] = H[k] || []).push(f); } }, (e) => ({ x: e.x, y: e.y, t: e.t }));
+    ev('pointerdown', 1, 5, 300, 0, true); const S = G.HAIR_SPOTS[G.hairWork(s)] || G.hairSpots(s, G.hairWork(s)); ev('pointerdown', 2, I.x, I.y, 100, false); if (s.work.pid !== 1) return false; ev('pointerdown', 3, I.x + S[0][0] * u, I.y + S[0][1] * u, 900, false); for (const [a, b] of S) ev('pointermove', 3, I.x + a * u, I.y + b * u, 950, false); return s.work.pid === 3 && s.work.hit.every(Boolean) && s.got.length === tn;
+  } finally { G.leaveBiz(); G.leaveHouse(); G.applyBiz(own); Object.assign(P, was); }
+})());
+check('a játék hurok hiba után is fut tovább', (() => { const old = G.player.inHouse; let threw = false; G.player.inHouse = 5; rafCb = null; const err = console.error; try { now += 16; G.frame(now); } catch (e) { threw = true; } finally { G.player.inHouse = old; console.error = err; } return threw && typeof rafCb === 'function'; })());
 console.log(failed ? `\n${failed} teszt elbukott` : '\nMinden füstteszt sikeres');
 process.exit(failed ? 1 : 0);

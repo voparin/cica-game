@@ -1874,10 +1874,11 @@ function drawNavMark() {                                 // gyűrű a célponton
 }
 // az érintések követése pointerId szerint: az elsődleges ujj lenyomása mindig tiszta lappal indul
 // (egy elveszett pointerup nem némíthatja el végleg a koppintást); 2+ ujj = nem koppintás
+const REST_T = 600;                                      // ennyi ms után egy lent hagyott ujj már csak pihen (a tabletet tartó kéz): mellette lehet koppintani
 function makeTapTracker() {
   const active = new Set(); let first = null, multi = false;
   return {
-    down(p) { if (p.primary) { active.clear(); multi = false; } active.add(p.id); if (active.size > 1) multi = true; else first = p; },
+    down(p) { if (p.primary || (first && p.t - first.t > REST_T)) { active.clear(); multi = false; } active.add(p.id); if (active.size > 1) multi = true; else first = p; },
     up(p) {
       active.delete(p.id);
       const tap = (!multi && first && first.id === p.id && isTap(first, p)) ? p : null;
@@ -1887,9 +1888,23 @@ function makeTapTracker() {
     cancel() { active.clear(); first = null; multi = false; },
   };
 }
+// a saját boltban a gombok ujjanként működnek: ha a lenyomás és a felengedés ugyanazon a gombon van, az nyomás – akármilyen hosszú, akkor is, ha az ujj közben csúszik,
+// vagy egy másik ujj a képernyőn pihen (kisgyerek, tablet)
+function makeShopTaps() {
+  const D = new Map(), at = (p) => { const i = bizHit(p.x, p.y), L = bizOpts(player.shop); return i < 0 ? '' : L[i] || '#' + (i - L.length); };   // a gomb kulcsa (nem a sorszáma): ha közben más gomb került az ujj alá, az nem nyomódik meg; '#0' = KI, '#1' = 🔊, '#2' = 🎨
+  return {
+    down(p) { if (p.primary) D.clear(); D.delete(p.id); if (player.shop && !mapOpen) D.set(p.id, { s: player.shop, hit: at(p), x: p.x, y: p.y }); },
+    up(p) {                                              // igaz, ha a bolté volt az érintés
+      const d = D.get(p.id); if (!d) return false; D.delete(p.id); if (d.s !== player.shop || mapOpen) return true;
+      if (at(p) !== d.hit || (!d.hit && Math.hypot(p.x - d.x, p.y - d.y) >= 24)) return true; if (d.hit) D.clear();   // egy nyomás után a még lent lévő ujjak felemelése már nem választ
+      handleTap(p.x, p.y); return true;
+    },
+    cancel(id) { D.delete(id); },
+  };
+}
 if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu böngészőben nincs
-  const tracker = makeTapTracker();
-  const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: performance.now() }; };
+  const tracker = makeTapTracker(), shopTaps = makeShopTaps();
+  const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp > 0 ? e.timeStamp : performance.now() }; };   // az esemény saját ideje: lassú gépen a késve feldolgozott koppintás ne tűnjön hosszúnak
   let mouseIn = false, curT = 0;                         // az egér a táskagombon nyomódott-e le; a mutató rejtve van, mozgatáskor rövid időre előjön
   const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) || szepOn(szepLook(player.shop.id), 'cica') : (szepHall() && inBox(szepBtn(), p.x, p.y)) || (!!bagBox && inBox(bagBox, p.x, p.y)));   // a táskagomb, a saját boltban a gombok
   canvas.addEventListener('pointermove', e => {
@@ -1897,13 +1912,13 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
     canvas.style.cursor = onBag(pos(e)) ? 'pointer' : 'default';
     clearTimeout(curT); curT = setTimeout(() => { if (!mapOpen && canvas.style.cursor !== 'grab') canvas.style.cursor = ''; }, 2500);
   });
-  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') tracker.down(pos(e)); else mouseIn = e.button === 0 && onBag(pos(e)); });
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { const p = pos(e); tracker.down(p); shopTaps.down(p); } else mouseIn = e.button === 0 && onBag(pos(e)); });
   canvas.addEventListener('pointerup', e => {
     if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) { if (player.shop) bizTap(p.x, p.y); else if (!szepTap(p.x, p.y)) bagTap(p.x, p.y); } mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
-    const tap = tracker.up(pos(e));
+    const p = pos(e), tap = tracker.up(p); if (shopTaps.up(p)) { goFullscreenOnce(); return; }
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
-  canvas.addEventListener('pointercancel', () => tracker.cancel());
+  canvas.addEventListener('pointercancel', (e) => { tracker.cancel(); shopTaps.cancel(e.pointerId); });
   hairBind(canvas, pos);                                // fodrászat: a szerszám követi az ujjat / az egeret
   cheatBind(canvas, pos);                               // a rejtett szülői menü: a kis térkép / a BOLTSOR felirat nyomva tartása
   rideBind(canvas, pos);                                // húzás: körülnézés a járműből
@@ -5832,8 +5847,8 @@ function updateNet(dt) {
 // ===== Fő ciklus =====
 let last = 0, time = 0;
 function frame(now) {
-  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;   // nagy ugrásokat levágjuk (háttérből visszatérés)
-  last = now;
+  const dt = last ? Math.min(player.shop ? (player.shop.id === 'jatszohaz' ? 0.1 : 0.25) : 0.05, (now - last) / 1000) : 0;   // nagy ugrásokat levágjuk (háttérből visszatérés)
+  last = now; requestAnimationFrame(frame);           // elöl: ha egy képkockában hiba történik, a játék akkor se álljon meg
   time += dt;                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen() && !szepOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
@@ -5850,8 +5865,7 @@ function frame(now) {
   helpTick(dt); cheatTick();
   updateNet(dt);
   updateLeaves(dt);                                  // őszi falevelek / téli hópelyhek (csak képernyő)
-  draw();
-  requestAnimationFrame(frame);
+  try { draw(); } catch (e) { resize(); throw e; }     // a félbemaradt rajz (vágás, eltolás) ne maradjon a vásznon
 }
 requestAnimationFrame(frame);
 
