@@ -75,3 +75,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0067](0067-konyvesbolt.md) | KÖNYVESBOLT: délelőtt írás, délután eladás | Elfogadva | 2026-12-28 |
 | [0068](0068-boltsor-mindenhol-hang-fizetes.md) | BOLTSOR minden településen, hangok, képes fizetés | Elfogadva | 2026-12-29 |
 | [0069](0069-szepites.md) | Szépítés: megvehető díszek a boltokba és a BOLTSOR-ra | Elfogadva | 2026-12-29 |
+| [0070](0070-elethu-hangok.md) | Élethű, a helyzethez illő hangok a boltokban | Elfogadva | 2026-12-29 |

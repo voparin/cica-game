@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.69.0 – 2026-12-29
+
+- A boltokban a hangok ahhoz illenek, ami éppen történik (ADR-0070). A beteg kutya nyüszít és szomorúan vonít, a cica panaszosan nyávog, a beteg ember köhög, tüsszent vagy nyög. Íráskor hallatszik a ceruza, a kemence pattog, a fűrész fűrészel, a játszóházban a baba sír, aztán nevet. A kiszolgált vevő örül vagy jóízűen eszik. Amit a könyvbe írsz, az meg is szólal.
+- Javítás: a szépítésnél és a táskában a képek és a színek fölött nem tűnik el az egér, és tableten ott is lehet görgetni. A BOLTSOR-on az egér mindig látszik.
+- Javítási kísérlet: ha az eszközön a boltban megakad a kép vagy a játék órája, a játék magától továbblép, a gombok nem maradnak zárva. Ha volt megakadás vagy hiba, a ❓ súgó alján, a verzió mellett látszik.
+
 ## 0.68.1 – 2026-12-29
 
 - Javítás tablethez: a boltokban a gomb akkor is működik, ha hosszan nyomod, ha közben csúszik az ujjad, vagy ha a tabletet tartó kezed egyik ujja a képernyőn pihen. Eddig ilyenkor elveszett a koppintás. A szerszámot (FODRÁSZAT, RENDELŐ, FABRIKA) is lehet húzni a pihenő ujj mellett.

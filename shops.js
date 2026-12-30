@@ -153,14 +153,14 @@ const bizNow = (s) => (s.cash ? cashStage(s.cash) : bizStage(s.o, s.got));   // 
 function bizOpts(s) { const st = bizNow(s); return st.end && bizFresh(s.id) ? [...st.opts, 'FRISS'] : st.opts; }
 
 // ---- a pult mögött ----
-function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, rung: false, pay: 0, like: false, deco: false, work: null }); if (s.o.day !== 'reggel' && s.id !== 'jatszohaz') soundPlay('belep', time - s.newT < 0.01 ? 0.9 : 0.1); }
+function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, rung: false, pay: 0, like: false, deco: false, work: null }); if (s.o.day !== 'reggel' && s.id !== 'jatszohaz') soundCome(s, time - s.newT < 0.01 ? 0.9 : 0.1); }
 function enterBiz(id, fresh = false) { navClear(); if (id === 'jatszohaz' && !playRoom) playRoom = playNew(); player.shop = { id, newT: fresh ? time : -Infinity }; if (fresh) soundPlay('nyitas', 0.35); bizNext(player.shop); }
 function leaveBiz() { player.shop = null; }
 const bizBusy = (s) => time - s.doneT < BIZ_DONE_T || time - s.ovenT < BIZ_OVEN_T;
 const bizSoon = (s) => time - s.okT < BIZ_TAP_T || time - s.t0 < BIZ_TAP_T;   // egy jó választás / új vevő után rövid ideig nem fogad gombot: a dupla koppintás ne lépjen kettőt
-function bizTick() { const s = player.shop; if (s && s.ovenT > -Infinity && !s.rung && time - s.ovenT >= BIZ_OVEN_T) { s.rung = true; soundPlay('ding'); } if (s && s.doneT > -Infinity && time - s.doneT >= BIZ_DONE_T) bizNext(s); }   // jön a következő vevő
+function bizTick() { const s = player.shop; if (s && s.ovenT > -Infinity && !s.rung && time - s.ovenT >= BIZ_OVEN_T) { s.rung = true; soundPlay('ding'); } if (s && s.doneT > -Infinity && time - s.doneT >= BIZ_DONE_T) bizNext(s); if (s && s.o) soundIdle(s); }   // jön a következő vevő
 function bizPick(k) {                                    // egy gomb megnyomása a hangjával együtt; igaz, ha jó volt
-  const s = player.shop, was = s && s.o ? { cash: s.cash, task: s.id !== 'jatszohaz' && (learnOn(s) || !!bizNow(s).think) } : {}, ok = bizPress(k); if (s) soundPick(s, k, ok, was); return ok;
+  const s = player.shop, was = s && s.o ? { o: s.o, cash: s.cash, task: s.id !== 'jatszohaz' && (learnOn(s) || !!bizNow(s).think) } : {}, ok = bizPress(k); if (s) soundPick(s, k, ok, was); return ok;
 }
 function bizPress(k) {
   const s = player.shop; if (!s || bizBusy(s) || bizSoon(s)) return false; if (s.id === 'jatszohaz') return playPick(k); bizTick(); if (s.cash) return s.doneT > -Infinity ? false : cashPick(s, k);

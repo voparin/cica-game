@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.68.1', GAME_DATE = '2026-12-29';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.69.0', GAME_DATE = '2026-12-29';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -213,7 +213,7 @@ function helpFill() {
   const k = add(B, 'div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:6px 12px;');
   for (const [i, w] of helpControls(place)) { const c = add(k, 'div', 'display:flex;align-items:center;gap:10px;font:bold 14px sans-serif;'); add(c, 'div', key, i); add(c, 'div', '', w); }
 }
-function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); helpUi.on = true; helpUi.panel.armed = false; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
+function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); if (helpUi.foot) helpUi.foot.textContent = helpVersion() + healthText(); helpUi.on = true; helpUi.panel.armed = false; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
 function closeHelp() { if (!helpUi.panel) return; helpUi.on = false; helpUi.panel.style.display = 'none'; }
 function helpKey(e) {                                    // igaz, ha a súgóé volt a billentyű (nyitva mindent elnyel)
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, k = e.key;
@@ -241,12 +241,12 @@ function panelShell(onClose, footText) {                  // közös DOM-panel (
   panel.armed = false; panel.onpointerdown = () => { panel.armed = true; };
   const ok = (e) => panel.armed || (e && e.detail === 0);
   x.onclick = (e) => { if (ok(e)) onClose(); }; panel.onclick = (e) => { if (e.target === panel && ok(e)) onClose(); }; document.body.appendChild(panel);
-  return { panel, body, title };
+  return { panel, body, title, foot };
 }
 function initHelpUi() {
   const S = panelShell(closeHelp, helpVersion()); if (!S) return;
   const btn = helpEl('button', 'position:fixed;top:calc(6px + env(safe-area-inset-top));z-index:5;width:40px;height:40px;padding:0;border-radius:50%;border:2px solid #fff;background:#ffd84a;color:#2a2210;font:bold 24px sans-serif;cursor:pointer;touch-action:manipulation;', '?');
   btn.title = 'Súgó (H)'; btn.ariaLabel = 'Súgó';
-  Object.assign(helpUi, { btn, panel: S.panel, body: S.body, title: S.title, on: false }); helpBtnPlace(0);
+  Object.assign(helpUi, { btn, panel: S.panel, body: S.body, title: S.title, foot: S.foot, on: false }); helpBtnPlace(0);
   btn.onclick = () => { if (btn.blur) btn.blur(); openHelp(); }; document.body.appendChild(btn);
 }

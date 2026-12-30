@@ -8,7 +8,8 @@
     html, body { margin: 0; padding: 0; overflow: hidden; background: #000;
       overscroll-behavior: none; user-select: none; -webkit-user-select: none;
       -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-    canvas { display: block; cursor: none; touch-action: none; }   /* none: a kicsit elcsúszó ujjat a böngésző ne vegye görgetésnek (pointercancel) */
+    canvas { display: block; }
+    #game { cursor: none; touch-action: none; }   /* csak a játék vászna: a lapok kis képei (szintén canvas) fölött az egér látszik és a lap görgethető. touch-action: a kicsit elcsúszó ujjat a böngésző ne vegye görgetésnek (pointercancel) */
     /* E-gomb (csak érintős eszközön): a kontextusfüggő művelet */
     #eBtn { display: none; position: fixed; right: calc(16px + env(safe-area-inset-right));
       bottom: calc(16px + env(safe-area-inset-bottom)); width: 84px; height: 84px; border-radius: 50%;
@@ -40,6 +41,7 @@
   <script src="fabrika.js"></script>
   <script src="konyv.js"></script>
   <script src="rows.js"></script>
+  <script src="voices.js"></script>
   <script src="sound.js"></script>
   <script src="szepit.js"></script>
   <script src="stable.js"></script>

@@ -33,7 +33,7 @@ function playStage() {                                   // a bizStage ága: a k
   const P = playRoom, opts = playOpts(), b = P && P.kids[P.open]; return { ask: !P || P.phase === 'erkezik' ? 'JÖN EGY ÚJ GYEREK!' : P.happy ? 'NAGYON ÜGYES VAGY!' : 'MI SEGÍT NEKI?', opts, ok: opts[0] === 'BEHOZOM' ? opts : b && b.need ? [PLAY_NEED[b.need].give] : [] };
 }
 function playNeed(P, b) {                                // a baba szól: piros körbe kerül, és kitaláljuk a négy gombját
-  b.need = b.plan; b.plan = ''; soundPlay('szol'); const ok = PLAY_NEED[b.need].give, r = (k) => playRnd(P, 1000 * (b.i + 1) + b.k * 20 + k);
+  b.need = b.plan; b.plan = ''; b.cry = SOUND_CRY_T; b.cryN = 0; soundNeed(b); const ok = PLAY_NEED[b.need].give, r = (k) => playRnd(P, 1000 * (b.i + 1) + b.k * 20 + k);
   const rest = PLAY_GIVE.filter((q) => q !== ok).map((q, j) => [r(j), q]).sort((a, c) => a[0] - c[0]).slice(0, 3).map((q) => q[1]); rest.splice(Math.floor(r(9) * 4), 0, ok); b.opts = rest;
 }
 function playPick(k) {                                   // egy gomb; igaz, ha jó volt
@@ -45,7 +45,7 @@ function playPick(k) {                                   // egy gomb; igaz, ha j
   s.okT = time; s.badT = -Infinity; s.sel = 0; return true;
 }
 function playGo(P, i) {                                  // a gondozó odaért a gyerekhez: ha baj van, segítünk, különben csak megsimogatjuk
-  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; } else { b.joy = 1.5; soundPlay('hopp'); }
+  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; } else { b.joy = 1.5; soundPlay('kacag', 0, 1.1); }
 }
 function playTick() {                                    // képkockánként, a játszóházban állva
   const s = player.shop, P = playRoom; if (!s || s.id !== 'jatszohaz' || !P) return; const dt = Math.max(0, Math.min(0.1, time - (s.pt == null ? time : s.pt))); s.pt = time;
@@ -59,7 +59,7 @@ function playTick() {                                    // képkockánként, a 
   if (P.phase === 'jatszik') {
     P.t += dt; if (P.kids.length < P.want && P.t > 9 * (P.kids.length - PLAY_MIN + 1)) { playAdd(P); playSay('ÚJ GYEREK JÖTT JÁTSZANI!', 2.5); }
     for (const b of P.kids) {
-      if (b.joy) b.joy = Math.max(0, b.joy - dt); if (b.need) continue; if (b.busy > 0) { b.busy -= dt; if (b.busy <= 0) b.act = ''; continue; }
+      if (b.joy) b.joy = Math.max(0, b.joy - dt); if (b.need) { b.cry -= dt; if (b.cry <= 0 && b.cryN < SOUND_CRY_N) { b.cryN++; b.cry = SOUND_CRY_T; soundNeed(b); } continue; } if (b.busy > 0) { b.busy -= dt; if (b.busy <= 0) b.act = ''; continue; }
       b.next -= dt; if (!b.plan && b.next <= 0 && (P.t < PLAY_T || !b.helped) && playRed(P) < (P.want > 3 ? 2 : 1)) { b.plan = b.needs[b.k % b.needs.length]; const at = PLAY_NEED[b.plan].at; if (at) b.to = at; }
       if (b.plan && PLAY_NEED[b.plan].at && P.kids.some((c) => c !== b && (c.need === b.plan || (c.plan === b.plan && c.i < b.i)))) { b.plan = ''; b.k++; b.next = 1; b.to = [30 + playRnd(P, 70 + b.i) * 40, 60]; continue; }   // a hely foglalt: mást kér
       const at = b.plan && PLAY_NEED[b.plan].at; if (b.plan && !at) { playNeed(P, b); continue; }
@@ -74,7 +74,7 @@ function playTick() {                                    // képkockánként, a 
   }
 }
 function playPay(P) {                                    // egy szülő fizet: gyerekenként bizPay (alapból 100 Ft) és egy szív
-  const s = player.shop, a = bizLevel(bizOwn.jatszohaz), pay = bizPay('jatszohaz'); player.money = Math.min(MONEY_MAX, player.money + pay); bizOwn.jatszohaz = Math.min(BIZ_MAX, bizOwn.jatszohaz + 1); P.paid += pay; soundPlay('penz'); P.deco = bizLevel(bizOwn.jatszohaz) > a; s.sel = 0; saveEconomy();
+  const s = player.shop, a = bizLevel(bizOwn.jatszohaz), pay = bizPay('jatszohaz'); player.money = Math.min(MONEY_MAX, player.money + pay); bizOwn.jatszohaz = Math.min(BIZ_MAX, bizOwn.jatszohaz + 1); P.paid += pay; soundPlay('penz'); soundPlay('orul', 0.7); P.deco = bizLevel(bizOwn.jatszohaz) > a; s.sel = 0; saveEconomy();
 }
 function playUse() {                                     // E a teremben: a közeli gyereknél segít, különben elindul a legközelebbi piros körhöz
   const P = playRoom; if (!P || P.phase !== 'jatszik' || P.open >= 0) return; const m = P.me, by = (L) => L.map((b) => [Math.hypot(b.x - m.x, b.y - m.y), b.i]).sort((a, b) => a[0] - b[0])[0], red = by(P.kids.filter((b) => b.need)), any = by(P.kids);
