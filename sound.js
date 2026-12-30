@@ -23,7 +23,7 @@ const SOUND_KEY = Object.freeze(Object.fromEntries(Object.entries({
   csengettyu: 'KARACSONY', dallam: 'SZULINAP', csip: 'HUSVET', kopp: 'KESZITEM', toll: 'MEGIROM FENYO FCSILLAG ANGYAL HOEMBER FTORTA LUFI FSZIV SZAM NYUSZI FTOJAS CSIBE BARANY', furesz: 'FURESZ', csiszol: 'CSISZOLO', polc: 'POLCRA HAZIKO KO', atad: 'AD FRISS', kesz: 'KESZ',
 }).flatMap(([s, L]) => L.split(' ').map((k) => [k, s]))));
 function soundOf(k) {                                    // egy gomb vagy szerszám hangja; '' = nincs (a teszt szerint ilyen nem lehet)
-  if (hasOwn(SOUND_KEY, k)) return SOUND_KEY[k]; if (/^C\d+$/.test(k) && hasOwn(VOICES, k)) return k;
+  if (hasOwn(SOUND_KEY, k)) return SOUND_KEY[k]; if (hasOwn(PIAC_THING, k)) return PIAC_THING[k][1]; if (/^C\d+$/.test(k) && hasOwn(VOICES, k)) return k;
   const [, p, q] = /^(KG|KT|KC|KP|KB)_(.+)$/.exec(k) || []; if (p) return p === 'KC' ? 'filc' : p === 'KB' ? 'polc' : p === 'KP' ? (hasOwn(KONYV_NOTE, q) ? q : 'toll') : 'lapoz';
   return /^(N\d+|L.)$/.test(k) ? 'betu' : /^B\d$/.test(k) ? 'puff' : /^K\d$/.test(k) ? 'huppan' : '';
 }
@@ -36,7 +36,7 @@ const SOUND_BOOK = Object.freeze({                       // amit a könyvbe íru
   CICA: 'miau', KISCICAK: 'miau', KIRALY: 'orul', SARKANY: 'morog', UNI: 'nyerit', RAJZ_LO: 'nyerit', ERDO: 'csip', NAPOS: 'csip', RAJZ_NAP: 'csip', TENGER: 'tenger', RAJZ_HAL: 'csobban', HOLD: 'csillan', KINCS: 'ermek', BARAT: 'v_maci', TORTA: 'nyam', RAJZ_ALMA: 'ropog', TERKEP: 'lapoz', POSZTER: 'lapoz',
   BULI: 'taps', CIRKUSZ: 'taps', VERSENY: 'taps', SPORT: 'taps', ALOM: 'horkol', HAZA: 'ajto', RAJZ_HAZ: 'ajto', UTAZAS: 'raketa', ESOS: 'eso', HAVAS: 'szel', RECEPT: 'serceg', VICC: 'kacag', ALLATOK: 'vau', AUTOK: 'duda', KIFESTO: 'filc', KARKOTO: 'poraz', DIVAT: 'masni', LEGGOMB: 'pukkan', MATRICAK: 'matrica',
 });
-const SOUND_EAT = ['cukraszda', 'pizzeria', 'burgeres', 'fagyizo'], SOUND_CRY_T = 9, SOUND_CRY_N = 2;   // ennyi mp-enként és legfeljebb ennyiszer szól újra, aki beteg, és még nem kapott segítséget (egy gombnyomás után megint)
+const SOUND_EAT = ['cukraszda', 'pizzeria', 'burgeres', 'fagyizo', 'csokibolt'], SOUND_CRY_T = 9, SOUND_CRY_N = 2;   // ennyi mp-enként és legfeljebb ennyiszer szól újra, aki beteg, és még nem kapott segítséget (egy gombnyomás után megint)
 const soundVoice = (o) => 0.88 + (o.who % 4) * 0.08;     // minden vevőnek kicsit más a hangja
 const soundSad = (s) => (s.id === 'allatorvos' ? (s.got.length < s.o.hurt.length * 2 ? SOUND_PET[s.o.pet][0] : '') : s.id === 'rendelo' && s.got.length < s.o.flow.length ? SOUND_CARE[s.o.care] ?? 'nyog' : '');   // a beteg panasza, amíg meg nem gyógyult
 function soundGlad(s, wait) {                            // a kiszolgált vevő öröme: eszik, nevet, vagy a hazavitt állat szólal meg (az állatorvosnál a simogatásnál)

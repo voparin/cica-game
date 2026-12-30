@@ -28,8 +28,8 @@ function cleanSzepOne(tab, s) {
   if (szepOn(r, 'fal') && szepOn(r, 'falminta')) r.fal[0] = 0; return r;
 }
 const szepUsed = (q = szep) => Object.keys(q.sor).length > 0 || Object.values(q.bolt).some((o) => Object.keys(o).length > 0);
-function packSzep(q = szep) { return szepUsed(q) ? [packSzepOne(SZEP_ROW, q.sor), ...BIZ.map((b) => packSzepOne(SZEP_SHOP, q.bolt[b.id]))].join('|').replace(/\|+$/, '') : ''; }   // 'sor|1. bolt|2. bolt|…' a BIZ sorrendjében
-function cleanSzep(s) { const L = typeof s === 'string' ? s.split('|') : [], q = szepNew(); q.sor = cleanSzepOne(SZEP_ROW, L[0]); BIZ.forEach((b, i) => { const o = cleanSzepOne(SZEP_SHOP, L[i + 1]); if (Object.keys(o).length) q.bolt[b.id] = o; }); return q; }
+function packSzep(q = szep) { return szepUsed(q) ? [packSzepOne(SZEP_ROW, q.sor), ...BIZ_ALL.map((b) => packSzepOne(SZEP_SHOP, q.bolt[b.id]))].join('|').replace(/\|+$/, '') : ''; }   // 'sor|1. bolt|2. bolt|…' a BIZ_ALL sorrendjében
+function cleanSzep(s) { const L = typeof s === 'string' ? s.split('|') : [], q = szepNew(); q.sor = cleanSzepOne(SZEP_ROW, L[0]); BIZ_ALL.forEach((b, i) => { const o = cleanSzepOne(SZEP_SHOP, L[i + 1]); if (Object.keys(o).length) q.bolt[b.id] = o; }); return q; }
 const szepOn = (own, k) => !!(own && own[k] && own[k][0]);
 const szepStyle = (own, k) => (own && own[k] ? own[k][1] : 0);
 function szepWear(own, k, on, style) {                   // fel / le és stílus; a kétféle fal egymást váltja

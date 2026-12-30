@@ -2,6 +2,14 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.70.0 – 2026-12-30
+
+- Hét új bolt a második BOLTSOR-on (ADR-0071): HALBOLT, FENYŐFABOLT, KARÁCSONYBOLT, CSOKIBOLT, BÚTORBOLT, JÁTÉKBOLT és ISKOLASZERBOLT. Mindegyikben te vagy az eladó.
+- A halat jégre teszed és papírba csomagolod, a fenyőre talp és háló kerül, a csokit te öntöd formába, a bútort alkatrészenként rakod össze, a játékot becsomagolod, a hátizsákot telepakolod.
+- Árak: hal, fenyő és karácsonyfadísz 100 Ft; gyertya és girland 200 Ft; mézeskalács és koszorú 300 Ft; csoki 150 Ft; bútor 300 Ft; játék 200 Ft; iskolaszer 50 Ft darabonként.
+- A BOLTSOR-ok mostantól különböznek. A régi tizenkét bolt ott van, ahol elkezdted. Az új boltok a hozzá legközelebbi településen nyithatók, ha az első sor kész. A többi boltsor még üres: „HAMAROSAN NYITUNK”.
+- Ha korábban több településen is nyitottál régi boltot, azok megmaradnak.
+
 ## 0.69.2 – 2026-12-30
 
 - Cicás ikon: a böngésző gyorselérőin, a könyvjelzőknél és a lapfülön masnis cica látszik a GitHub jele helyett.

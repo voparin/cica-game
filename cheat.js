@@ -11,7 +11,7 @@ const cheatInt = (v, max) => Math.max(0, Math.min(max, Math.round(v)));
 function setMoney(v) { if (!Number.isFinite(v)) return false; player.money = cheatInt(v, MONEY_MAX); saveEconomy(); return true; }
 function setStars(v) { if (!Number.isFinite(v)) return false; school.stars = cheatInt(v, STARS_MAX); saveEconomy(); return true; }
 function setHearts(id, v) { if (!bizHas(id) || !Number.isFinite(v)) return false; bizOwn[id] = cheatInt(v, BIZ_MAX); if (id === 'jatszohaz') playRoom = null; saveEconomy(); return true; }   // a játszóház futó délutánja a szívek számából indul: újrakezdődik
-function setBizOpen(id, on) { if (!bizOf(id)) return false; if (on) { if (!bizHas(id)) bizOwn[id] = 0; } else delete bizOwn[id]; if (id === 'jatszohaz') playRoom = null; saveEconomy(); return true; }   // ingyen nyit / bezár (a szívek elvesznek)
+function setBizOpen(id, on) { if (!bizOf(id) || !rowShops().includes(bizOf(id))) return false; if (on) { if (!bizHas(id)) bizOwn[id] = 0; } else { const old = rowOld(rowAt); delete bizOwn[id]; if (old && !rowCount(rowAt)) rowShut.add(rowAt); } rowPin(); if (id === 'jatszohaz') playRoom = null; saveEconomy(); return true; }   // ingyen nyit / bezár (a szívek elvesznek)
 function setCycle(season, hour) {                        // null: marad, ami volt. Az évszak előre lép (tél → tavasz: a hóember rendesen olvad); az évszak közepe táján áll meg, hogy ne legyen átmenet
   const t = cycleClock(), S = World.C.SEASON_LEN, D = World.C.DAY_LEN, cur = World.seasonInfo(t).id, sn = season === null ? cur : season, h = hour === null ? World.dayInfo(t).hour : hour;
   const to = (Math.floor(t / (4 * S)) + (sn < cur ? 1 : 0)) * 4 * S + sn * S + h * D / 24 + (h >= 12 ? 0 : D);
@@ -27,10 +27,10 @@ function readyAnimals() {                                // minden állat termé
 }
 function fillFeed() { player.feedSack = FEED_SACK_MAX; saveEconomy(); }
 function fillProd() { const L = ['himtojas', ...COW_CYCLE]; for (let i = 0; prodCount() < PROD_SACK_MAX; i++) { const k = L[i % L.length]; player.prodSack[k] = (player.prodSack[k] || 0) + 1; } saveEconomy(); }
-function cheatSnap() { return { money: player.money, shops: packBiz(), farm: packFarm(), sacks: packSacks(), stars: school.stars, learn: packLearn(), time: [timeFrozen, frozenT, cycleOffset], snow: snowmen.map((m) => ({ ...m })) }; }
+function cheatSnap() { return { money: player.money, shops: packBiz(), shut: [...rowShut], farm: packFarm(), sacks: packSacks(), stars: school.stars, learn: packLearn(), time: [timeFrozen, frozenT, cycleOffset], snow: snowmen.map((m) => ({ ...m })) }; }
 const cheatSig = (s) => JSON.stringify(s, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => (a[0] < b[0] ? -1 : 1))) : v));   // összehasonlításhoz: a kulcsok sorrendje nem számít
 function cheatUndo(s) {                                  // vissza a megnyitáskori állásra; a hóemberek is, mert egy évszakváltás eltünteti őket; a játszóház futó délutánja megmarad, ha a boltok nem változtak
-  player.money = s.money; if (cheatSig(packBiz()) !== cheatSig(s.shops)) applyBiz(s.shops); unpackFarm(s.farm); applySacks(s.sacks); school.stars = s.stars; applyLearn(s.learn); [timeFrozen, frozenT, cycleOffset] = s.time; snowmen = s.snow.map((m) => ({ ...m })); saveEconomy(); saveTimeFreeze(); saveSnowmen();
+  player.money = s.money; if (cheatSig(packBiz()) !== cheatSig(s.shops)) applyBiz(s.shops); rowShut.clear(); for (const k of s.shut) rowShut.add(k); unpackFarm(s.farm); applySacks(s.sacks); school.stars = s.stars; applyLearn(s.learn); [timeFrozen, frozenT, cycleOffset] = s.time; snowmen = s.snow.map((m) => ({ ...m })); saveEconomy(); saveTimeFreeze(); saveSnowmen();
 }
 
 // ---- a panel (DOM, a súgó és a táska közös panelje) ----

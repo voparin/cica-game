@@ -105,7 +105,7 @@ const learnHint = (s) => !(learnOn(s) || bizNow(s).think) || s.miss >= 2;     //
 function learnThing(k) {                                 // a feladatok gombjai: [ikon, SZÓ], mint a BIZ_THING; a többi gombnál null
   if (k === 'JEGYZEM') return ['👀', 'MEGJEGYEZTEM']; return /^([NC]\d+|B\d|K\d|L.)$/.test(k) ? ['', ''] : null;
 }
-const bizThing = (k) => (hasOwn(BIZ_THING, k) ? BIZ_THING[k] : konyvThing(k) || learnThing(k));
+const bizThing = (k) => (hasOwn(BIZ_THING, k) ? BIZ_THING[k] : piacThing(k) || konyvThing(k) || learnThing(k));
 function learnSay(k, o) { return k[0] === 'B' ? `${+k.slice(1) + 1}. BURGER` : k[0] === 'K' ? `${o.alts[+k.slice(1)]} TORTÁJA` : k[0] === 'C' ? `${k.slice(1)} Ft` : k.slice(1); }   // a súgónak
 function drawCoin(v, x, y, r) {                          // egy érme; 500-tól bankjegy, mint a táskában
   if (v >= 500) { const w = r * 2, h = r * 1.15; ctx.fillStyle = '#ffffff'; ctx.fillRect(x - w / 2, y - h / 2, w, h); ctx.fillStyle = NOTE_COLOR[v] || '#4f86b8'; ctx.fillRect(x - w / 2 + 2, y - h / 2 + 2, w - 4, h - 4); bizText(String(v), x, y + 5, 14, w - 6, '#ffffff'); return; }
