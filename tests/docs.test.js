@@ -35,6 +35,7 @@ for (const s of scripts) {
   check(`a(z) ${s} szerepel a server.js FILES-ában, a Dockerfile COPY-jában és a deploy.yml cp/?v= lépéseiben`, server.includes(`'/${s}': '${s}'`) && /COPY[^\n]*/.test(docker) && docker.split('\n').some((l) => l.startsWith('COPY') && l.includes(s)) && wf.includes(`cp index.html`) && wf.includes(`src=\\"${s}\\"`) && wf.includes(`${s}?v=`));
 }
 check('az index.html script-sorrendje: world.js < traffic.js < game.js (a game.js az utolsó)', (() => { const o = scripts.map((x) => x); const i = (f) => o.indexOf(f); return i('world.js') >= 0 && i('world.js') < i('traffic.js') && i('traffic.js') < i('game.js') && i('game.js') === o.length - 1; })());
+for (const f of ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest']) check(`az ikonfájl (${f}) megvan, az index.html vagy a manifest hivatkozik rá, és minden kiadásba bekerül`, fs.existsSync(path.join(root, f)) && (read('index.html') + read('manifest.webmanifest')).includes(f) && server.includes(`'/${f}': '${f}'`) && docker.split('\n').some((l) => l.startsWith('COPY') && l.includes(f)) && wf.split('\n').some((l) => l.includes('cp ') && l.includes('_site/') && l.includes(` ${f} `)), '');
 check('a deploy.yml futtatja az összes tests/*.test.js-t', fs.readdirSync(path.join(root, 'tests')).filter((f) => f.endsWith('.test.js')).every((f) => wf.includes('tests/' + f)), '');
 
 { const P = [...wf.matchAll(/WORLD_PART=(\d)\/(\d) node tests\/world\.test\.js/g)].map((m) => [+m[1], +m[2]]), n = P.length ? P[0][1] : 0;

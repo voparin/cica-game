@@ -2,6 +2,10 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.69.2 – 2026-12-30
+
+- Cicás ikon: a böngésző gyorselérőin, a könyvjelzőknél és a lapfülön masnis cica látszik a GitHub jele helyett.
+
 ## 0.69.1 – 2026-12-30
 
 - Újabb javítási kísérlet a boltok gombjaira tableten: ha a böngésző egy koppintást csak az egyik módon jelez, a játék akkor is elfogadja, és a gombok lassú kép mellett is időben kinyílnak.

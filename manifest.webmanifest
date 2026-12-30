@@ -1,0 +1,14 @@
+{
+  "name": "Cica game",
+  "short_name": "Cica game",
+  "lang": "hu",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#ff8fbc",
+  "theme_color": "#ff8fbc",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
