@@ -28,6 +28,9 @@ const BIZ2 = Object.freeze([                              // a második boltsor 
   { id: 'jatekbolt', icon: '🎲', label: 'JÁTÉKBOLT', color: '#b05fc4', fresh: [], pay: 200 },
   { id: 'iskolaszer', icon: '🎒', label: 'ISKOLASZERBOLT', color: '#2fa89a', fresh: [], pay: 50 },
   { id: 'bank', icon: '🏦', label: 'BANK', color: '#4a7a9a', fresh: [], pay: 50 },   // bank.js (ADR-0072)
+  { id: 'mosoda', icon: '🧺', label: 'MOSODA', color: '#3fa0b8', fresh: [], pay: 50 },   // innen szolg.js (ADR-0073)
+  { id: 'szerviz', icon: '🔧', label: 'SZERVIZ', color: '#e07a2a', fresh: [], pay: 100 },
+  { id: 'nyomozo', icon: '🔍', label: 'NYOMOZÓ', color: '#5a5a9a', fresh: [], pay: 100 },
 ]);
 const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2]);         // minden bolt; új bolt mindig a VÉGÉRE: a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
 const BIZ_SLOTS = 12;                                    // ennyi hely van egy soron; ahol nincs bolt: „HAMAROSAN NYITUNK”

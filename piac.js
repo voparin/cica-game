@@ -19,6 +19,10 @@ const PIAC_THING = Object.freeze({
   P_KROZSA: ['RÓZSASZÍN', 'polc', ['RÓZSA-', 'SZÍN']], P_KKEK: ['KÉK', 'polc'], P_KARANY: ['ARANY', 'csillan'], P_KCICA: ['CICA', 'miau'], P_KSZIV: ['SZÍV', 'matrica'], P_KVIRAG: ['VIRÁG', 'matrica'], P_NYOMTAT: ['NYOMTATÁS', 'gep', ['NYOM-', 'TATÁS']],
   P_EUR: ['EURÓ', 'lapoz'], P_USD: ['DOLLÁR', 'lapoz'], P_FT400: ['400 FORINT', 'ermek'], P_FT300: ['300 FORINT', 'ermek'], P_SZEF: ['SZÉF', 'ajto'], P_IGAZOL: ['IGAZOLVÁNY', 'lapoz', ['IGAZOL-', 'VÁNY']], P_ALAIR: ['ALÁÍRÁS', 'toll'], P_PECSET: ['PECSÉT', 'puff'],
   P_NOTT: ['NŐTT', 'csillan'], P_CSOKKENT: ['CSÖKKENT', 'huppan', ['CSÖK-', 'KENT']], P_RESZV: ['RÉSZVÉNY', 'lapoz'], P_KARTYA: ['BANKKÁRTYA', 'csipp', ['BANK-', 'KÁRTYA']], P_TARCA: ['PÉNZTÁRCA', 'ermek', ['PÉNZ-', 'TÁRCA']],
+  // mosoda, szerviz, nyomozóiroda (szolg.js)
+  P_RPOLO: ['PÓLÓ', 'suhan'], P_RNADRAG: ['NADRÁG', 'suhan'], P_RSZOKNYA: ['SZOKNYA', 'suhan'], P_RZOKNI: ['ZOKNI', 'suhan'], P_RPULCSI: ['PULÓVER', 'suhan'], P_KFEHER: ['FEHÉR', 'polc'], P_KSZINES: ['SZÍNES', 'polc'], P_MPOR: ['MOSÓPOR', 'szoras'], P_MGEP: ['MOSÁS', 'locs'], P_MKOTEL: ['TEREGETÉS', 'suhan', ['TERE-', 'GETÉS']], P_MVASALO: ['VASALÁS', 'puff'],
+  P_TELO: ['TELEFON', 'csipp'], P_KONZOL: ['JÁTÉKGÉP', 'csipp'], P_LAMPA: ['LÁMPA', 'kopp'], P_JAVIT: ['JAVÍTÁS', 'kopp'], P_CSERE: ['CSERE', 'suhan'], P_ELEM: ['ELEM', 'csattan'], P_CSAVARH: ['CSAVARHÚZÓ', 'furo', ['CSAVAR-', 'HÚZÓ']], P_RAGASZTO: ['RAGASZTÓ', 'krem', ['RAGASZ-', 'TÓ']], P_TU: ['TŰ ÉS CÉRNA', 'suhan'], P_IZZO: ['IZZÓ', 'csillan'], P_PROBA: ['PRÓBA', 'csillan'], P_KUKA: ['HULLADÉK', 'huppan', ['HULLA-', 'DÉK']],
+  P_NAGYITO: ['NAGYÍTÓ', 'csillan'], P_ECSET: ['ECSET', 'szoras'], P_SZALAG: ['SZALAG', 'gumi'], P_SARI: ['SÁRI', 'lapoz'], P_BENCE: ['BENCE', 'lapoz'], P_PANNI: ['PANNI', 'lapoz'], P_MARCI: ['MARCI', 'lapoz'],
 });
 const piacThing = (k) => (hasOwn(PIAC_THING, k) ? ['', PIAC_THING[k][0], PIAC_THING[k][2]] : null);
 const PIAC_FISH = ['P_PONTY', 'P_LAZAC', 'P_PISZTRANG', 'P_RAK', 'P_LANGUSZTA'], PIAC_FISH_END = ['P_JEG', 'P_PAPIR'];
@@ -39,6 +43,7 @@ function piacOrder(o, n, s) {                            // az n. vevő kérése
   const turn = (L) => { const seq = (q) => L.map((v, i) => [rand01(q + 1, s + i, 615), v]).sort((a, b) => a[0] - b[0]).map((e) => e[1]), t = Math.floor(n / L.length), A = seq(t); if (t && seq(t - 1)[L.length - 1] === A[0]) [A[0], A[1]] = [A[1], A[0]]; return A[n % L.length]; };   // körbe: mindegyik sorra kerül, egymás után kétszer egyik sem
   const wants = (L, kinds, max) => { const first = turn(L), need = {}; [first, ...mix(L.filter((k) => k !== first))].slice(0, kinds).forEach((k) => { need[k] = int(1, max); }); return need; }, one = (ask, opts, ok) => ({ ask, opts, ok: ok ? [ok] : opts });
   if (o.id === 'bank') return bankOrder(o, { rnd, mix, int, turn, one });
+  if (SZOLG.includes(o.id)) return szolgOrder(o, { rnd, mix, int, turn, one });
   if (o.id === 'halbolt') { const need = wants(PIAC_FISH, lv ? 2 : 1 + n % 2, lv > 1 ? 3 : 2); return { ...o, need, db: bizNeedN(need), lep: [{ ask: 'MIT KÉR A HALASTÓL?', opts: PIAC_FISH, need }, one('TEGYÉL RÁ JEGET!', PIAC_FISH_END, 'P_JEG'), one('CSOMAGOLD PAPÍRBA!', PIAC_FISH_END, 'P_PAPIR')] }; }
   if (o.id === 'fenyofa') { const fa = turn(PIAC_TREES), foot = mix(PIAC_FEET)[0]; return { ...o, fa, foot, db: 1, lep: [one('MILYEN FENYŐT KÉR?', PIAC_TREES, fa), one('MILYEN TALPAT KÉR?', PIAC_FEET, foot), one('CSOMAGOLD HÁLÓBA!', ['P_HALO'])] }; }
   if (o.id === 'karacsony') { const need = wants(PIAC_XMAS_ALL, Math.max(1 + n % 2, lv + 1), lv > 1 ? 2 : 1); return { ...o, need, db: Object.keys(need).reduce((a, k) => a + need[k] * PIAC_XMAS[k], 0), lep: [{ ask: 'SZEDD ÖSSZE, AMIT KÉR!', opts: PIAC_XMAS_ALL, need }, one('TEDD DOBOZBA!', ['P_DOBOZ']), one('MILYEN MASNI LEGYEN RAJTA?', BIZ_BOW)] }; }
@@ -141,7 +146,7 @@ function drawPiacThing(k, x, y, s) {                     // egy gomb / kellék k
     case 'P_TOLL': ctx.rotate(0.7); szR(-3, -18, 6, 26, '#2f5fc0'); szR(-3, -18, 6, 7, '#1c3a7a'); szL('#d5dae2', 1.6, [4, -16], [4, -5]); szP('#d5dae2', [-3, 8], [3, 8], [0, 17]); bizEl(0, 17, 1, 1, '#1c2a5a'); break;
     case 'P_FUZET': szR(-12, -16, 26, 32, '#2f9f8a'); szR(-7, -11, 17, 9, '#ffffff'); szL('#9ab0c0', 1.2, [-5, -8], [8, -8]); szL('#9ab0c0', 1.2, [-5, -5], [5, -5]); for (let i = -2; i <= 2; i++) szL('#d5dae2', 2, [-15, i * 6], [-10, i * 6]); break;
     case 'P_CIPZAR': szR(-18, -5, 36, 10, '#8a94a0'); for (let i = -6; i <= 6; i++) szR(i * 2.7 - 0.8, i % 2 ? -4 : 0, 1.6, 4, '#f0f4f8'); szR(3, -7, 8, 14, '#e0b43a'); szR(5, 6, 4, 9, '#b98a2a'); break;
-    default: drawBankThing(k);
+    default: drawBankThing(k); drawSzolgThing(k);
   }
   ctx.restore(); return true;
 }
@@ -156,6 +161,7 @@ function piacRow(L, x, y, u, top = 34) {                 // a kiválasztott dara
 function drawPiacProduct(s, x, y, u) {                   // ami eddig elkészült (alja: y, ~100 egység magas)
   const o = s.o, got = s.got, has = (k) => got.includes(k), goods = o.need ? got.filter((k) => hasOwn(o.need, k)) : [], ask = () => bizText('?', x, y - 24 * u, Math.round(40 * u), 200, '#a08a6a'), bow = got.find((k) => BIZ_BOW.includes(k)); bizEl(x, y, 48 * u, 6 * u, 'rgba(0,0,0,0.16)');
   if (o.id === 'bank') { drawBankProduct(s, x, y, u); return; }
+  if (o.szolg) { drawSzolgProduct(s, x, y, u); return; }
   if (o.id === 'halbolt') {
     if (has('P_PAPIR')) { szP('#d8c090', [x - 44 * u, y - 8 * u], [x - 30 * u, y - 44 * u], [x + 30 * u, y - 44 * u], [x + 44 * u, y - 8 * u], [x + 34 * u, y], [x - 34 * u, y]); szP('#f6e8cc', [x - 30 * u, y - 44 * u], [x + 30 * u, y - 44 * u], [x, y - 14 * u]); szL('#3f86dc', 3 * u, [x - 40 * u, y - 20 * u], [x + 40 * u, y - 20 * u]); drawPiacThing('P_PONTY', x, y - 32 * u, 24 * u); return; }
     szR(x - 50 * u, y - 14 * u, 100 * u, 14 * u, '#8fa8b8'); szR(x - 47 * u, y - 12 * u, 94 * u, 9 * u, '#dff2fb'); if (goods.length) piacRow(goods, x, y - 12 * u, u); else bizText('?', x, y - 34 * u, Math.round(38 * u), 200, '#7f9aaa');
@@ -176,6 +182,7 @@ function drawPiacProduct(s, x, y, u) {                   // ami eddig elkészül
 }
 function drawPiacWish(s, B, f, dark) {                   // a buborék ott, ahol nem darabokat kérnek: kép és rövid sorok; ami megvan, ✔-t kap
   if (s.o.bank) { drawBankWish(s, B, f, dark); return; }
+  if (s.o.szolg) { drawSzolgWish(s, B, dark); return; }
   const o = s.o, L = o.fa ? [[`${PIAC_TREE_SAY[o.fa]} FENYŐT`], [`${PIAC_THING[o.foot][0]}PAL`]] : o.choco ? o.choco.map((k) => [PIAC_THING[k][0]]) : [[`${PIAC_THING[o.paint][0]}`], [PIAC_FURN[o.furn].say]];
   const done = o.furn ? [s.got.length > 1, s.got.length > 0] : L.map((_, i) => s.got.length > i), n = L.length, big = Math.max(13, Math.min(24, B.h * 0.13)), foot = B.y + B.h - 9, ph = B.h - n * (big + 4) - 18, x = B.x + B.w / 2;
   if (o.fa) { const u = Math.min(ph / 102, B.w / 100); drawPiacTree(o.fa, x, B.y + 8 + ph, u, o.foot, false); szL('#c0b49c', 2, [x - 46 * u, B.y + 8 + ph], [x - 46 * u, B.y + 8 + ph - 100 * u]); }   // mellette mérce: mennyire magas

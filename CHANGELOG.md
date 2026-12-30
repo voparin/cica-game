@@ -2,6 +2,14 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.72.0 – 2026-12-30
+
+- Három új szolgáltatás a második BOLTSOR-on (ADR-0073):
+  - MOSODA: átveszed a ruhát, eldöntöd, hogy fehér vagy színes, majd mosópor, mosás, teregetés, vasalás. Ruhánként 50 Ft.
+  - SZERVIZ: megnézed, mi romlott el. A kis bajt megjavítod a megfelelő szerszámmal, a széttört tárgyat kicseréled újra. 100 Ft.
+  - NYOMOZÓ: nagyítóval, ecsettel és szalaggal leveszed az ujjlenyomatot, és megkeresed, kié. 100 Ft.
+- Ezzel a második soron 11 bolt van, egy hely maradt „HAMAROSAN NYITUNK”.
+
 ## 0.71.0 – 2026-12-30
 
 - Új bolt a második BOLTSOR-on: BANK (ADR-0072). Ügyfelenként 50 Ft-ot kapsz.
