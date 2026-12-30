@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.70.0', GAME_DATE = '2026-12-30';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.71.0', GAME_DATE = '2026-12-30';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -22,6 +22,7 @@ function menuHelp() {
   if (k === 'hut') { const q = fridgeRows(fridgeSeed()), w = q[Math.max(0, Math.min(player.fridgeSel, q.length - 1))].kind; return w === 'close' ? shut : w === 'take' ? ['🧊', 'KIVESZED A HŰTŐBŐL'] : ['🧊', 'BETESZED A HŰTŐBE']; }
   const L = player.list, row = L.rows[L.sel]; if (!row || !row.id) return shut;
   if (L.kind === 'nyitas' && player.money < row.price) return ['💰', `GYŰJTS MÉG ${row.price - player.money} Ft-OT`];
+  if (L.kind === 'bank') return bankHelp(row);
   return row.id === '>' ? ['📋', 'MÉG TÖBB ÉTELT MUTAT'] : { kosar: ['🧺', 'VISSZATESZED A POLCRA'], eves: ['😋', 'EZT ESZED MEG'], fagyi: ['🍦', 'MEGVESZED EZT A FAGYIT'], berles: ['🚲', 'KIBÉRELED'], nyitas: ['🏪', 'MEGNYITOD EZT A BOLTOT'] }[L.kind] || HELP_MENU.lista;
 }
 const HELP_OUT = { k: 'kijarat', icon: '🚪', text: 'KIMÉSZ' };
@@ -80,7 +81,7 @@ function helpNowRoom(o) {
   if (m.dining) return seat(restaurantLayout(r.rw, r.rh).tables, ['🍽️', 'LEÜLSZ ENNI']) || far;
   if (m.work) return seat(workLayout(r.rw, r.rh, m.work).tables, ['🪑', 'LEÜLSZ DOLGOZNI']) || far;
   if (m.zoo) { const t = zooTarget(r, x, y); return t ? o('kifutoba', ['🦁', `BEMÉSZ HOZZÁ: ${ZOO[t.i].label}`]) : far; }
-  if (m.biz) { const t = bizTarget(r, x, y); return !t ? far : !t.id ? o('var', ['🚧', 'EZ A BOLT HAMAROSAN NYÍLIK']) : bizHas(t.id) ? o('sajat', [bizOf(t.id).icon, `BEÁLLSZ A PULT MÖGÉ: ${bizOf(t.id).label}`]) : rowBlock() ? o('var', ['🔒', `ELŐBB LEGYEN MEG MIND ITT: ${rowName(rowBlock())}`]) : o('kosar', ['🏪', `MEGNYITHATOD: ${bizOf(t.id).label}`]); }
+  if (m.biz) { const t = bizTarget(r, x, y); return !t ? far : !t.id ? o('var', ['🚧', 'EZ A BOLT HAMAROSAN NYÍLIK']) : t.id === 'bank' && bizHas(t.id) ? o('sajat', ['🏦', 'BANK: PULT, BETÉT, RÉSZVÉNY']) : bizHas(t.id) ? o('sajat', [bizOf(t.id).icon, `BEÁLLSZ A PULT MÖGÉ: ${bizOf(t.id).label}`]) : rowBlock() ? o('var', ['🔒', `ELŐBB LEGYEN MEG MIND ITT: ${rowName(rowBlock())}`]) : o('kosar', ['🏪', `MEGNYITHATOD: ${bizOf(t.id).label}`]); }
   if (m.stable) { const i = stableTarget(r, x, y); return i < 0 ? far : stallEmpty(i) ? o('lo', ['🐴', 'VISSZAADOD A LOVAT']) : player.money < HORSE_RENT ? o('var', ['💰', `GYŰJTS MÉG ${HORSE_RENT - player.money} Ft-OT`]) : o('lo', ['🐴', `KIBÉRELED: ${STABLE_HORSES[i].label}, ${HORSE_RENT} Ft`]); }
   if (m.salon) return salonLayout(r.rw, r.rh).pads.some((z) => edgeDist(z, x, y) < 44) ? o('szalon', ['🚗', 'MEGNÉZED, MENNYIBE KERÜL']) : far;
   if (m.farm) {

@@ -27,6 +27,7 @@ const BIZ2 = Object.freeze([                              // a második boltsor 
   { id: 'butorbolt', icon: '🛋️', label: 'BÚTORBOLT', color: '#d9a02a', fresh: [], pay: 300 },
   { id: 'jatekbolt', icon: '🎲', label: 'JÁTÉKBOLT', color: '#b05fc4', fresh: [], pay: 200 },
   { id: 'iskolaszer', icon: '🎒', label: 'ISKOLASZERBOLT', color: '#2fa89a', fresh: [], pay: 50 },
+  { id: 'bank', icon: '🏦', label: 'BANK', color: '#4a7a9a', fresh: [], pay: 50 },   // bank.js (ADR-0072)
 ]);
 const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2]);         // minden bolt; új bolt mindig a VÉGÉRE: a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
 const BIZ_SLOTS = 12;                                    // ennyi hely van egy soron; ahol nincs bolt: „HAMAROSAN NYITUNK”
@@ -64,6 +65,7 @@ function bizTarget(r, px, py) {                          // a legközelebbi üzl
 }
 function bizAct(r) {                                     // E az üzletnél: a sajátba belép, a többinél a nyitás kérdése; igaz, ha történt valami
   const t = bizTarget(r, player.ix, player.iy); if (!t) return false; if (!t.id) { showMsg('HAMAROSAN NYITUNK!'); return true; }
+  if (t.id === 'bank' && bizHas(t.id)) { openBank(); return true; }   // pult vagy a saját pénze
   if (bizHas(t.id)) { enterBiz(t.id); return true; }
   if (rowBlock()) { showMsg(openBiz(t.id).msg); return true; }
   openList('nyitas', bizOf(t.id).label, [{ id: t.id, label: 'KINYITOM', price: bizPrice(t.id) }, { id: '', label: 'BEZÁR' }]); return true;   // a BEZÁR soron indul, mint a többi vásárlós lista: a dupla E nem vesz boltot
@@ -511,6 +513,7 @@ function drawBizGuest(o, happy) {                        // a vevő szemből (l�
   for (const d of [-1, 1]) { if (blink) { ctx.fillStyle = '#2a2220'; ctx.fillRect(d * 2.8 - 1, -20.6, 2, 0.5); } else { bizEl(d * 2.8, -20.6, 0.95, 1.25, '#2a2220'); bizEl(d * 2.8 + 0.3, -21, 0.35, 0.35, '#fff'); } bizEl(d * 4.4, -18, 1.3, 0.8, 'rgba(240,110,110,0.45)'); }
   ctx.strokeStyle = '#8a3a2a'; ctx.lineWidth = 0.7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, -18.6, happy ? 2.6 : 1.9, 0.25, Math.PI - 0.25); ctx.stroke();
   if (o.hat) { ctx.fillStyle = '#d6342b'; ctx.beginPath(); ctx.arc(0, -23.6, 7.6, Math.PI, 0); ctx.fill(); ctx.fillStyle = '#ffffff'; ctx.fillRect(-8, -24.6, 16, 2.4); bizEl(0, -32, 2, 2, '#fff'); }
+  if (o.turista) drawBankTurist();
 }
 function drawBizScene() {
   const s = player.shop, b = bizOf(s.id), L = bizOpts(s), V = bizView(W, H, L.length), st = bizNow(s), hearts = bizOwn[s.id] || 0, lv = bizLevel(hearts), done = s.doneT > -Infinity, u = done ? Math.min(1, (time - s.doneT) / BIZ_DONE_T) : 0;

@@ -5378,7 +5378,7 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     reset(); G.enterHouse(rowsAll[0]); G.applyBiz(full()); G.leaveHouse(); const B = second(), C = rowsAll.find((h) => G.rowKind(G.rowKey(h)) === 0); G.enterHouse(C); P.money = 90000; const r = P.inHouse, U = G.bizLayout(r.rw, r.rh).units;
     if (U.length !== 12 || U.some((z) => z.id) || !/HAMAROSAN NYITUNK/.test(G.rowSign()[0]) || !G.rowSign()[0].includes(G.rowName(G.rowKey(B)))) return false; P.ix = U[3].x; P.iy = U[3].y + U[3].h / 2 + 10; if (!/HAMAROSAN/.test(G.helpNow().text)) return false; G.drawInterior(); G.onUse();
     for (const b of G.BIZ_ALL) if (G.openBiz(b.id).ok || G.setBizOpen(b.id, true)) return false; if (P.list || P.shop || P.money !== 90000 || Object.keys(G.bizOwn).length) return false; G.leaveHouse();
-    G.enterHouse(B); const V = G.bizLayout(r.rw, r.rh).units; if (V.map((z) => z.id).join() !== [...ids2, '', '', '', '', ''].join()) return false; for (const id of ids2) if (!G.openBiz(id).ok) return false; G.drawInterior(); return !G.rowBlock() && /MIND A TIÉD/.test(G.rowSign()[0]) && G.rowKind() === 2;
+    G.enterHouse(B); const V = G.bizLayout(r.rw, r.rh).units; if (V.map((z) => z.id).join() !== [...ids2, ...Array(12 - ids2.length).fill('')].join()) return false; for (const id of ids2) if (!G.openBiz(id).ok) return false; G.drawInterior(); return !G.rowBlock() && /MIND A TIÉD/.test(G.rowSign()[0]) && G.rowKind() === 2;
   });
   test('második sor: ahol korábban már több településen nyíltak régi boltok, ott maradnak, és folytathatók', () => {
     lsStore['cica.shops'] = fx('0.68'); G.loadEconomy(); for (const k of ['1,-1', '0,0']) if (G.rowKind(k) !== 1) return false; if (['1,-1', '0,0', ''].includes(G.rowSecond())) return false;
@@ -5408,8 +5408,8 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
     const seen = {}, pay = { P_DISZ: 100, P_GYERTYA: 200, P_GIRLAND: 200, P_MEZES: 300, P_KOSZORU: 300 };
     for (const id of ids2) for (let n = 0; n < 60; n++) {
       const o = G.bizOrder(id, n), got = [], S = seen[id] = seen[id] || new Set(); if (JSON.stringify(o) !== JSON.stringify(G.bizOrder(id, n))) return false; let st, i = 0;
-      for (; i < 20; i++) { st = G.bizStage(o, got); if (st.end) break; if (!st.ok.length || st.opts.length > 6 || new Set(st.opts).size !== st.opts.length || st.ok.some((k) => !st.opts.includes(k)) || st.opts.some((k) => !G.bizThing(k) || !G.bizThing(k)[1])) { console.log('  ', id, n, JSON.stringify(st)); return false; } st.ok.forEach((k) => S.add(k)); got.push(st.ok[(n + i) % st.ok.length]); }
-      if (!st.end || i > 9) return false; const goods = o.need ? Object.entries(o.need) : [], want = id === 'karacsony' ? goods.reduce((a, [k, m]) => a + pay[k] * m, 0) : id === 'halbolt' ? 100 * goods.reduce((a, q) => a + q[1], 0) : id === 'jatekbolt' ? 200 * goods.reduce((a, q) => a + q[1], 0) : id === 'iskolaszer' ? 50 * (1 + goods.reduce((a, q) => a + q[1], 0)) : { fenyofa: 100, csokibolt: 150, butorbolt: 300 }[id];
+      for (; i < 20; i++) { st = G.bizStage(o, got); if (st.end) break; if (!st.ok.length || st.opts.length > 6 || new Set(st.opts).size !== st.opts.length || st.ok.some((k) => !st.opts.includes(k)) || st.opts.some((k) => !G.bizThing(k) || !(G.bizThing(k)[1] || /^N\d+$/.test(k)))) { console.log('  ', id, n, JSON.stringify(st)); return false; } st.ok.forEach((k) => S.add(k)); got.push(st.ok[(n + i) % st.ok.length]); }
+      if (!st.end || i > 9) return false; const goods = o.need ? Object.entries(o.need) : [], want = id === 'karacsony' ? goods.reduce((a, [k, m]) => a + pay[k] * m, 0) : id === 'halbolt' ? 100 * goods.reduce((a, q) => a + q[1], 0) : id === 'jatekbolt' ? 200 * goods.reduce((a, q) => a + q[1], 0) : id === 'iskolaszer' ? 50 * (1 + goods.reduce((a, q) => a + q[1], 0)) : { fenyofa: 100, csokibolt: 150, butorbolt: 300, bank: 50 }[id];
       if (G.bizSum({ id, o, got }, '') !== want) { console.log('  ', id, n, G.bizSum({ id, o, got }, ''), want); return false; }
     }
     const used = new Set(Object.values(seen).flatMap((q) => [...q])), miss = Object.keys(G.PIAC_THING).filter((k) => !used.has(k)); if (miss.length) console.log('  sosem kell:', miss.join()); return !miss.length;
@@ -5422,9 +5422,62 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
   test('második sor: minden lépés, buborék és gomb kirajzolódik telefonon is, véges koordinátákkal; egy kép átlagosan < 6 ms', () => {
     const old = [window.innerWidth, window.innerHeight]; let sum = 0, n = 0, bad = ''; const shot = () => { const a = process.hrtime.bigint(); G.drawInterior(); sum += Number(process.hrtime.bigint() - a) / 1e6; n++; }, keep = {}; for (const f of ['ellipse', 'fillRect', 'moveTo', 'lineTo', 'arc', 'translate', 'scale']) { ctxStub[f] = (...q) => { if (q.some((v) => typeof v === 'number' && !Number.isFinite(v))) bad = bad || `${f}(${q.join()})`; }; keep[f] = 1; }
     try {
-      for (const [w, h] of [[1280, 720], [568, 320]]) { window.innerWidth = w; window.innerHeight = h; G.setTouchMode(w < 600); G.resize(); G.enterHouse(uh); G.applyBiz(Object.fromEntries(ids2.map((k) => [k, 0]))); shot(); for (const id of ids2) for (const hearts of [0, 1, 2, 6, 17]) { G.bizOwn[id] = hearts; goIn(id); for (let i = 0; i < 20; i++) { shot(); const st = G.bizStage(P.shop.o, P.shop.got), V = G.bizView(G.W, G.H, st.opts.length); if (V.btn[0].w < 50) return false; pick(st.ok[0]); if (st.end) break; } shot(); } G.leaveHouse(); }
+      for (const [w, h] of [[1280, 720], [568, 320]]) { window.innerWidth = w; window.innerHeight = h; G.setTouchMode(w < 600); G.resize(); G.enterHouse(uh); G.applyBiz(Object.fromEntries(ids2.map((k) => [k, 0]))); shot(); for (const id of ids2) for (const hearts of id === 'bank' ? [0, 1, 2, 3, 4, 5, 16, 17, 18, 19, 20, 21] : [0, 1, 2, 6, 17]) { G.bizOwn[id] = hearts; goIn(id); for (let i = 0; i < 20; i++) { shot(); const st = G.bizStage(P.shop.o, P.shop.got), V = G.bizView(G.W, G.H, st.opts.length); if (V.btn[0].w < 50) return false; pick(st.ok[0]); if (st.end) break; } shot(); } G.leaveHouse(); }
     } finally { for (const f of Object.keys(keep)) delete ctxStub[f]; G.setTouchMode(false); window.innerWidth = old[0]; window.innerHeight = old[1]; G.resize(); }
     if (bad) console.log('  ', bad); return !bad && sum / n < 6 * (process.env.CI ? 4 : 1);
+  });
+  // ---- bank (ADR-0072) ----
+  test('bank: hat ügyfél alatt mind a hat ügy sorra kerül; csak a váltó ügyfél turista; a kérdezett szám a valódi érmeszám', () => {
+    for (let t = 0; t < 8; t++) { const L = Array.from({ length: 6 }, (_, i) => G.bizOrder('bank', t * 6 + i)); if (L.map((o) => o.bank).sort().join() !== [...G.BANK_KIND].sort().join()) return false; for (const o of L) if (!!o.turista !== (o.bank === 'valtas') || (o.coins && o.lep[0].ok[0] !== 'N' + o.coins) || (o.line && (o.line[6] > o.line[0]) !== o.up) || (o.line && o.line.some((v) => v < 0 || v > 105))) { console.log('  ', JSON.stringify(o)); return false; } } return true;
+  });
+  test('bank: betét – a pénz levonódik, idő előtt kamat nélkül, lejárat után 10% kamattal jön vissza; egyszerre egy; visszaugró óránál sem vész el', () => {
+    let t = 1e6; G.setWorldClock(() => t); try {
+      P.money = 700; if (!G.bankPut(500).ok || P.money !== 200 || G.bankPut(100).ok || G.bankPut(77).ok) return false; t += G.BANK_TERM - 1; if (G.bankBack() !== 500 || !G.bankTake().ok || P.money !== 700 || G.bankTake().ok) return false;
+      if (G.bankPut(1000).ok || P.money !== 700) return false; G.bankPut(500); t -= 5000; if (G.bankBack() !== 500) return false; t += G.BANK_TERM; if (G.bankBack() !== 550) return false; G.bankTake(); return P.money === 750;
+    } finally { G.setWorldClock(() => 100); G.applyBank(null); }
+  });
+  test('bank: részvény – az ár tiszta függvény, 30–170 Ft, ötösével, nő és csökken is; venni és eladni a kiírt áron lehet, veszteséggel is', () => {
+    let t = 1e6, up = 0, down = 0; G.setWorldClock(() => t); try {
+      for (const f of G.BANK_FIRMS) for (let i = 0, old = 0; i < 3000; i++) { const v = G.bankPrice(f.id, 1.8e9 + i * 60); if (v !== G.bankPrice(f.id, 1.8e9 + i * 60 + 59) || v < 30 || v > 170 || v % 5) return false; if (old && v > old) up++; if (old && v < old) down++; old = v; } if (up < 1500 || down < 1500) return false;
+      const jump = (want) => { const p = G.bankPrice('pizza'); for (let i = 0; i < 5000; i++) { t += 60; if (want(G.bankPrice('pizza'), p)) return p; } return null; };
+      for (const [want, sign] of [[(a, b) => a < b, -1], [(a, b) => a > b, 1]]) { P.money = 1000; if (!G.bankBuy('pizza').ok) return false; const p = jump(want), q = G.bankPrice('pizza'), r = G.bankSell('pizza'); if (!r.ok || P.money !== 1000 - p + q || Math.sign(P.money - 1000) !== sign || !(sign < 0 ? /VESZTETTÉL/ : /NYERTÉL/).test(r.msg) || G.bank.own.pizza.cost !== 0) return false; }
+      P.money = 0; if (G.bankBuy('vonat').ok || G.bankSell('vonat').ok || P.money !== 0) return false; P.money = 99999; for (let i = 0; i < 12; i++) G.bankBuy('vonat'); return G.bank.own.vonat.n === 10;
+    } finally { G.setWorldClock(() => 100); G.applyBank(null); }
+  });
+  test('bank: mentés, fiók és kijelentkezés; a hibás mentés tisztul', () => {
+    let t = 1e6; G.setWorldClock(() => t); try {
+      P.money = 5000; G.bankPut(500); G.bankBuy('jatek'); const want = JSON.stringify(G.packBank()); G.applyBank(null); if (G.bankSum()) return false; G.loadEconomy(); if (JSON.stringify(G.packBank()) !== want || JSON.stringify(G.buildProgress().bank) !== want) return false; const pr = JSON.parse(JSON.stringify(G.buildProgress())); G.applyProgress({}); if (G.bank.dep || G.bankSum()) return false; G.applyProgress(pr); if (JSON.stringify(G.packBank()) !== want) return false;
+      for (const bad of [5, [], { b: [77, 1], r: 5 }, { b: [500, 'x'], r: [[99, 1], [-1, 5], [1.5, 2]] }, { b: [500, -1] }]) { G.applyBank(bad); if (G.bank.dep || G.bankSum()) return false; } G.applyBank({ b: [500, 9e9], r: [[2, 1e12]] }); return G.bank.dep.t0 === t && G.bank.own.pizza.cost <= 400;
+    } finally { G.setWorldClock(() => 100); G.applyBank(null); }
+  });
+  test('bank: a csarnokban az E lapot nyit; onnan a pult, a betét és a részvény is elérhető; ha közben változik az ár, nem köt üzletet; telefonon is elfér', () => {
+    const old = [window.innerWidth, window.innerHeight]; let t = 1e6; G.setWorldClock(() => t); const L = () => P.list, go = (id) => { P.list.sel = P.list.rows.findIndex((r) => r.id === id); if (P.list.sel < 0) throw new Error('nincs ' + id); if (!G.helpNow()) throw new Error('súgó'); G.drawInterior(); G.bankReady(); G.onUse(); };
+    try {
+      G.enterHouse(uh); G.applyBiz(Object.fromEntries(ids2.map((k) => [k, 0]))); at('bank'); P.money = 2000; G.onUse(); if (!L() || L().kind !== 'bank' || L().sel !== 0) return false; G.bankReady(); G.onUse(); if (!P.shop || P.shop.id !== 'bank') return false; G.leaveBiz();
+      G.onUse(); go('betet'); go('be1000'); if (P.money !== 1000 || !L().rows.some((r) => r.id === 'var')) return false; go('var'); t += G.BANK_TERM; go('<'); go('betet'); go('ki'); if (P.money !== 2100) return false; go('<'); go('resz'); go('vonat'); const p = G.bankPrice('vonat'); go('vesz'); if (P.money !== 2100 - p || !L().rows.some((r) => r.id === 'elad')) return false;
+      while (G.bankPrice('vonat') === p) t += 60; const m = P.money; go('elad'); if (P.money !== m || G.bank.own.vonat.n !== 1) return false; go('elad'); if (P.money !== m + G.bankPrice('vonat')) return false;
+      window.innerWidth = 568; window.innerHeight = 320; G.resize(); for (const g of ['fo', 'betet', 'biztos', 'resz', 'pizza']) { G.openBank(g); const M = G.menuLayout(G.W, G.H); if (M.rowH < 30 || M.y + M.h > G.H) return false; G.drawInterior(); } G.openBank(); go(''); return !P.list;
+    } finally { G.setWorldClock(() => 100); G.applyBank(null); window.innerWidth = old[0]; window.innerHeight = old[1]; G.resize(); }
+  });
+  test('bank: dupla koppintás / dupla E nem köt és nem bont üzletet; a kamat nélküli kivétel rákérdez', () => {
+    let t = 1e6; G.setWorldClock(() => t); const tap = (id) => { const i = P.list.rows.findIndex((r) => r.id === id), q = G.menuLayout(G.W, G.H).rows[i]; if (!q) throw new Error('nincs ' + id); for (let k = 0; k < 2; k++) G.menuTap(q.x + 20, q.y + q.h / 2); G.bankReady(); }, E2 = (n) => { for (let k = 0; k < n; k++) G.onUse(); };
+    try {
+      G.enterHouse(uh); G.applyBiz(Object.fromEntries(ids2.map((k) => [k, 0]))); at('bank'); P.money = 5000; const same = (m, d) => P.money === m && (G.bank.dep ? G.bank.dep.sum : 0) === d && G.bank.own.pizza.n === 0;
+      G.openBank(); G.bankReady(); tap('betet'); if (!same(5000, 0) || P.list.page !== 'betet') return false; tap('be500'); if (!same(4500, 500)) return false; tap('<'); tap('betet'); if (!same(4500, 500)) return false;
+      tap('most'); if (!same(4500, 500) || P.list.page !== 'biztos') return false; tap('<'); if (!same(4500, 500) || P.list.page !== 'betet') return false; tap('most'); tap('ki'); if (!same(5000, 0)) return false;
+      tap('be500'); t += G.BANK_TERM; tap('<'); tap('betet'); tap('ki'); if (!same(5050, 0)) return false;
+      for (const n of [1, 2]) { G.openBank(); G.bankReady(); P.list.sel = n; E2(3); G.bankReady(); E2(3); G.bankReady(); E2(3); if (!same(5050, 0)) return false; } return true;
+    } finally { G.setWorldClock(() => 100); G.applyBank(null); }
+  });
+  test('bank: a lapok megálló vagy visszaugró böngészőóránál sem ragadnak be; 0,15 mp-en belül viszont zárnak', () => {
+    const p0 = performance.now, d0 = Date.now; let p = 5e6, d = 1.8e12; performance.now = () => p; Date.now = () => d; G.setWorldClock(() => 1e6);
+    try {
+      G.enterHouse(uh); G.applyBiz(Object.fromEntries(ids2.map((k) => [k, 0]))); at('bank'); const press = () => { P.list.sel = 1; G.onUse(); return P.list.page === 'betet'; };
+      for (const [dp, dd, want] of [[150, 150, false], [500, 500, true], [0, 500, true], [500, 0, true], [-36e5, 500, true], [500, -36e5, true], [-36e5, 0, true]]) { G.openBank(); p += dp; d += dd; if (press() !== want) { console.log('  ', dp, dd); return false; } } return true;
+    } finally { performance.now = p0; Date.now = d0; G.setWorldClock(() => 100); G.applyBank(null); }
+  });
+  test('bank: a számolásnál és a grafikonnál a jó gomb csak a második hiba után villog', () => {
+    let n = 0; for (let i = 0; i < 12; i++) { const o = G.bizOrder('bank', i); if (o.bank !== 'betet' && o.bank !== 'reszveny') continue; n++; if (!G.bizStage(o, []).think || G.bizStage(o, [o.lep[0].ok[0]]).think) return false; } return n === 4;
   });
   test('hang: minden bolt minden gombjának és szerszámának van hangja, létező recepttel; a receptek rövidek, halkak, érvényesek', () => {
     const miss = new Set(), used = new Set(), see = (k) => { const q = G.soundOf(k); if (!q || !G.soundHas(q)) miss.add(k); else used.add(q); };
@@ -5436,7 +5489,7 @@ check('vadak a pályán: a belső nézetben az állat a saját átlátszóságá
   test('élethű hangok: mind elkészül, véges, ugyanaz marad, nem torzít, nem néma, végig szól, és gyorsan megvan; minden hivatkozott név létezik', () => {
     const bad = [], t0 = performance.now(); for (const k of Object.keys(G.VOICES)) { const B = G.voiceMake(k), n = B.length; let top = 0, end = 0, fin = true; B.forEach((v, i) => { if (!Number.isFinite(v)) fin = false; top = Math.max(top, Math.abs(v)); }); B.forEach((v, i) => { if (Math.abs(v) > top * 0.03) end = i; }); if (!fin || !(top > 0.05 && top <= 0.81) || Math.abs(B[n - 1]) > 0.001 || G.VOICES[k][0] > 3 || (n > 22050 && end < n * 0.55)) bad.push(k + ' ' + top.toFixed(2) + ' ' + (end / n).toFixed(2)); }
     const ms = performance.now() - t0, a = G.voiceMake('s_kutya'), b = G.voiceMake('s_kutya'); if (a.some((v, i) => v !== b[i])) bad.push('nem ugyanaz'); if (ms > 1500 * (process.env.CI ? 4 : 1)) bad.push(ms.toFixed(0) + ' ms');
-    for (const q of [...Object.values(G.SOUND_BOOK), ...Object.values(G.SOUND_PET).flat(), ...Object.values(G.SOUND_CARE).filter(Boolean), ...Object.values(G.SOUND_KEY)]) if (!G.soundHas(q)) bad.push('nincs ' + q); const src = ['sound', 'shops', 'piac', 'szepit', 'playhouse', 'hair', 'game'].map((f) => require('fs').readFileSync(require('path').join(__dirname, '..', f + '.js'), 'utf8')).join('\n'); for (const m of src.matchAll(/soundPlay\('(\w+)'(?! \+)/g)) if (!G.soundHas(m[1])) bad.push('nincs ' + m[1]);
+    for (const q of [...Object.values(G.SOUND_BOOK), ...Object.values(G.SOUND_PET).flat(), ...Object.values(G.SOUND_CARE).filter(Boolean), ...Object.values(G.SOUND_KEY)]) if (!G.soundHas(q)) bad.push('nincs ' + q); const src = ['sound', 'shops', 'piac', 'bank', 'szepit', 'playhouse', 'hair', 'game'].map((f) => require('fs').readFileSync(require('path').join(__dirname, '..', f + '.js'), 'utf8')).join('\n'); for (const m of src.matchAll(/soundPlay\('(\w+)'(?! \+)/g)) if (!G.soundHas(m[1])) bad.push('nincs ' + m[1]);
     if (bad.length) console.log('  ', bad.join(' | ')); return !bad.length;
   });
   test('hang a helyzet szerint: a beteg kutya szomorú, újra szól, amíg nem kap segítséget, gyógyultan boldog; a rendelőben a panasz szól; íráskor ceruza, utána a megírt dolog; a menhelyen az állat', () => {

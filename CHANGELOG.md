@@ -2,6 +2,13 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.71.0 – 2026-12-30
+
+- Új bolt a második BOLTSOR-on: BANK (ADR-0072). Ügyfelenként 50 Ft-ot kapsz.
+- A pult mögött bankkártyát készítesz, számlát nyitsz, megszámolod és széfbe teszed a pénzt, részvényt adsz, tanácsot adsz, és turistáknak pénzt váltasz. 1 euró 400 Ft, 1 dollár 300 Ft. A turistát a szalmakalapjáról, a virágos ingéről és a fényképezőgépéről ismered meg.
+- A saját pénzedet is kezelheted. A BETÉT 10 perc alatt 10% kamatot ad, és előbb is kiveheted, kamat nélkül. A RÉSZVÉNY ára percenként változik: nyerhetsz és veszíthetsz is.
+- A TÁSKÁM lapon látszik, mennyi pénzed van a bankban.
+
 ## 0.70.0 – 2026-12-30
 
 - Hét új bolt a második BOLTSOR-on (ADR-0071): HALBOLT, FENYŐFABOLT, KARÁCSONYBOLT, CSOKIBOLT, BÚTORBOLT, JÁTÉKBOLT és ISKOLASZERBOLT. Mindegyikben te vagy az eladó.

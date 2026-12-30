@@ -77,3 +77,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0069](0069-szepites.md) | Szépítés: megvehető díszek a boltokba és a BOLTSOR-ra | Elfogadva | 2026-12-29 |
 | [0070](0070-elethu-hangok.md) | Élethű, a helyzethez illő hangok a boltokban | Elfogadva | 2026-12-29 |
 | [0071](0071-masodik-boltsor.md) | Soronként más boltok: a második BOLTSOR hét új üzlete | Elfogadva | 2026-12-30 |
+| [0072](0072-bank.md) | BANK: ügyfelek a pultnál, saját betét és részvény | Elfogadva | 2026-12-30 |

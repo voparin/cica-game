@@ -72,6 +72,7 @@ function bagSections() {                                 // a lap tartalma (tisz
   const things = (o) => Object.keys(o).filter((k) => o[k] > 0).map((k) => ({ id: k, n: o[k], label: thingLabel(k), price: hasSellPrice(k) ? SELL_PRICE[k] : 0 })), hand = player.holding, food = isFood(hand);
   return [
     { k: 'penz', icon: '💰', title: `PÉNZTÁRCA: ${player.money} Ft`, use: 'EBBŐL VÁSÁROLSZ', empty: 'ÜRES: DOLGOZZ VAGY ADJ EL VALAMIT', money: moneyPieces(player.money) },
+    ...(bankSum() ? [{ k: 'bank', icon: '🏦', title: 'A BANKBAN', use: '', empty: bankSum(), things: [] }] : []),
     { k: 'kez', icon: '✋', title: 'A KEZEMBEN', use: !hand ? '' : food ? 'EDD MEG OTTHON, VAGY TEDD EL' : isIce(hand) ? 'EDD MEG!' : isOrn(hand) ? 'TEDD A KARÁCSONYFÁRA' : hand === FEED ? 'ETESD MEG VELE AZ ÁLLATOKAT' : 'LE IS TEHETED', empty: 'ÜRES A KEZED', things: hand ? things({ [hand]: 1 }).map((q) => ({ ...q, price: 0 })) : [] },
     { k: 'szatyor', icon: '🛍️', title: 'SZATYOR', use: 'EDD MEG OTTHON, VAGY TEDD A HŰTŐBE', empty: 'ÜRES: VEGYÉL ÉTELT A BOLTBAN', things: things(player.bag) },
     { k: 'takarmany', icon: '🌾', title: `TAKARMÁNY: ${player.feedSack} / ${FEED_SACK_MAX}`, use: 'ETESD MEG VELE AZ ÁLLATOKAT', empty: 'ÜRES: A TANYÁN A LÁDÁNÁL TÖLTSD MEG', slots: Array(player.feedSack).fill(FEED), cap: FEED_SACK_MAX },
