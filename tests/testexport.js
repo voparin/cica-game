@@ -23,7 +23,7 @@ if (typeof global !== 'undefined') {
     netState, netReceive, updatePlayer, keys, houseMapBox, worldToMap, mapToWorld, fullMapView, miniMapView, miniMapBox, mapCloseBox, mapTowns,
     drawTownIcon, drawMiniMap, drawFullMap, openMap, closeMap, mapTap, get mapOpen() { return mapOpen; }, get mapBuilds() { return mapBuilds; },
     COAST_MARGIN, clampToIsland, collideCoast, drawSea, SEA_COLOR, blockedAt, lineClear, findPath, PATH_MAX, CLEAR_FOOT, CLEAR_VEH, navVehicleInput,
-    detectTouch, makeTapTracker, makeShopTaps, frame, beat, beatRest, health, healthText, hairSpots, screenToWorld, isTap, handleTap, navSet, navClear, get nav() { return nav; }, resize, setTouchMode, controlsHint,
+    detectTouch, makeTapTracker, makeShopTaps, frame, beat, beatRest, health, healthText, paceSlow, get DPR() { return DPR; }, set dprMax(v) { dprMax = v; }, tapText, tapLog, playGo, bizSoon, bizBusy, tapNote, hairSpots, screenToWorld, isTap, handleTap, navSet, navClear, get nav() { return nav; }, resize, setTouchMode, controlsHint,
     get canvas() { return canvas; }, buildDrop, buildTake, get localDropped() { return localDropped; }, dropHere, takeItem, groundItems, hash32, rand01,
     onRoad, spawnPoint, housesIn, coversDoor, HOUSE_WALLS, HOUSE_ROOFS, ROOF_TYPES, SPECIAL_WALLS, HOUSE_TYPES, houseType, houseSign, pushOutOfRect,
     collideHouses, collideTerrain, collectObstacles, vehiclesIn, treesIn, collideTrees, TREE_R, treeBlocksDoor, animalFor, animalPose, animalsIn, BARK_RANGE,

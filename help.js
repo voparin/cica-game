@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.69.0', GAME_DATE = '2026-12-29';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.69.1', GAME_DATE = '2026-12-30';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -213,7 +213,7 @@ function helpFill() {
   const k = add(B, 'div', 'display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:6px 12px;');
   for (const [i, w] of helpControls(place)) { const c = add(k, 'div', 'display:flex;align-items:center;gap:10px;font:bold 14px sans-serif;'); add(c, 'div', key, i); add(c, 'div', '', w); }
 }
-function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); if (helpUi.foot) helpUi.foot.textContent = helpVersion() + healthText(); helpUi.on = true; helpUi.panel.armed = false; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
+function openHelp() { if (!helpUi.panel || helpUi.on) return; releaseKeys(); helpFill(); if (helpUi.foot) helpUi.foot.textContent = helpVersion() + healthText() + tapText(); helpUi.on = true; helpUi.panel.armed = false; helpUi.panel.style.display = 'flex'; helpUi.body.scrollTop = 0; }
 function closeHelp() { if (!helpUi.panel) return; helpUi.on = false; helpUi.panel.style.display = 'none'; }
 function helpKey(e) {                                    // igaz, ha a súgóé volt a billentyű (nyitva mindent elnyel)
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, k = e.key;

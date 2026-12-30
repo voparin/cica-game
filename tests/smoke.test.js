@@ -6395,6 +6395,35 @@ check('a kliens-scriptek legfelső szintű nevei egyediek (egy későbbi script 
 check('tapTracker: a régóta pihenő ujj mellett lehet koppintani', (() => {
   const t = G.makeTapTracker(); t.down({ id: 1, primary: true, x: 10, y: 10, t: 0 }); t.down({ id: 2, primary: false, x: 90, y: 50, t: 900 }); const a = t.up({ id: 2, x: 91, y: 50, t: 960 }); t.down({ id: 3, primary: false, x: 90, y: 50, t: 1300 }); return !!a && !!t.up({ id: 3, x: 90, y: 50, t: 1350 });
 })());
+check('lassú gép: két lassú mérés után kisebb a felbontás (2 → 1,5 → 1), egy lassú mérés után nem; megakadás közben a rajz ritkul', (() => {
+  const old = window.devicePixelRatio, H = { ...G.health }, sv = ctxStub.setTransform; try {
+    G.beatRest(); G.health.on = false; window.devicePixelRatio = 2; G.dprMax = 2; G.resize(); const L = []; for (const f of [20, 60, 20, 20, 20, 60, 20, 20, 10, 10]) { G.paceSlow(f); L.push(G.DPR); } if (L.join() !== '2,2,2,1.5,1.5,1.5,1.5,1,1,1') return false;
+    let n = 0; const ft = ctxStub.fillRect; ctxStub.fillRect = () => { n++; }; try { now += 16; G.frame(now); const one = n; now += 1000; G.beat(); const first = n; now += 50; G.beat(); now += 50; G.beat(); if (!(one > 0) || !(first > one) || n !== first) return false; now += 500; G.beat(); if (n === first) return false; } finally { if (ft) ctxStub.fillRect = ft; else delete ctxStub.fillRect; }
+    const run = (fps, ms) => { for (let t = 0; t < ms; t += 1000 / fps) { now += 1000 / fps; G.health.on = false; G.frame(now); } };
+    G.dprMax = 2; G.resize(); G.beatRest(); run(30, 15000); if (G.DPR !== 2) return false;                    // az energiatakarékos 30 kép/mp nem lassúság
+    G.beatRest(); run(15, 5500); if (G.DPR !== 2) return false; G.beatRest(); run(15, 5500); if (G.DPR !== 2) return false;   // betöltés / háttér után az első mp-ek nem számítanak
+    run(15, 9000); if (G.DPR !== 1.5 && G.DPR !== 1) return false;
+    { const ft2 = ctxStub.fillRect; let slow = true, k = 0; ctxStub.fillRect = () => { k++; if (slow) { now += 900; slow = false; } }; try { now += 1000; G.beat(); const k1 = k; now += 60; G.beat(); if (!k1 || k !== k1) return false; } finally { if (ft2) ctxStub.fillRect = ft2; else delete ctxStub.fillRect; } }   // 500 ms-nál hosszabb rajz után sem rajzol azonnal
+    return true;
+  } finally { window.devicePixelRatio = old; G.dprMax = 2; G.resize(); Object.assign(G.health, H); }
+})());
+check('bolti zár: a játszóházban a babához érve is véd a dupla koppintás ellen; a távozó vevő gombja nem számít hibának az új vevőnél', (() => {
+  const P = G.player, was = { inHouse: P.inHouse, riding: P.riding, m: P.money }, own = G.packBiz(), dn = Date.now; let ms = 1e12; P.riding = null; try {
+    Date.now = () => ms; G.applyBiz({ menhely: 0, jatszohaz: 0 }); G.enterHouse(World.housesIn(0, 0, 9000).find((h) => h.type === 'uzlet')); G.enterBiz('jatszohaz'); ms += 5000; G.setTime(G.time + 5); if (G.bizSoon(P.shop)) return false;
+    G.playGo({ kids: [{ need: 'EHES' }], me: { go: 0 } }, 0); if (!G.bizSoon(P.shop)) return false; ms += 400; if (G.bizSoon(P.shop)) return false;
+    G.enterBiz('menhely'); const s = P.shop, go = (k) => { ms += 400; return G.bizPick(k); }; if (!go(s.o.adopt) || !go(s.o.want[0]) || !go('AD')) return false; ms += 2500; return !G.bizPick('AD') && s.o.n === 1 && s.err === 0 && s.miss === 0;
+  } finally { Date.now = dn; G.applyBiz(own); P.inHouse = was.inHouse; P.riding = was.riding; P.money = was.m; P.shop = null; }
+})());
+check('bolti koppintás: a gép órája akkor is kinyitja a gombot, ha a játéké áll; a napló kiírja, melyik koppintásból mi lett', (() => {
+  const P = G.player, was = { inHouse: P.inHouse, riding: P.riding, m: P.money }, own = G.packBiz(), dn = Date.now; let ms = 1e12; P.riding = null; try {
+    Date.now = () => ms; G.applyBiz({ menhely: 15 }); G.enterHouse(World.housesIn(0, 0, 9000).find((h) => h.type === 'uzlet')); G.enterBiz('menhely'); G.setTime(G.time + 1); G.tapLog.length = 0;
+    const s = P.shop, T = G.makeShopTaps(), tap = (k, dx = 0) => { const L = G.bizOpts(s), q = G.bizView(G.W, G.H, L.length).btn[L.indexOf(k)], p = { id: 1, primary: true, x: q.x + 9, y: q.y + 9, t: 0 }; T.down(p); T.up({ ...p, x: p.x + dx }); };
+    const w = s.o.want; tap('KAPIBARA'); if (s.got.length !== 1) return false; tap(w[0]); ms += 200; tap(w[0]); if (s.got.length !== 1) return false; ms += 200; tap(w[0]); if (s.got.length !== 2) return false;   // a játék órája végig áll, a dupla koppintás ellen mégis véd
+    tap(w[1]); if (s.got.length !== 2) return false; ms += 400; tap(w[1]); if (s.got.length !== 3) return false; ms += 400; tap('AD'); if (!(s.doneT > -Infinity) || !G.bizBusy(s)) return false; T.down({ id: 2, primary: true, x: 300, y: 200, t: 0 }); T.cancel(2);
+    const x = G.tapText(); ms += 2500; G.bizTick(); if (s.got.length || s.doneT > -Infinity) return false;                      // jön a következő vevő
+    return /KAPIBARA \d+,\d+ jó \| \S+ \d+,\d+ vár\(0\.00\) \| .* jó \| .*AD \d+,\d+ jó \| mellé 300,200 a böngésző elvette · Gép: 1280×720/.test(x) || (console.log(x), false);
+  } finally { Date.now = dn; G.applyBiz(own); P.inHouse = was.inHouse; P.riding = was.riding; P.money = was.m; P.shop = null; G.tapLog.length = 0; }
+})());
 check('bolti érintés: hosszú nyomás, csúszó ujj és pihenő ujj mellett is működik a gomb; másik gombra csúszva vagy bolton kívül nem', (() => {
   const P = G.player, was = { inHouse: P.inHouse, x: P.x, y: P.y, riding: P.riding }, own = G.packBiz(); P.riding = null; try {
     G.applyBiz({ pizzeria: 0 }); G.enterHouse(World.housesIn(0, 0, 9000).find((h) => h.type === 'uzlet')); const T = G.makeShopTaps(), start = () => { G.enterBiz('pizzeria'); G.setTime(G.time + 1); const s = P.shop, L = G.bizOpts(s), B = G.bizView(G.W, G.H, L.length).btn, i = L.indexOf(G.bizNow(s).ok[0]); return [B[i], B[(i + 1) % L.length]]; }, n = () => P.shop.got.length;

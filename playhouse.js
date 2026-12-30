@@ -45,7 +45,7 @@ function playPick(k) {                                   // egy gomb; igaz, ha j
   s.okT = time; s.badT = -Infinity; s.sel = 0; return true;
 }
 function playGo(P, i) {                                  // a gondozó odaért a gyerekhez: ha baj van, segítünk, különben csak megsimogatjuk
-  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; } else { b.joy = 1.5; soundPlay('kacag', 0, 1.1); }
+  const b = P.kids[i], s = player.shop; P.me.go = null; if (!b) return; if (b.need) { P.open = i; s.sel = 0; s.badT = -Infinity; s.okT = time; s.actW = wallNow(); } else { b.joy = 1.5; soundPlay('kacag', 0, 1.1); }
 }
 function playTick() {                                    // képkockánként, a játszóházban állva
   const s = player.shop, P = playRoom; if (!s || s.id !== 'jatszohaz' || !P) return; const dt = Math.max(0, Math.min(0.1, time - (s.pt == null ? time : s.pt))); s.pt = time;

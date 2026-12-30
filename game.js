@@ -9,11 +9,12 @@ let W = 0, H = 0, DPR = 1;
 // A logikai méret (W×H) CSS-pixel; a vászon belső felbontása a képernyő sűrűségét követi (max. 2×),
 // így telefonon éles a kép. A layout-viewport méretét használjuk, hogy a böngészős csippentéses
 // nagyítás ne állítsa át a vásznat (ADR-0016).
+let dprMax = 2;                                          // a rajz felbontása legfeljebb ennyiszeres; lassú gépen a paceTick lejjebb veszi (2 → 1,5 → 1)
 function resize() {
   const de = typeof document !== 'undefined' ? document.documentElement : null;
   W = (de && de.clientWidth) || window.innerWidth;
   H = (de && de.clientHeight) || window.innerHeight;
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = Math.min(dprMax, window.devicePixelRatio || 1);
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
   if (canvas.style) { canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
 }
@@ -1891,15 +1892,16 @@ function makeTapTracker() {
 // a saját boltban a gombok ujjanként működnek: ha a lenyomás és a felengedés ugyanazon a gombon van, az nyomás – akármilyen hosszú, akkor is, ha az ujj közben csúszik,
 // vagy egy másik ujj a képernyőn pihen (kisgyerek, tablet)
 function makeShopTaps() {
-  const D = new Map(), at = (p) => { const i = bizHit(p.x, p.y), L = bizOpts(player.shop); return i < 0 ? '' : L[i] || '#' + (i - L.length); };   // a gomb kulcsa (nem a sorszáma): ha közben más gomb került az ujj alá, az nem nyomódik meg; '#0' = KI, '#1' = 🔊, '#2' = 🎨
+  const D = new Map(), lost = (d, why) => { tapNote(`${d.hit || 'mellé'} ${Math.round(d.x)},${Math.round(d.y)} ${why}`); return true; }, at = (p) => { const i = bizHit(p.x, p.y), L = bizOpts(player.shop); return i < 0 ? '' : L[i] || '#' + (i - L.length); };   // a gomb kulcsa (nem a sorszáma): ha közben más gomb került az ujj alá, az nem nyomódik meg; '#0' = KI, '#1' = 🔊, '#2' = 🎨
   return {
     down(p) { if (p.primary) D.clear(); D.delete(p.id); if (player.shop && !mapOpen) D.set(p.id, { s: player.shop, hit: at(p), x: p.x, y: p.y }); },
     up(p) {                                              // igaz, ha a bolté volt az érintés
-      const d = D.get(p.id); if (!d) return false; D.delete(p.id); if (d.s !== player.shop || mapOpen) return true;
-      if (at(p) !== d.hit || (!d.hit && Math.hypot(p.x - d.x, p.y - d.y) >= 24)) return true; if (d.hit) D.clear();   // egy nyomás után a még lent lévő ujjak felemelése már nem választ
+      const d = D.get(p.id); if (!d) return false; D.delete(p.id); if (d.s !== player.shop || mapOpen) return lost(d, 'közben bezárt');
+      if (at(p) !== d.hit || (!d.hit && Math.hypot(p.x - d.x, p.y - d.y) >= 24)) return lost(d, `elcsúszott → ${at(p) || 'mellé'}`); if (d.hit) D.clear();   // egy nyomás után a még lent lévő ujjak felemelése már nem választ
       handleTap(p.x, p.y); return true;
     },
-    cancel(id) { D.delete(id); },
+    forget() { D.clear(); },
+    cancel(id) { const d = D.get(id); if (d) lost(d, 'a böngésző elvette'); D.delete(id); },
   };
 }
 if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu böngészőben nincs
@@ -1920,6 +1922,15 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
     const p = pos(e), tap = tracker.up(p); if (shopTaps.up(p)) { goFullscreenOnce(); return; }
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());   // a hosszú nyomást a böngésző menüje ne vegye el (pointercancel)
+  if (typeof document.addEventListener === 'function') for (const k of Object.keys(rawN)) document.addEventListener(k, (e) => { if (!player.shop) return; rawN[k]++; if (e.target !== canvas) rawN.más++; if (k === 'pointerdown') rawLate = Math.max(0, Math.round(performance.now() - e.timeStamp)); }, { capture: true, passive: true });
+  if (typeof window.addEventListener === 'function') window.addEventListener('error', (e) => healthErr(e.error || e.message));
+  // tartalék út a boltban: ha egy érintésről nem jött pointerup (csak touchend), azt is nyomásnak vesszük
+  const touchPos = (e) => { const t = e.changedTouches && e.changedTouches[0], r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return t ? { id: 't', primary: false, x: t.clientX - r.left, y: t.clientY - r.top, t: e.timeStamp } : null; };
+  let upAt = -1e9, startAt = 0, spare = null; const spareTaps = makeShopTaps(); canvas.addEventListener('pointerup', () => { upAt = performance.now(); }, true);
+  canvas.addEventListener('touchstart', (e) => { spare = player.shop && e.touches && e.touches.length === 1 ? touchPos(e) : null; startAt = performance.now(); if (spare) spareTaps.down(spare); }, { passive: true });
+  canvas.addEventListener('touchend', (e) => { const p = touchPos(e), from = startAt; if (!spare || !p) return; spare = null; setTimeout(() => { if (startAt !== from) return; if (upAt >= from) spareTaps.forget(); else {   // közben új érintés jött: ez a régi már nem számít
+     tapNote('tartalék út:'); spareTaps.up(p); } }, 60); }, { passive: true });
   canvas.addEventListener('pointercancel', (e) => { tracker.cancel(); shopTaps.cancel(e.pointerId); });
   hairBind(canvas, pos);                                // fodrászat: a szerszám követi az ujjat / az egeret
   cheatBind(canvas, pos);                               // a rejtett szülői menü: a kis térkép / a BOLTSOR felirat nyomva tartása
@@ -5853,7 +5864,7 @@ let last = 0, time = 0;
 const BEAT_T = 300, health = { stall: 0, gap: 0, back: 0, still: 0, skew: 0, lost: 0, err: '', on: false };   // napló a súgóba: megakadás és a leghosszabb szünet (ms), a böngésző képkocka-ideje visszaugrott / állt / ennyi mp-et késett, elveszett vászon, az utolsó hiba
 let rafId = 0, rafAsk = 0, rafEnd = 0, rafT = -1, rafMove = 0, rafRun = 0, rafLate = 0;
 const clockNow = () => performance.now();
-function beatRest() { rafEnd = rafRun = rafMove = clockNow(); rafLate = 0; }   // betöltés után és a háttérben: az eddigi szünet nem megakadás
+function beatRest() { rafEnd = rafRun = rafMove = clockNow(); rafLate = 0; fpsT = 0; fpsN = 0; slowN = 0; paceSkip = 2; }   // betöltés után és a háttérben: az eddigi szünet nem megakadás
 function rafWatch(t) {                                   // a böngésző saját képkocka-ideje csak a naplóhoz kell: a játék nem erre épít
   const c = clockNow(); if (health.on) health.gap = Math.max(health.gap, Math.round(c - rafRun)); rafRun = c; if (typeof t !== 'number') return;
   if (t === rafT) { if (c - rafMove > BEAT_T) { health.still++; rafMove = c; } } else { if (t < rafT) health.back++; rafT = t; rafMove = c; }
@@ -5867,13 +5878,23 @@ function beat() {                                        // időzítőről és �
   if (clockNow() - rafEnd <= (health.on ? 0 : BEAT_T)) return false;
   if (!health.on) { health.on = true; health.stall++; } frame(clockNow()); return true;
 }
+let fpsN = 0, fpsT = 0, fpsG = 0, slowN = 0, paceSkip = 2, drawAt = -1e9; const SLOW_FPS = 25, pace = { fps: 0, rate: 0 };      // képkocka / mp és a játékóra sebessége (1 = pontos), 2 mp-enként
+function paceSlow(fps) {                                 // két egymás utáni lassú 2 mp után kisebb felbontás: a tablet grafikája a képpontok számától lassul; a játék végéig így marad (ne ugráljon)
+  slowN = fps < SLOW_FPS ? slowN + 1 : 0; if (slowN < 2 || DPR <= 1) return; slowN = 0; dprMax = DPR > 1.5 ? 1.5 : 1; resize(); redrawNow();   // a resize törli a vásznat
+}
+function redrawNow() { drawAt = -1e9; }                  // a következő képkocka mindenképp rajzol (jó gomb után is: a régi gombok ne maradjanak kint)
+function paceTick(now) { fpsN++; if (now - fpsT < 2000) return; if (fpsT) { pace.fps = Math.round(fpsN * 1000 / (now - fpsT)); pace.rate = +((time - fpsG) * 1000 / (now - fpsT)).toFixed(2); if (paceSkip > 0) paceSkip--; else paceSlow(pace.fps); } fpsN = 0; fpsT = now; fpsG = time; }
+function tapText() {                                     // a bolti koppintások naplója: csak a súgóban, csak ha volt ilyen koppintás
+  if (!tapLog.length && !rawN.pointerdown && !rawN.touchstart) return ''; const v = typeof window !== 'undefined' && window.visualViewport, n = (q) => Math.round(q * 100) / 100;
+  return ` · Bolti koppintások: ${tapLog.join(' | ')} · Gép: ${W}×${H}, ablak ${window.innerWidth}×${window.innerHeight}${v ? `, nagyítás ${n(v.scale)} (${n(v.offsetLeft)},${n(v.offsetTop)})` : ''}, ${touchMode ? 'ujj' : 'egér'}, ${pace.fps} kép/mp, óra ${pace.rate}, képpont ${DPR}, késés ${rawLate} ms, érintés ${Object.values(rawN).join('/')} más ${rawN.más}, ${player.shop ? player.shop.id + ' ' + player.shop.got.length + '. lépés' : 'nincs boltban'}${typeof navigator !== 'undefined' && navigator.userAgent ? ', ' + (navigator.userAgent.match(/(OPR|Chrome|Android|SamsungBrowser|Firefox|Version)\/? ?[\d.]+/g) || []).join(' ') : ''}`;
+}
 function healthErr(e) { health.err = String((e && e.message) || e).slice(0, 90); }
-const healthText = () => { const L = [health.stall && `megakadt ${health.stall}× (max ${health.gap || BEAT_T} ms)`, health.still && `óra állt ${health.still}×`, health.skew && `óra késik ${health.skew} mp`, health.back && `óra vissza ${health.back}×`, health.lost && `vászon ${health.lost}×`, health.err && `hiba: ${health.err}`].filter(Boolean); return L.length ? ` · Napló: ${L.join(', ')}` : ''; };
+const healthText = () => { const L = [health.stall && `megakadt ${health.stall}× (max ${health.gap || BEAT_T} ms)`, health.still && `óra állt ${health.still}×`, health.skew && `óra késik ${health.skew} mp`, health.back && `óra vissza ${health.back}×`, dprMax < 2 && `felbontás ${DPR}`, health.lost && `vászon ${health.lost}×`, health.err && `hiba: ${health.err}`].filter(Boolean); return L.length ? ` · Napló: ${L.join(', ')}` : ''; };
 function frame(now) {
   if (now < last) { health.back++; last = now; }
   const dt = last ? Math.min(player.shop ? (player.shop.id === 'jatszohaz' ? 0.1 : 0.25) : 0.05, (now - last) / 1000) : 0;   // nagy ugrásokat levágjuk (háttérből visszatérés)
   last = now; rafEnd = now; rafNext();                 // elöl: ha egy képkockában hiba történik, a játék akkor se álljon meg
-  time += dt;                                         // globális óra (állatok kóborlása, stb.)
+  time += dt; paceTick(now);                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   let bad = null; try {                                // a léptetés hibája se fagyassza le a képet
   if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen() && !szepOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
@@ -5893,8 +5914,9 @@ function frame(now) {
     updateNet(dt);
     updateLeaves(dt);                                // őszi falevelek / téli hópelyhek (csak képernyő)
   } catch (e) { bad = bad || e; healthErr(e); }
-  try { draw(); } catch (e) { healthErr(e); resize(); rafEnd = clockNow(); throw e; }     // a félbemaradt rajz (vágás, eltolás) ne maradjon a vásznon
-  rafEnd = clockNow(); if (bad) throw bad;             // a rajz után mérve: a lassú gép hosszú képkockája nem megakadás
+  if (health.on && now - drawAt < 500) { rafEnd = clockNow(); if (bad) throw bad; return; }   // megakadás közben a játék halad, de a rajz ritkul: ne terhelje tovább a gépet
+  try { draw(); } catch (e) { drawAt = clockNow(); healthErr(e); resize(); rafEnd = clockNow(); throw e; }     // a félbemaradt rajz (vágás, eltolás) ne maradjon a vásznon
+  rafEnd = drawAt = clockNow(); if (bad) throw bad;    // a rajz után mérve: a lassú gép hosszú képkockája nem megakadás
 }
 beatRest(); rafNext();
 if (typeof window !== 'undefined' && typeof window.setInterval === 'function') window.setInterval(() => { if (document.hidden) beatRest(); else beat(); }, 50);   // a háttérben lévő lap nem megakadás

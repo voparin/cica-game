@@ -153,17 +153,25 @@ const bizNow = (s) => (s.cash ? cashStage(s.cash) : bizStage(s.o, s.got));   // 
 function bizOpts(s) { const st = bizNow(s); return st.end && bizFresh(s.id) ? [...st.opts, 'FRISS'] : st.opts; }
 
 // ---- a pult mögött ----
-function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, rung: false, pay: 0, like: false, deco: false, work: null }); if (s.o.day !== 'reggel' && s.id !== 'jatszohaz') soundCome(s, time - s.newT < 0.01 ? 0.9 : 0.1); }
+function bizNext(s) { Object.assign(s, { o: learnOrder(bizOrder(s.id, bizOwn[s.id])), cash: null, miss: 0, err: 0, got: [], sel: 0, t0: time, actW: wallNow(), okT: -Infinity, badT: -Infinity, doneT: -Infinity, ovenT: -Infinity, rung: false, pay: 0, like: false, deco: false, work: null }); if (s.o.day !== 'reggel' && s.id !== 'jatszohaz') soundCome(s, time - s.newT < 0.01 ? 0.9 : 0.1); }
 function enterBiz(id, fresh = false) { navClear(); if (id === 'jatszohaz' && !playRoom) playRoom = playNew(); player.shop = { id, newT: fresh ? time : -Infinity }; if (fresh) soundPlay('nyitas', 0.35); bizNext(player.shop); }
 function leaveBiz() { player.shop = null; }
-const bizBusy = (s) => time - s.doneT < BIZ_DONE_T || time - s.ovenT < BIZ_OVEN_T;
-const bizSoon = (s) => time - s.okT < BIZ_TAP_T || time - s.t0 < BIZ_TAP_T;   // egy jó választás / új vevő után rövid ideig nem fogad gombot: a dupla koppintás ne lépjen kettőt
-function bizTick() { const s = player.shop; if (s && s.ovenT > -Infinity && !s.rung && time - s.ovenT >= BIZ_OVEN_T) { s.rung = true; soundPlay('ding'); } if (s && s.doneT > -Infinity && time - s.doneT >= BIZ_DONE_T) bizNext(s); if (s && s.o) soundIdle(s); }   // jön a következő vevő
+const bizBusy = (s) => !bizOver(s, s.doneT, BIZ_DONE_T) || !bizOver(s, s.ovenT, BIZ_OVEN_T);
+// egy jó választás / új vevő után rövid ideig nem fogad gombot: a dupla koppintás ne lépjen kettőt
+const wallNow = () => Date.now();
+// a játék órája (time) mellett a gép órája is számít (s.actW: az utolsó jó gomb vagy új vevő ideje): ha a kép nagyon lassú vagy a time nem halad, a gombok akkor is időben kinyílnak
+const bizOver = (s, t, T) => time - t >= T || wallNow() - s.actW >= T * 1000;
+const bizSoon = (s) => !bizOver(s, Math.max(s.okT, s.t0), BIZ_TAP_T);
+const tapLog = [];                                       // az utolsó bolti érintések a súgó naplójához (ADR-0070 utáni hibakeresés; nem mentett, nem küldött)
+const rawN = { pointerdown: 0, pointerup: 0, pointercancel: 0, touchstart: 0, touchend: 0, touchcancel: 0 }; let rawLate = 0; Object.defineProperty(rawN, 'más', { value: 0, writable: true });   // nyers érintések a boltban: megérkezik-e egyáltalán, és a vászonra-e
+function tapNote(txt) { tapLog.push(txt); if (tapLog.length > 24) tapLog.shift(); }
+function bizTick() { const s = player.shop; if (s && s.ovenT > -Infinity && !s.rung && bizOver(s, s.ovenT, BIZ_OVEN_T)) { s.rung = true; soundPlay('ding'); } if (s && s.doneT > -Infinity && bizOver(s, s.doneT, BIZ_DONE_T)) bizNext(s); if (s && s.o) soundIdle(s); }   // jön a következő vevő
 function bizPick(k) {                                    // egy gomb megnyomása a hangjával együtt; igaz, ha jó volt
-  const s = player.shop, was = s && s.o ? { o: s.o, cash: s.cash, task: s.id !== 'jatszohaz' && (learnOn(s) || !!bizNow(s).think) } : {}, ok = bizPress(k); if (s) soundPick(s, k, ok, was); return ok;
+  const s = player.shop, was = s && s.o ? { o: s.o, cash: s.cash, task: s.id !== 'jatszohaz' && (learnOn(s) || !!bizNow(s).think) } : {}, ok = bizPress(k); if (s && ok) { s.actW = wallNow(); redrawNow(); } if (s) soundPick(s, k, ok, was); return ok;
 }
 function bizPress(k) {
-  const s = player.shop; if (!s || bizBusy(s) || bizSoon(s)) return false; if (s.id === 'jatszohaz') return playPick(k); bizTick(); if (s.cash) return s.doneT > -Infinity ? false : cashPick(s, k);
+  const s = player.shop; if (!s || bizBusy(s) || bizSoon(s)) return false; if (s.doneT > -Infinity) { bizTick(); return false; }   // a régi gomb ne az épp belépő vevőnél számítson
+  if (s.id === 'jatszohaz') return playPick(k); bizTick(); if (s.cash) return s.doneT > -Infinity ? false : cashPick(s, k);
   const st = bizStage(s.o, s.got);
   if (s.id === 'fabrika' && st.ok.includes(k) && fabAct(s, k)) return true; if (s.id === 'konyves' && st.ok.includes(k) && konyvAct(s, k)) return true;
   if (st.end) { if (k === 'FRISS' ? !bizFresh(s.id) : !st.ok.includes(k)) return false; const food = k === 'FRISS' ? bizFresh(s.id) : ''; if (!cashStart(s, food)) bizServe(food); return true; }
@@ -201,7 +209,12 @@ function bizHit(sx, sy) {                                // a képernyőpont ala
   const s = player.shop; if (!s) return -1; const L = bizOpts(s), V = bizView(W, H, L.length); if (inBox(V.exit, sx, sy)) return L.length; if (inBox(V.snd, sx, sy)) return L.length + 1; if (inBox(V.pal, sx, sy)) return L.length + 2;
   return V.btn.findIndex((b) => inBox(b, sx, sy));
 }
-function bizTap(sx, sy) { const s = player.shop, i = bizHit(sx, sy); if (i === bizOpts(s).length + 2) { openSzep(); return true; } if (i < 0 && szepPet(sx, sy)) return true; if (i > bizOpts(s).length) { soundSet(!snd.on); return true; } if (i >= 0 && (i >= bizOpts(s).length || !(bizBusy(s) || bizSoon(s)))) { if (i >= bizOpts(s).length) { soundPlay('ajto'); leaveBiz(); } else { s.sel = i; bizConfirm(); } } else if (i < 0 && playFree(s)) playTouch(sx, sy); return true; }   // amíg a pult nem fogad gombot, a kijelölés sem ugrik el; a KI mindig él
+function bizTap(sx, sy) {                                // a koppintás és a naplója: melyik gomb, és mi lett vele
+  const s = player.shop, i = bizHit(sx, sy), L = bizOpts(s), st = bizNow(s), g = s.got.length, c = s.cash ? s.cash.got.length : -1, held = bizBusy(s) ? 'foglalt' : bizSoon(s) ? `vár(${(time - Math.max(s.okT, s.t0)).toFixed(2)})` : '';
+  let r; try { r = bizTapDo(sx, sy); } catch (e) { tapNote(`${L[i] || i} HIBA: ${String((e && e.message) || e).slice(0, 80)}`); throw e; }
+  tapNote(`${i < 0 ? 'mellé' : L[i] || ['KI', 'HANG', 'DÍSZ'][i - L.length]} ${Math.round(sx)},${Math.round(sy)} ${i < 0 || i >= L.length ? '' : held || (player.shop !== s || s.got.length !== g || (s.cash ? s.cash.got.length : -1) !== c || s.doneT > -Infinity ? 'jó' : `nem ez kell, hanem ${L.join('/')} közül ${st.ok.join('/')}`)}`.trim()); return r;
+}
+function bizTapDo(sx, sy) { const s = player.shop, i = bizHit(sx, sy); if (i === bizOpts(s).length + 2) { openSzep(); return true; } if (i < 0 && szepPet(sx, sy)) return true; if (i > bizOpts(s).length) { soundSet(!snd.on); return true; } if (i >= 0 && (i >= bizOpts(s).length || !(bizBusy(s) || bizSoon(s)))) { if (i >= bizOpts(s).length) { soundPlay('ajto'); leaveBiz(); } else { s.sel = i; bizConfirm(); } } else if (i < 0 && playFree(s)) playTouch(sx, sy); return true; }   // amíg a pult nem fogad gombot, a kijelölés sem ugrik el; a KI mindig él
 
 // ---- rajz ----
 const bizEl = (x, y, rx, ry, c, rot = 0) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot, 0, Math.PI * 2); ctx.fill(); };

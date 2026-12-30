@@ -2,6 +2,12 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.69.1 – 2026-12-30
+
+- Újabb javítási kísérlet a boltok gombjaira tableten: ha a böngésző egy koppintást csak az egyik módon jelez, a játék akkor is elfogadja, és a gombok lassú kép mellett is időben kinyílnak.
+- Ha a boltban koppintottál, a ❓ súgó alján látszik az utolsó koppintások listája, és hogy mi lett velük. Csak a készüléken látszik, a játék nem küldi el sehová.
+- Lassú tableten a játék magától kisebb felbontással rajzol, ezért gyorsabb; a kép kicsit lágyabb lehet. Ha a kép megakad, a játék kevesebbet rajzol, amíg a gép utoléri magát.
+
 ## 0.69.0 – 2026-12-29
 
 - A boltokban a hangok ahhoz illenek, ami éppen történik (ADR-0070). A beteg kutya nyüszít és szomorúan vonít, a cica panaszosan nyávog, a beteg ember köhög, tüsszent vagy nyög. Íráskor hallatszik a ceruza, a kemence pattog, a fűrész fűrészel, a játszóházban a baba sír, aztán nevet. A kiszolgált vevő örül vagy jóízűen eszik. Amit a könyvbe írsz, az meg is szólal.
