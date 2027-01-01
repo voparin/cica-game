@@ -31,8 +31,22 @@ const BIZ2 = Object.freeze([                              // a második boltsor 
   { id: 'mosoda', icon: '🧺', label: 'MOSODA', color: '#3fa0b8', fresh: [], pay: 50 },   // innen szolg.js (ADR-0073)
   { id: 'szerviz', icon: '🔧', label: 'SZERVIZ', color: '#e07a2a', fresh: [], pay: 100 },
   { id: 'nyomozo', icon: '🔍', label: 'NYOMOZÓ', color: '#5a5a9a', fresh: [], pay: 100 },
+  { id: 'posta', icon: '📮', label: 'POSTA', color: '#d98a1f', fresh: [], pay: 100 },   // temak.js (ADR-0074)
 ]);
-const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2]);         // minden bolt; új bolt mindig a VÉGÉRE: a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
+const BIZ3 = Object.freeze([                              // művészet és divat (temak.js, ADR-0074)
+  { id: 'ruhatervezo', icon: '👗', label: 'RUHATERVEZŐ', color: '#d95f9a', fresh: [], pay: 200 },
+  { id: 'ekszeresz', icon: '💎', label: 'ÉKSZERÉSZ', color: '#4f9fc8', fresh: [], pay: 150 },
+  { id: 'fotos', icon: '📸', label: 'FOTÓS', color: '#6a70a8', fresh: [], pay: 100 },
+  { id: 'hangszer', icon: '🎵', label: 'HANGSZERBOLT', color: '#b5653a', fresh: [], pay: 150 },
+  { id: 'fazekas', icon: '🏺', label: 'FAZEKAS', color: '#a8713c', fresh: [], pay: 100 },
+]);
+const BIZ4 = Object.freeze([                              // kaland és tudomány (temak.js, ADR-0074)
+  { id: 'labor', icon: '🧪', label: 'LABOR', color: '#3fa86a', fresh: [], pay: 100 },
+  { id: 'csillagda', icon: '🔭', label: 'CSILLAGVIZSGÁLÓ', color: '#4a4f9a', fresh: [], pay: 100 },
+  { id: 'cirkusz', icon: '🎪', label: 'CIRKUSZ', color: '#d6453a', fresh: [], pay: 50 },   // jegyenként
+  { id: 'szabadulo', icon: '🗝️', label: 'SZABADULÓSZOBA', color: '#7a5fa8', fresh: [], pay: 150 },
+]);
+const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2, ...BIZ3, ...BIZ4]);   // minden bolt; új bolt ITT mindig a VÉGÉRE (a BIZ3 későbbi bővítését külön, a végére kell fűzni): a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
 const BIZ_SLOTS = 12;                                    // ennyi hely van egy soron; ahol nincs bolt: „HAMAROSAN NYITUNK”
 const BIZ_PRICE = Object.freeze([200, 500, 900, 1400, 2000, 2700, 3500, 4500, 5500, 6500, 7500, 8500]);   // az 1., 2., … bolt ára (mindegy, melyiket nyitja előbb)
 const BIZ_STARS = Object.freeze([5, 15, 30]);                   // ennyi ❤️-nél új dísz kerül a boltba, és (az első kettőnél) kicsit nagyobb a rendelés
@@ -120,7 +134,7 @@ function bizOrder(id, n) {                               // az n. vevő (n = az 
   if (id === 'allatorvos') return { ...o, pet: BIZ_PETS[n % BIZ_PETS.length], hurt: mix(BIZ_SPOT, 3).slice(0, lv ? 2 : 1) };
   if (id === 'pizzeria') { const need = {}; mix(BIZ_PIZZA, 3).slice(0, lv ? 3 : 2).forEach((k, i) => { need[k] = 1 + Math.floor(rnd(10 + i) * (lv > 1 ? 4 : 3)); }); return { ...o, need }; }
   if (id === 'burgeres') { const mid = ['HUS', ...mix(BIZ_BURGER.slice(1), 3).slice(0, 1 + lv)]; return { ...o, stack: ['ALJA', ...mix(mid, 20), 'TETO'] }; }
-  if (BIZ2.some((b) => b.id === id)) return piacOrder(o, n, s); if (id === 'fodrasz') return hairOrder(o, n, s); if (id === 'jatszohaz') return o; if (id === 'rendelo') return clinicOrder(o, n, s); if (id === 'fabrika') return fabOrder(o, n, s); if (id === 'konyves') return konyvOrder(o, n, s);
+  if (!BIZ.some((b) => b.id === id)) return piacOrder(o, n, s); if (id === 'fodrasz') return hairOrder(o, n, s); if (id === 'jatszohaz') return o; if (id === 'rendelo') return clinicOrder(o, n, s); if (id === 'fabrika') return fabOrder(o, n, s); if (id === 'konyves') return konyvOrder(o, n, s);
   if (id === 'menhely') {                                // kilenc vevőnként mind a kilenc állat sorra kerül; négy gomb közt kell megtalálni; öt szívtől mindkét holmit kérik
     const turn = Math.floor(n / 9), round = (q) => BIZ_ADOPT_KEYS.map((k, i) => [rand01(q + 1, s + i, 612), k]).sort((a, b) => a[0] - b[0]).map((e) => e[1]), seq = round(turn);
     if (turn && round(turn - 1)[8] === seq[0]) [seq[0], seq[1]] = [seq[1], seq[0]];   // két egymás utáni vevő ne kérje ugyanazt az állatot

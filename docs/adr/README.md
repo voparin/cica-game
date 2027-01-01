@@ -79,3 +79,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0071](0071-masodik-boltsor.md) | Soronként más boltok: a második BOLTSOR hét új üzlete | Elfogadva | 2026-12-30 |
 | [0072](0072-bank.md) | BANK: ügyfelek a pultnál, saját betét és részvény | Elfogadva | 2026-12-30 |
 | [0073](0073-szolgaltatasok.md) | Szolgáltatások: mosoda, szerviz, nyomozóiroda | Elfogadva | 2026-12-30 |
+| [0074](0074-temas-boltsorok.md) | Témás boltsorok és posta | Elfogadva | 2027-01-01 |

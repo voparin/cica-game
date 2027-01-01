@@ -2,6 +2,14 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.73.0 – 2027-01-01
+
+- Tíz új bolt (ADR-0074). Mindegyikben te vagy a boltos.
+- A második BOLTSOR utolsó helyén: POSTA. Megméred a csomagot, bélyeget és pecsétet teszel rá, és elküldöd a jó helyre.
+- Új sor, MŰVÉSZET ÉS DIVAT: RUHATERVEZŐ, ÉKSZERÉSZ (gyöngysor minta szerint), FOTÓS, HANGSZERBOLT (eljátszod a dalt) és FAZEKAS.
+- Új sor, KALAND ÉS TUDOMÁNY: LABOR (színkeverés), CSILLAGVIZSGÁLÓ (számok sorban), CIRKUSZ (jegyek és műsor) és SZABADULÓSZOBA (rejtvények).
+- Az új sorok az első BOLTSOR-hoz legközelebbi szabad településeken vannak; a csarnok közepén lévő felirat kiírja, hol. Ha egy régi sor kész, te választod ki, melyik új sorral folytatod.
+
 ## 0.72.0 – 2026-12-30
 
 - Három új szolgáltatás a második BOLTSOR-on (ADR-0073):
