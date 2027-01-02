@@ -158,7 +158,7 @@ function drawPiacThing(k, x, y, s) {                     // egy gomb / kellék k
     case 'P_TOLL': ctx.rotate(0.7); szR(-3, -18, 6, 26, '#2f5fc0'); szR(-3, -18, 6, 7, '#1c3a7a'); szL('#d5dae2', 1.6, [4, -16], [4, -5]); szP('#d5dae2', [-3, 8], [3, 8], [0, 17]); bizEl(0, 17, 1, 1, '#1c2a5a'); break;
     case 'P_FUZET': szR(-12, -16, 26, 32, '#2f9f8a'); szR(-7, -11, 17, 9, '#ffffff'); szL('#9ab0c0', 1.2, [-5, -8], [8, -8]); szL('#9ab0c0', 1.2, [-5, -5], [5, -5]); for (let i = -2; i <= 2; i++) szL('#d5dae2', 2, [-15, i * 6], [-10, i * 6]); break;
     case 'P_CIPZAR': szR(-18, -5, 36, 10, '#8a94a0'); for (let i = -6; i <= 6; i++) szR(i * 2.7 - 0.8, i % 2 ? -4 : 0, 1.6, 4, '#f0f4f8'); szR(3, -7, 8, 14, '#e0b43a'); szR(5, 6, 4, 9, '#b98a2a'); break;
-    default: drawBankThing(k); drawSzolgThing(k); drawTemaThing(k); drawTema2Thing(k);
+    default: drawBankThing(k); drawSzolgThing(k); drawTemaThing(k); drawTema2Thing(k); drawTuraThing(k);
   }
   ctx.restore(); return true;
 }

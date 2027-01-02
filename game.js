@@ -738,6 +738,7 @@ function listConfirm() {
   const L = player.list; if (!L) return; const row = L.rows[L.sel];
   if (!row || !row.id) { closeList(); return; }
   if (L.kind === 'bank') { bankConfirm(row); return; }   // a saját pénze a bankban (ADR-0072)
+  if (L.kind === 'tura') { turaConfirm(row); return; }   // a saját felszerelése a túraboltban (ADR-0076)
   if (L.kind === 'kosar') {                          // egy darab vissza a polcra; a panel nyitva marad, amíg van benne valami
     basketRemove(row.id); const sel = L.sel; showMsg(`VISSZATETTED: ${wareOf(row.id).label}`, 1.2);
     if (!countSum(player.basket)) closeList(); else { L.rows = basketRows(); L.sel = Math.min(sel, L.rows.length - 2); }
@@ -1021,6 +1022,7 @@ function drawListIcon(kind, id, cx, cy, size) {
   if (kind === 'kosar' || kind === 'eves') drawWare(id, cx, cy, size);
   else if (kind === 'fagyi') { const r = BEACH_ICE.find(q => q.id === id); if (r) drawCone(cx, cy - 2, size / 26, r.scoops); }
   else if (kind === 'bank') drawBankIcon(id, cx, cy, size);
+  else if (kind === 'tura') turaIcon(id, cx, cy, size);
   else if (kind === 'nyitas') bizEmoji(bizOf(id).icon, cx, cy, size * 0.8);
   else if (kind === 'berles') drawPedalBoat(cx, cy + 4, 0.5, '#ff8fb8', '', { icon: true });
 }
@@ -1745,7 +1747,8 @@ function applyEconomy(src) {                          // tisztított betöltés 
   applySchool(src.school);
   applyLearn(src.learn);
   applyBank(src.bank);
-  leaveBiz(); applyBiz(src.shops);
+  applyTura(src.tura);
+  leaveBiz(); closeList(); applyBiz(src.shops);   // a nyitva maradt lista a régi állapothoz tartozna
   const x = src.xmas;
   if (x && typeof x === 'object' && !Array.isArray(x)) {
     let n = 0;
@@ -1759,7 +1762,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
 function loadEconomy() {
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
-  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY), learn: parse(LEARN_KEY), bank: parse(BANK_KEY) });
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY), learn: parse(LEARN_KEY), bank: parse(BANK_KEY), tura: parse(TURA_KEY) });
 }
 function saveEconomy() {
   try {
@@ -1775,6 +1778,7 @@ function saveEconomy() {
     localStorage.setItem(SCHOOL_KEY, JSON.stringify(school.stars));
     localStorage.setItem(LEARN_KEY, JSON.stringify(packLearn()));
     localStorage.setItem(BANK_KEY, JSON.stringify(packBank()));
+    localStorage.setItem(TURA_KEY, JSON.stringify(packTura()));
     localStorage.setItem(SHOPS_KEY, JSON.stringify(packBiz()));
     localStorage.setItem(DECOR_KEY, JSON.stringify(packDecor()));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
@@ -5706,7 +5710,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), learn: packLearn(), bank: packBank(), vehicles: packOwned(), castle: castles.slice() };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), learn: packLearn(), bank: packBank(), tura: packTura(), vehicles: packOwned(), castle: castles.slice() };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return fitProgress(pr);
 }

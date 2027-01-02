@@ -81,3 +81,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0073](0073-szolgaltatasok.md) | Szolgáltatások: mosoda, szerviz, nyomozóiroda | Elfogadva | 2026-12-30 |
 | [0074](0074-temas-boltsorok.md) | Témás boltsorok és posta | Elfogadva | 2027-01-01 |
 | [0075](0075-uj-temak-es-nyitasi-szabaly.md) | Jövő és űr, mesevilág, múzeumok; az első bolt bárhol nyitható | Elfogadva | 2027-01-01 |
+| [0076](0076-turabolt.md) | Kemping és túra: túrabolt és saját felszerelés | Elfogadva | 2027-01-02 |

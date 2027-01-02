@@ -62,9 +62,9 @@ function bagTap(sx, sy) {                                 // legalább ~44 px ma
 }
 
 // ---- a lap ----
-function bagIcon(id, size) {                             // egy dolog képe külön kis vásznon (a játék rajzával)
+function bagIcon(id, size, draw) {                             // egy dolog képe külön kis vásznon (a játék rajzával)
   const c = helpEl('canvas', `flex:none;width:${size}px;height:${size}px;`), g = c.getContext ? c.getContext('2d') : null; c.width = c.height = Math.round(size * DPR);
-  if (g) withCtx(g, () => { ctx.scale(DPR, DPR); drawWare(id, size / 2, size / 2, size * (isFood(id) || id === FEED ? 0.72 : 0.5)); });
+  if (g) withCtx(g, () => { ctx.scale(DPR, DPR); if (draw) { draw(id, size / 2, size / 2, size * 0.9); return; } drawWare(id, size / 2, size / 2, size * (isFood(id) || id === FEED ? 0.72 : 0.5)); });
   return c;
 }
 function withCtx(g, fn) { const old = ctx; ctx = g; try { fn(); } finally { ctx = old; } }
@@ -73,6 +73,7 @@ function bagSections() {                                 // a lap tartalma (tisz
   return [
     { k: 'penz', icon: '💰', title: `PÉNZTÁRCA: ${player.money} Ft`, use: 'EBBŐL VÁSÁROLSZ', empty: 'ÜRES: DOLGOZZ VAGY ADJ EL VALAMIT', money: moneyPieces(player.money) },
     ...(bankSum() ? [{ k: 'bank', icon: '🏦', title: 'A BANKBAN', use: '', empty: bankSum(), things: [] }] : []),
+    ...turaBag(),
     { k: 'kez', icon: '✋', title: 'A KEZEMBEN', use: !hand ? '' : food ? 'EDD MEG OTTHON, VAGY TEDD EL' : isIce(hand) ? 'EDD MEG!' : isOrn(hand) ? 'TEDD A KARÁCSONYFÁRA' : hand === FEED ? 'ETESD MEG VELE AZ ÁLLATOKAT' : 'LE IS TEHETED', empty: 'ÜRES A KEZED', things: hand ? things({ [hand]: 1 }).map((q) => ({ ...q, price: 0 })) : [] },
     { k: 'szatyor', icon: '🛍️', title: 'SZATYOR', use: 'EDD MEG OTTHON, VAGY TEDD A HŰTŐBE', empty: 'ÜRES: VEGYÉL ÉTELT A BOLTBAN', things: things(player.bag) },
     { k: 'takarmany', icon: '🌾', title: `TAKARMÁNY: ${player.feedSack} / ${FEED_SACK_MAX}`, use: 'ETESD MEG VELE AZ ÁLLATOKAT', empty: 'ÜRES: A TANYÁN A LÁDÁNÁL TÖLTSD MEG', slots: Array(player.feedSack).fill(FEED), cap: FEED_SACK_MAX },
@@ -92,7 +93,7 @@ function bagFill() {
     if (s.money) { const r = row(); for (const p of s.money) { const note = p.v >= 500, q = add(r, 'div', 'display:flex;align-items:center;gap:3px;'); add(q, 'div', note ? `box-sizing:border-box;width:62px;height:32px;border-radius:4px;border:2px solid rgba(255,255,255,.6);background:${NOTE_COLOR[p.v]};color:#fff;font:bold 14px/28px sans-serif;text-align:center;` : `box-sizing:border-box;width:36px;height:36px;border-radius:50%;border:3px solid #a87a1e;background:${p.v >= 100 ? '#f0d890' : p.v >= 50 ? '#d5dae2' : '#e6b64a'};color:#4a3610;font:bold 13px/30px sans-serif;text-align:center;`, String(p.v)); if (p.n > 1) add(q, 'div', 'font:bold 14px sans-serif;', '×' + p.n); } }
     if (s.slots) { const r = add(c, 'div', `display:grid;grid-template-columns:repeat(${s.cap > 8 ? 6 : 4},38px);gap:6px;margin-top:6px;` + (s.cap > 8 ? 'float:left;margin-right:14px;' : '')); for (let i = 0; i < s.cap; i++) { const q = add(r, 'div', `box-sizing:border-box;width:38px;height:38px;border-radius:8px;border:2px ${s.slots[i] ? 'solid #ffd84a' : 'dashed rgba(255,255,255,.35)'};`); if (s.slots[i]) q.appendChild(bagIcon(s.slots[i], 34)); } }
     if (s.things && s.things.length) { const r = row(); for (const t of s.things) {
-      const q = add(r, 'div', 'display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:10px;background:rgba(0,0,0,.28);'); q.appendChild(bagIcon(t.id, s.slots ? 30 : 46));
+      const q = add(r, 'div', 'display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:10px;background:rgba(0,0,0,.28);'); q.appendChild(bagIcon(t.id, s.slots ? 30 : 46, t.draw));
       const w = add(q, 'div', ''); add(w, 'div', 'font:bold 15px sans-serif;', t.label + (t.n > 1 ? ' ×' + t.n : '')); if (t.price) add(w, 'div', 'font:13px sans-serif;color:#ffd84a;', `ELADVA: ${t.price} Ft` + (t.n > 1 ? ' DARABJA' : ''));
     } }
   }

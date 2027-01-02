@@ -2,6 +2,14 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.75.0 – 2027-01-02
+
+- Új téma: KEMPING ÉS TÚRA, az első boltja a TÚRABOLT (ADR-0076). Vevőnként 150 Ft.
+  - Segítesz összepakolni: kitalálod, mire lesz szükség az úton, összeadod a kilókat, és kiválasztod a legkisebb zsákot, ami elbírja.
+  - Csoportnak is pakolsz: hány hálózsák és hány szendvics kell?
+  - Sátrat állítasz: rudak, ponyva, cövekek.
+- A túraboltban magadnak is vehetsz felszerelést: kulacs, lámpa, iránytű, távcső, hálózsák, sátor. A TÁSKÁM lapon látod, mi van már meg.
+
 ## 0.74.0 – 2027-01-01
 
 - Tizenöt új bolt három új soron (ADR-0075). Mindegyikben te vagy a boltos.

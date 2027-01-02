@@ -67,7 +67,10 @@ const BIZ7 = Object.freeze([                              // múzeumok (temak2.j
   { id: 'babszinhaz', icon: '🎭', label: 'BÁBSZÍNHÁZ', color: '#b8344a', fresh: [], pay: 100 },
   { id: 'mozi', icon: '🎬', label: 'MOZI', color: '#4a5068', fresh: [], pay: 100 },
 ]);
-const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2, ...BIZ3, ...BIZ4, ...BIZ5, ...BIZ6, ...BIZ7]);   // minden bolt; új bolt ITT mindig a VÉGÉRE (egy korábbi sor későbbi bővítését külön, a végére kell fűzni): a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
+const BIZ8 = Object.freeze([                              // kemping és túra (tura.js, ADR-0076)
+  { id: 'turabolt', icon: '⛺', label: 'TÚRABOLT', color: '#4f8a4a', fresh: [], pay: 150 },
+]);
+const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2, ...BIZ3, ...BIZ4, ...BIZ5, ...BIZ6, ...BIZ7, ...BIZ8]);   // minden bolt; új bolt ITT mindig a VÉGÉRE (egy korábbi sor későbbi bővítését külön, a végére kell fűzni): a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
 const BIZ_SLOTS = 12;                                    // ennyi hely van egy soron; ahol nincs bolt: „HAMAROSAN NYITUNK”
 const BIZ_PRICE = Object.freeze([200, 500, 900, 1400, 2000, 2700, 3500, 4500, 5500, 6500, 7500, 8500]);   // az 1., 2., … bolt ára (mindegy, melyiket nyitja előbb)
 const BIZ_STARS = Object.freeze([5, 15, 30]);                   // ennyi ❤️-nél új dísz kerül a boltba, és (az első kettőnél) kicsit nagyobb a rendelés
@@ -104,6 +107,7 @@ function bizTarget(r, px, py) {                          // a legközelebbi üzl
 function bizAct(r) {                                     // E az üzletnél: a sajátba belép, a többinél a nyitás kérdése; igaz, ha történt valami
   const t = bizTarget(r, player.ix, player.iy); if (!t) return false; if (!t.id) { showMsg('HAMAROSAN NYITUNK!'); return true; }
   if (t.id === 'bank' && bizHas(t.id)) { openBank(); return true; }   // pult vagy a saját pénze
+  if (t.id === 'turabolt' && bizHas(t.id)) { openTura(); return true; }   // pult vagy a saját felszerelés
   if (bizHas(t.id)) { enterBiz(t.id); return true; }
   if (rowBlock()) { showMsg(openBiz(t.id).msg); return true; }
   openList('nyitas', bizOf(t.id).label, [{ id: t.id, label: 'KINYITOM', price: bizPrice(t.id) }, { id: '', label: 'BEZÁR' }]); return true;   // a BEZÁR soron indul, mint a többi vásárlós lista: a dupla E nem vesz boltot

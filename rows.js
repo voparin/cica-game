@@ -16,8 +16,8 @@ const rowUsed = () => Object.keys(bizOwn).length > 0 || fab.shelf.length > 0 || 
 // Melyik soron mik a boltok (ADR-0071, 0074): a sor fajtája az ROW_KINDS sorszáma + 1: 1 = az első sor (BIZ; ahol a játékos elkezdte), 2, 3, … = a későbbi, témás sorok (BIZ2, BIZ3, …), 0 = még üres, „HAMAROSAN NYITUNK”.
 // A megnyitott boltokból következik, ezért a korábban több településen megnyitott régi boltok is a helyükön maradnak. A későbbi sorok helye (rowPins: fajta → kulcs; az elsőhöz legközelebbi szabad települések)
 // belépéskor és nyitáskor eldől, és mentődik (ROW_SAVE mezők): később nem ugrik át máshová. Új témás sor: BIZ… lista (shops.js) + ROW_KINDS + ROW_SAVE + ROW_THEME.
-const ROW_KINDS = [BIZ, BIZ2, BIZ3, BIZ4, BIZ5, BIZ6, BIZ7], ROW_LATER = ROW_KINDS.slice(1).map((_, i) => i + 2), ROW_SAVE = Object.freeze({ 2: 'masodik', 3: 'harmadik', 4: 'negyedik', 5: 'otodik', 6: 'hatodik', 7: 'hetedik' });
-const ROW_THEME = Object.freeze({ 2: '🛍️ BOLTOK ÉS POSTA', 3: '🎨 MŰVÉSZET ÉS DIVAT', 4: '🔭 KALAND ÉS TUDOMÁNY', 5: '🚀 JÖVŐ ÉS ŰR', 6: '👑 MESEVILÁG', 7: '🦕 MÚZEUMOK' }), rowNone = () => Object.fromEntries(ROW_LATER.map((s) => [s, '']));
+const ROW_KINDS = [BIZ, BIZ2, BIZ3, BIZ4, BIZ5, BIZ6, BIZ7, BIZ8], ROW_LATER = ROW_KINDS.slice(1).map((_, i) => i + 2), ROW_SAVE = Object.freeze({ 2: 'masodik', 3: 'harmadik', 4: 'negyedik', 5: 'otodik', 6: 'hatodik', 7: 'hetedik', 8: 'nyolcadik' });
+const ROW_THEME = Object.freeze({ 2: '🛍️ BOLTOK ÉS POSTA', 3: '🎨 MŰVÉSZET ÉS DIVAT', 4: '🔭 KALAND ÉS TUDOMÁNY', 5: '🚀 JÖVŐ ÉS ŰR', 6: '👑 MESEVILÁG', 7: '🦕 MÚZEUMOK', 8: '⛺ KEMPING ÉS TÚRA' }), rowNone = () => Object.fromEntries(ROW_LATER.map((s) => [s, '']));
 const rowPins = rowNone();
 const rowShut = new Set();                               // ahol a szülői menüben most zárták be az utolsó régi boltot: ott újra ki lehet nyitni
 const rowOld = (k) => BIZ.some((b) => hasOwn(rowOwn(k), b.id));
@@ -45,7 +45,7 @@ function rowMain() {                                     // a másik megkezdett,
   const skip = rowKind() > 1 && rowStarted().some((k) => rowOld(k) && rowFull(k));   // a témás sorokhoz a régiek közül egy teljes elég
   return rowStarted().filter((k) => k !== rowAt && rowCount(k) > 1 && !rowFull(k) && !(skip && rowOld(k))).sort((a, b) => rowCount(b) - rowCount(a))[0] || '';
 }
-const rowBlock = () => (rowCount(rowAt) === 1 ? rowMain() : '');   // amelyik sort előbb be kell fejezni; '' = itt lehet boltot nyitni: az első bolt bárhol szabad, és ahol már kettő van, ott folytatható
+const rowBlock = () => (rowCount(rowAt) === 1 && !rowFull(rowAt) ? rowMain() : '');   // amelyik sort előbb be kell fejezni; '' = itt lehet boltot nyitni: az első bolt bárhol szabad, és ahol már kettő van, ott folytatható
 function enterRow(h) { const moved = enterRowDo(h); rowPin(); return moved; }
 function enterRowDo(h) {                                   // a h BOLTSOR-ház sora lesz az élő; igaz, ha most kapott helyet a régi, közös sor
   const k = rowKey(h); if (k === rowAt || !rowOk(k)) return false;

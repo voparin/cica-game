@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 OUT="$PWD/shots"; TMP="$(mktemp -d)"; mkdir -p "$OUT"
-cp index.html world.js traffic.js transit.js sprites.js rideview.js zoo.js shops.js learn.js hair.js playhouse.js clinic.js fabrika.js konyv.js piac.js bank.js szolg.js temak.js temak2.js rows.js voices.js sound.js szepit.js stable.js rounds.js help.js bag.js prices.js cheat.js game.js "$TMP/"
+cp index.html world.js traffic.js transit.js sprites.js rideview.js zoo.js shops.js learn.js hair.js playhouse.js clinic.js fabrika.js konyv.js piac.js bank.js szolg.js temak.js temak2.js tura.js rows.js voices.js sound.js szepit.js stable.js rounds.js help.js bag.js prices.js cheat.js game.js "$TMP/"
 # név|szélesség|magasság|ido|JS (a game.js végén fut 300 ms után)
 SCENES=(
  "kezdopont|1000|640|100|"
