@@ -80,3 +80,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0072](0072-bank.md) | BANK: ügyfelek a pultnál, saját betét és részvény | Elfogadva | 2026-12-30 |
 | [0073](0073-szolgaltatasok.md) | Szolgáltatások: mosoda, szerviz, nyomozóiroda | Elfogadva | 2026-12-30 |
 | [0074](0074-temas-boltsorok.md) | Témás boltsorok és posta | Elfogadva | 2027-01-01 |
+| [0075](0075-uj-temak-es-nyitasi-szabaly.md) | Jövő és űr, mesevilág, múzeumok; az első bolt bárhol nyitható | Elfogadva | 2027-01-01 |

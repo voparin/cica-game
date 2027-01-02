@@ -5,11 +5,11 @@
 //   order: a rendelés; T = a piacOrder véletlenjei { rnd, mix, int, turn, one }
 //   product: ami a pulton látszik; a 0,0 a pult közepe, fölfelé negatív, ~100 egység magas
 //   wish: a buborék: { pic (a kép rajza egy 60 × 46-os, középre tett mezőben), L: [[sor, kész?], …] }
-const TEMA_EMOJI = Object.freeze({
+const TEMA_EMOJI = {
   P_MERLEG: '⚖️', P_CVAROS: '🏙️', P_CFALU: '🏡', P_CSTRAND: '🏖️', P_CZOO: '🦁', P_SZABAS: '✂️', P_VARRO: '🧵', P_KIFUTO: '✨', P_KAPOCS: '🔗', P_DISZDOBOZ: '🎁',
   P_HTENGER: '🌊', P_HERDO: '🌲', P_HVAR: '🏰', P_KKORONA: '👑', P_KKALAP: '🎩', P_KSZEMUV: '🕶️', P_FENY: '💡', P_KATT: '📸', P_FKERET: '🖼️', P_ZONGORA: '🎹', P_HEGEDU: '🎻', P_GITAR: '🎸', P_TROMBITA: '🎺', P_TOK: '🧳',
   P_KEMENCE: '🔥', P_VEDO: '🥽', P_RAZAS: '🧪', P_HABPOR: '🧂', P_TAVCSO: '🔭', P_BOHOC: '🤡', P_ZSONGLOR: '🤹', P_AKROBATA: '🤸', P_BUVESZ: '🧙', P_KONFETTI: '🎉', P_KULCS: '🗝️',
-});
+};
 const POSTA_HOVA = Object.freeze({ P_CVAROS: 'A VÁROSBA!', P_CFALU: 'A FALUBA!', P_CSTRAND: 'A STRANDRA!', P_CZOO: 'AZ ÁLLATKERTBE!' }), POSTA_HELY = Object.keys(POSTA_HOVA), POSTA_STEP = ['P_MERLEG', 'P_BELYEG', 'P_PECSET'];
 const TERV_RUHA = ['P_TRUHA', 'P_RSZOKNYA', 'P_RPOLO'], TERV_SZIN = Object.freeze({ P_SROZSA: '#f07fb0', P_SKEK: '#4a90e0', P_SSARGA: '#f5c030', P_SZOLD: '#4fae5a' }), TERV_SZINEK = Object.keys(TERV_SZIN), TERV_MINTA = ['P_MPOTTY', 'P_MCSIK', 'P_MSZIV'], TERV_STEP = ['P_SZABAS', 'P_VARRO', 'P_KIFUTO'];
 const TERV_JELZO = { P_MPOTTY: 'PÖTTYÖS', P_MCSIK: 'CSÍKOS', P_MSZIV: 'SZÍVES' };
@@ -33,7 +33,7 @@ function temaNums(T, ok, n = 4) {                        // n számgomb a jó v�
 }
 const temaNum = (T, ask, ok) => temaThink(T.one(ask, temaNums(T, ok), 'N' + ok));
 
-const TEMA = Object.freeze({
+const TEMA = {
   posta: {
     order(o, T) {
       const hova = T.turn(POSTA_HELY), kilo = T.int(o.lv ? 4 : 1, [5, 8, 10][o.lv]);
@@ -164,7 +164,7 @@ const TEMA = Object.freeze({
       return { pic: () => bizEmoji('🤔', 0, 0, 34), L: [['HÁROM ÖSSZETARTOZIK,'], ['EGY NEM!']] };
     },
   },
-});
+};
 function temaOrder(o, T) { return { ...o, tema: o.id, db: 1, ...TEMA[o.id].order(o, T) }; }
 
 // ---- rajz: a darabok 40 × 40-es képben, középen a 0,0 ----

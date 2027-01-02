@@ -5,7 +5,8 @@
 //   { ask, opts, ok }  – egy választás (ok: az elfogadott gombok), { ask, opts, need } – a kért darabok, bármilyen sorrendben.
 // o.db = hány egységet fizet a vevő (egység: bizPay). Új bolt: BIZ2 sor (shops.js) + piacOrder ág + a termék rajza (drawPiacProduct) + a buborék (drawPiacWish, ha nincs o.need).
 // Új gomb: PIAC_THING sor ([SZÓ, hang, két sorba törve?]) + drawPiacThing ág. A gombok P_ előtagúak.
-const PIAC_THING = Object.freeze({
+const PIAC_THING = {                                       // a temak2.js betöltéskor bővíti
+
   P_PONTY: ['PONTY', 'locs'], P_LAZAC: ['LAZAC', 'locs'], P_PISZTRANG: ['PISZTRÁNG', 'locs', ['PISZT-', 'RÁNG']], P_RAK: ['RÁK', 'csattan'], P_LANGUSZTA: ['LANGUSZTA', 'csattan', ['LANGUSZ-', 'TA']], P_JEG: ['JÉG', 'jeg'], P_PAPIR: ['PAPÍR', 'lapoz'],
   P_TAG: ['TÁG', 'suhan'], P_VEKONY: ['VÉKONY', 'suhan'], P_MAGAS: ['MAGAS', 'suhan'], P_ALACSONY: ['ALACSONY', 'suhan', ['ALA-', 'CSONY']], P_TPIROS: ['PIROS TALP', 'kopp'], P_TZOLD: ['ZÖLD TALP', 'kopp'], P_TKEK: ['KÉK TALP', 'kopp'], P_HALO: ['HÁLÓ', 'gumi'],
   P_DISZ: ['DÍSZ', 'csillan'], P_GYERTYA: ['GYERTYA', 'gyufa'], P_GIRLAND: ['GIRLAND', 'csengettyu'], P_MEZES: ['MÉZESKALÁCS', 'ropog', ['MÉZES-', 'KALÁCS']], P_KOSZORU: ['KOSZORÚ', 'suhan'], P_DOBOZ: ['DOBOZ', 'polc'],
@@ -33,7 +34,7 @@ const PIAC_THING = Object.freeze({
   P_TAVCSO: ['TÁVCSŐ', 'csillan'], P_CSHAL: ['HAL', 'csobban'], P_CSHAZ: ['HÁZ', 'ajto'], P_CSNYIL: ['NYÍL', 'suhan'], P_CSKORONA: ['KORONA', 'csillan'],
   P_BOHOC: ['BOHÓC', 'kacag'], P_ZSONGLOR: ['ZSONGLŐR', 'hap'], P_AKROBATA: ['AKROBATA', 'suhan'], P_BUVESZ: ['BŰVÉSZ', 'csillan'], P_KONFETTI: ['KONFETTI', 'pukkan'], P_KULCS: ['KULCS', 'ajto'],
   P_NAGYITO: ['NAGYÍTÓ', 'csillan'], P_ECSET: ['ECSET', 'szoras'], P_SZALAG: ['SZALAG', 'gumi'], P_SARI: ['SÁRI', 'lapoz'], P_BENCE: ['BENCE', 'lapoz'], P_PANNI: ['PANNI', 'lapoz'], P_MARCI: ['MARCI', 'lapoz'],
-});
+};
 const piacThing = (k) => (hasOwn(PIAC_THING, k) ? ['', PIAC_THING[k][0], PIAC_THING[k][2]] : null);
 const PIAC_FISH = ['P_PONTY', 'P_LAZAC', 'P_PISZTRANG', 'P_RAK', 'P_LANGUSZTA'], PIAC_FISH_END = ['P_JEG', 'P_PAPIR'];
 const PIAC_TREE = Object.freeze({ P_TAG: [40, 78], P_VEKONY: [16, 78], P_MAGAS: [27, 100], P_ALACSONY: [24, 46] }), PIAC_TREES = Object.keys(PIAC_TREE), PIAC_FOOT = Object.freeze({ P_TPIROS: '#d6342b', P_TZOLD: '#3f9a50', P_TKEK: '#3f7fd0' }), PIAC_FEET = Object.keys(PIAC_FOOT);   // fenyő: [félszélesség, magasság]
@@ -157,7 +158,7 @@ function drawPiacThing(k, x, y, s) {                     // egy gomb / kellék k
     case 'P_TOLL': ctx.rotate(0.7); szR(-3, -18, 6, 26, '#2f5fc0'); szR(-3, -18, 6, 7, '#1c3a7a'); szL('#d5dae2', 1.6, [4, -16], [4, -5]); szP('#d5dae2', [-3, 8], [3, 8], [0, 17]); bizEl(0, 17, 1, 1, '#1c2a5a'); break;
     case 'P_FUZET': szR(-12, -16, 26, 32, '#2f9f8a'); szR(-7, -11, 17, 9, '#ffffff'); szL('#9ab0c0', 1.2, [-5, -8], [8, -8]); szL('#9ab0c0', 1.2, [-5, -5], [5, -5]); for (let i = -2; i <= 2; i++) szL('#d5dae2', 2, [-15, i * 6], [-10, i * 6]); break;
     case 'P_CIPZAR': szR(-18, -5, 36, 10, '#8a94a0'); for (let i = -6; i <= 6; i++) szR(i * 2.7 - 0.8, i % 2 ? -4 : 0, 1.6, 4, '#f0f4f8'); szR(3, -7, 8, 14, '#e0b43a'); szR(5, 6, 4, 9, '#b98a2a'); break;
-    default: drawBankThing(k); drawSzolgThing(k); drawTemaThing(k);
+    default: drawBankThing(k); drawSzolgThing(k); drawTemaThing(k); drawTema2Thing(k);
   }
   ctx.restore(); return true;
 }

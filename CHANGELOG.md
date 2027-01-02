@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.74.0 – 2027-01-01
+
+- Tizenöt új bolt három új soron (ADR-0075). Mindegyikben te vagy a boltos.
+- JÖVŐ ÉS ŰR: ROBOTMŰHELY (nyilakkal vezeted a robotot), RAKÉTAÁLLOMÁS (építés és visszaszámlálás), DRÓNFUTÁR (csomag a jó házszámhoz), JÁTÉKKÉSZÍTŐ (saját videojáték) és IDŐJÁRÁS (hőmérő és jelentés).
+- MESEVILÁG: JELMEZBOLT, VARÁZSBOLT (megjegyzed a receptet), SÁRKÁNYÓVODA, MESEKASTÉLY (tükörkép) és TÜNDÉRKERT.
+- MÚZEUMOK: DÍNÓMÚZEUM (csontváz), KINCSKERESŐ (térkép betűkkel és számokkal), KÉPTÁR, BÁBSZÍNHÁZ (mese jó sorrendben) és MOZI (óra).
+- Új nyitási szabály: minden település BOLTSOR-án az első boltot bármikor megnyithatod. A másodikhoz előbb be kell fejezni azt a sort, amelyiket már elkezdted.
+- A csarnok felirata időnként kiírja, melyik új téma melyik településen van.
+
 ## 0.73.0 – 2027-01-01
 
 - Tíz új bolt (ADR-0074). Mindegyikben te vagy a boltos.

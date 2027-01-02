@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: 22
       - name: Szintaxis-ellenőrzés
-        run: node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check learn.js && node --check hair.js && node --check playhouse.js && node --check clinic.js && node --check fabrika.js && node --check konyv.js && node --check piac.js && node --check bank.js && node --check szolg.js && node --check temak.js && node --check rows.js && node --check voices.js && node --check sound.js && node --check szepit.js && node --check stable.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check prices.js && node --check cheat.js
+        run: node --check game.js && node --check world.js && node --check traffic.js && node --check transit.js && node --check sprites.js && node --check rideview.js && node --check zoo.js && node --check shops.js && node --check learn.js && node --check hair.js && node --check playhouse.js && node --check clinic.js && node --check fabrika.js && node --check konyv.js && node --check piac.js && node --check bank.js && node --check szolg.js && node --check temak.js && node --check temak2.js && node --check rows.js && node --check voices.js && node --check sound.js && node --check szepit.js && node --check stable.js && node --check rounds.js && node --check help.js && node --check bag.js && node --check prices.js && node --check cheat.js
       - name: Teszt
         run: ${{ matrix.parancs }}
 
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Publikálandó fájlok összegyűjtése
         run: |
-          mkdir _site && cp index.html world.js traffic.js transit.js sprites.js rideview.js zoo.js shops.js learn.js hair.js playhouse.js clinic.js fabrika.js konyv.js piac.js bank.js szolg.js temak.js rows.js voices.js sound.js szepit.js stable.js rounds.js help.js bag.js prices.js cheat.js game.js icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest _site/
+          mkdir _site && cp index.html world.js traffic.js transit.js sprites.js rideview.js zoo.js shops.js learn.js hair.js playhouse.js clinic.js fabrika.js konyv.js piac.js bank.js szolg.js temak.js temak2.js rows.js voices.js sound.js szepit.js stable.js rounds.js help.js bag.js prices.js cheat.js game.js icon.svg icon-180.png icon-192.png icon-512.png manifest.webmanifest _site/
           # a world.js, a traffic.js és a game.js címe minden kiadásnál más, így a böngésző nem a régi, tárolt változatot futtatja
           sed -i "s|src=\"world.js\"|src=\"world.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"traffic.js\"|src=\"traffic.js?v=${GITHUB_SHA}\"|" _site/index.html
@@ -68,6 +68,7 @@ jobs:
           sed -i "s|src=\"bank.js\"|src=\"bank.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"szolg.js\"|src=\"szolg.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"temak.js\"|src=\"temak.js?v=${GITHUB_SHA}\"|" _site/index.html
+          sed -i "s|src=\"temak2.js\"|src=\"temak2.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"rows.js\"|src=\"rows.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"voices.js\"|src=\"voices.js?v=${GITHUB_SHA}\"|" _site/index.html
           sed -i "s|src=\"sound.js\"|src=\"sound.js?v=${GITHUB_SHA}\"|" _site/index.html
@@ -99,6 +100,7 @@ jobs:
           grep -q "bank.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "szolg.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "temak.js?v=${GITHUB_SHA}" _site/index.html
+          grep -q "temak2.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "rows.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "voices.js?v=${GITHUB_SHA}" _site/index.html
           grep -q "sound.js?v=${GITHUB_SHA}" _site/index.html

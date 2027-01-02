@@ -3,7 +3,7 @@
 // ===== BOLTSOR minden településen (ADR-0068): mindenhol külön sor, külön megvehető boltokkal =====
 // Az a sor él a megszokott helyen (bizOwn, fab, konyv), amelyikbe utoljára bementünk: rowAt = a település kulcsa ('rx,ry'); a többi eltéve a rowSaved-ben: kulcs → { own, polc, konyv, szep }.
 // rowAt = '' : a 0.68.0 előtti, közös boltok, még hely nélkül; az a település kapja meg őket, amelyik BOLTSOR-ba a játékos először bemegy (enterRow).
-// Új sorban csak akkor vehető bolt, ha a már megkezdett sorokban minden bolt megvan (rowBlock). Az átírt árak (prices.js) minden sorra érvényesek.
+// Minden sorban az ELSŐ bolt bármikor megvehető; a másodiktól kell, hogy a már megkezdett (legalább két boltos) sorokban minden bolt meglegyen (rowBlock, ADR-0075). Az átírt árak (prices.js) minden sorra érvényesek.
 // Mentés a packBiz-ben: a legutóbbi sor a régi, lapos alakban + `hely` (a kulcsa) + `sorok` (a többi: kulcs → [szívek, FABRIKA polca | 0, KÖNYVESBOLT polca | 0, a díszek, ha vannak (packSzep)]).
 let rowAt = '';
 const rowSaved = {};
@@ -13,11 +13,12 @@ const rowName = (k) => (rowOk(k) ? World.townName(...k.split(',').map(Number)).t
 const rowOwn = (k) => (k === rowAt ? bizOwn : hasOwn(rowSaved, k) ? rowSaved[k].own : {});
 const rowCount = (k) => Object.keys(rowOwn(k)).length;
 const rowUsed = () => Object.keys(bizOwn).length > 0 || fab.shelf.length > 0 || konyv.shelf.length > 0 || szepUsed();
-// Melyik soron mik a boltok (ADR-0071, 0074): a sor fajtája az ROW_KINDS sorszáma + 1: 1 = az első sor (BIZ; ahol a játékos elkezdte), 2, 3, 4 = a későbbi, témás sorok (BIZ2, BIZ3, BIZ4), 0 = még üres, „HAMAROSAN NYITUNK”.
+// Melyik soron mik a boltok (ADR-0071, 0074): a sor fajtája az ROW_KINDS sorszáma + 1: 1 = az első sor (BIZ; ahol a játékos elkezdte), 2, 3, … = a későbbi, témás sorok (BIZ2, BIZ3, …), 0 = még üres, „HAMAROSAN NYITUNK”.
 // A megnyitott boltokból következik, ezért a korábban több településen megnyitott régi boltok is a helyükön maradnak. A későbbi sorok helye (rowPins: fajta → kulcs; az elsőhöz legközelebbi szabad települések)
-// belépéskor és nyitáskor eldől, és mentődik (ROW_SAVE mezők): később nem ugrik át máshová. Új témás sor: BIZ5 (shops.js) + ROW_KINDS + ROW_SAVE + ROW_LATER + ROW_THEME.
-const ROW_KINDS = [BIZ, BIZ2, BIZ3, BIZ4], ROW_SAVE = Object.freeze({ 2: 'masodik', 3: 'harmadik', 4: 'negyedik' }), ROW_LATER = [2, 3, 4], ROW_THEME = Object.freeze({ 3: '🎨 MŰVÉSZET ÉS DIVAT', 4: '🔭 KALAND ÉS TUDOMÁNY' });
-const rowPins = { 2: '', 3: '', 4: '' };
+// belépéskor és nyitáskor eldől, és mentődik (ROW_SAVE mezők): később nem ugrik át máshová. Új témás sor: BIZ… lista (shops.js) + ROW_KINDS + ROW_SAVE + ROW_THEME.
+const ROW_KINDS = [BIZ, BIZ2, BIZ3, BIZ4, BIZ5, BIZ6, BIZ7], ROW_LATER = ROW_KINDS.slice(1).map((_, i) => i + 2), ROW_SAVE = Object.freeze({ 2: 'masodik', 3: 'harmadik', 4: 'negyedik', 5: 'otodik', 6: 'hatodik', 7: 'hetedik' });
+const ROW_THEME = Object.freeze({ 2: '🛍️ BOLTOK ÉS POSTA', 3: '🎨 MŰVÉSZET ÉS DIVAT', 4: '🔭 KALAND ÉS TUDOMÁNY', 5: '🚀 JÖVŐ ÉS ŰR', 6: '👑 MESEVILÁG', 7: '🦕 MÚZEUMOK' }), rowNone = () => Object.fromEntries(ROW_LATER.map((s) => [s, '']));
+const rowPins = rowNone();
 const rowShut = new Set();                               // ahol a szülői menüben most zárták be az utolsó régi boltot: ott újra ki lehet nyitni
 const rowOld = (k) => BIZ.some((b) => hasOwn(rowOwn(k), b.id));
 function rowLeft(k) {                                    // bolt nélküli régi sor: maradt polca vagy díszes régi boltja, vagy most zárták be
@@ -28,7 +29,7 @@ const rowTown = (k) => k === '' || World.townsOnIsland().some((t) => `${t.rx},${
 const rowStarted = () => [rowAt, ...Object.keys(rowSaved).filter((k) => k !== rowAt)].filter((k) => rowCount(k) && rowTown(k));
 const rowSort = (k) => ROW_KINDS.findIndex((L) => L.some((b) => hasOwn(rowOwn(k), b.id))) + 1;   // a megnyitott boltjai szerint; 0 = nincs megnyitott bolt
 function rowPlaces() {                                   // fajta → a sor kulcsa; '' = még nincs első sor, vagy nincs szabad település
-  const out = { 2: '', 3: '', 4: '' }, L = rowStarted(); if (!L.length) return out; for (const k of L) { const s = rowSort(k); if (s > 1 && !out[s]) out[s] = k; }
+  const out = rowNone(), L = rowStarted(); if (!L.length) return out; for (const k of L) { const s = rowSort(k); if (s > 1 && !out[s]) out[s] = k; }
   const T = World.townsOnIsland(), key = (t) => `${t.rx},${t.ry}`, used = new Set([...L, ...T.map(key).filter(rowLeft)]), free = (k) => k !== '' && !used.has(k) && T.some((t) => key(t) === k);
   for (const s of ROW_LATER) if (!out[s] && free(rowPins[s])) used.add(out[s] = rowPins[s]);   // a már kihirdetett helyek elsőbbsége
   const old = L.filter(rowOld), first = (old.length ? old : L).sort((a, b) => rowCount(b) - rowCount(a) || (a < b ? -1 : 1))[0], A = T.find((t) => key(t) === first); if (!A) return out;
@@ -40,10 +41,11 @@ function rowPin() { Object.assign(rowPins, rowPlaces()); }   // belépéskor és
 function rowKind(k = rowAt) { if (rowCount(k)) return rowSort(k); if (rowLeft(k) || !rowStarted().some(rowOld)) return 1; const P = rowPlaces(); return ROW_LATER.find((s) => P[s] === k) || 0; }
 const rowShops = (k = rowAt) => ROW_KINDS[rowKind(k) - 1] || [];
 const rowFull = (k) => rowShops(k).every((b) => hasOwn(rowOwn(k), b.id));
-function rowBlock() {                                    // annak a megkezdett sornak a kulcsa, amelyiket előbb be kell fejezni; '' = itt lehet boltot nyitni
-  if (rowCount(rowAt)) return ''; const skip = rowKind() > 1 && rowStarted().some((k) => rowOld(k) && rowFull(k));   // a témás sorokhoz a régiek közül egy teljes elég
-  return rowStarted().filter((k) => k !== rowAt && !rowFull(k) && !(skip && rowOld(k))).sort((a, b) => rowCount(b) - rowCount(a))[0] || '';
+function rowMain() {                                     // a másik megkezdett, még nem teljes sor (legalább két bolttal; az egy „kóstoló” bolt nem számít), vagy ''
+  const skip = rowKind() > 1 && rowStarted().some((k) => rowOld(k) && rowFull(k));   // a témás sorokhoz a régiek közül egy teljes elég
+  return rowStarted().filter((k) => k !== rowAt && rowCount(k) > 1 && !rowFull(k) && !(skip && rowOld(k))).sort((a, b) => rowCount(b) - rowCount(a))[0] || '';
 }
+const rowBlock = () => (rowCount(rowAt) === 1 ? rowMain() : '');   // amelyik sort előbb be kell fejezni; '' = itt lehet boltot nyitni: az első bolt bárhol szabad, és ahol már kettő van, ott folytatható
 function enterRow(h) { const moved = enterRowDo(h); rowPin(); return moved; }
 function enterRowDo(h) {                                   // a h BOLTSOR-ház sora lesz az élő; igaz, ha most kapott helyet a régi, közös sor
   const k = rowKey(h); if (k === rowAt || !rowOk(k)) return false;
@@ -63,10 +65,18 @@ function applyRows(o) {                                  // tisztított betölt�
   }
   const r = player.inHouse; if (r && r.type === 'uzlet') enterRow(r.house);
 }
-function rowNext() { const P = rowPlaces(), L = ROW_LATER.map((s) => P[s]).filter((k) => k && k !== rowAt && !rowFull(k)); return L.find((k) => rowCount(k)) || L[0] || ''; }   // hol vár még új bolt: előbb a megkezdett sor, mert az a többit zárja
+function rowNext() {                                     // hová menjen: ahol biztosan nyithat; megkezdett témás sor → üres témás sor (az első bolt szabad) → a többit záró régi sor → kóstoló sor → bármi, ahol még van bolt
+  const P = rowPlaces(), L = ROW_LATER.map((s) => P[s]).filter((k) => k && k !== rowAt && !rowFull(k)); return L.find((k) => rowCount(k) > 1) || L.find((k) => !rowCount(k)) || rowMain() || L[0] || rowStarted().find((k) => k !== rowAt && !rowFull(k)) || '';
+}
 function rowSign() {                                     // a csarnok közepén: hol vagyunk, és mennyi van meg; [szöveg, szín]
-  const b = rowBlock(), n = rowCount(rowAt), all = rowShops().length, to = rowNext();
-  if (!all) return [`🚧 HAMAROSAN NYITUNK!${to ? ` ÚJ BOLTOK ITT: ${rowName(to)}` : ''}`, '#a8742a'];
-  if (b) return [`🔒 ELŐBB LEGYEN MEG MIND: ${rowName(b)} (${rowCount(b)} / ${rowShops(b).length})`, '#8a5a4a'];
-  return n >= all ? [to ? `⭐ MIND A TIÉD! ÚJ BOLTOK ITT: ${rowName(to)}` : '⭐ MIND A TIÉD! HAMAROSAN JÖN A TÖBBI!', '#2f8f4a'] : [`${ROW_THEME[rowKind()] || rowName(rowAt) || 'BOLTSOR'}: ${n} / ${all} BOLT A TIÉD`, '#4a5a7a'];
+  const b = rowBlock(), n = rowCount(rowAt), all = rowShops().length, to = rowNext(), hol = to ? `${rowCount(to) ? 'FOLYTASD ITT' : 'ÚJ BOLTOK ITT'}: ${rowName(to)}` : '', name = ROW_THEME[rowKind()] || rowName(rowAt) || 'BOLTSOR';
+  if (!all) return [`🚧 HAMAROSAN NYITUNK! ${hol}`.trim(), '#a8742a'];
+  if (b) return [`🔒 ELŐBB FEJEZD BE: ${rowName(b)} (${rowCount(b)} / ${rowShops(b).length})`, '#8a5a4a'];
+  if (!n && rowMain()) return [`${name}: EGY BOLTOT MÁR NYITHATSZ!`, '#2f7f8f'];
+  return n >= all ? [to ? `⭐ MIND A TIÉD! ${hol}` : '⭐ MIND A TIÉD! HAMAROSAN JÖN A TÖBBI!', '#2f8f4a'] : [`${name}: ${n} / ${all} BOLT A TIÉD`, '#4a5a7a'];
+}
+const ROW_NEWS_T = 4;                                    // ennyi mp-enként vált a felirat
+function rowNews(t) {                                    // a felirat helyén minden második szakaszban: melyik témát hol találni (ahol még egy bolt sincs); különben null
+  if (!(t >= 0) || Math.floor(t / ROW_NEWS_T) % 2 === 0) return null; const P = rowPlaces(), L = ROW_LATER.filter((s) => P[s] && P[s] !== rowAt && !rowCount(P[s])); if (!L.length) return null;
+  const s = L[Math.floor(t / (2 * ROW_NEWS_T)) % L.length]; return [`${ROW_THEME[s]} ITT: ${rowName(P[s])}`, '#6a4f9a'];
 }

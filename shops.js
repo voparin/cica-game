@@ -46,7 +46,28 @@ const BIZ4 = Object.freeze([                              // kaland és tudomán
   { id: 'cirkusz', icon: '🎪', label: 'CIRKUSZ', color: '#d6453a', fresh: [], pay: 50 },   // jegyenként
   { id: 'szabadulo', icon: '🗝️', label: 'SZABADULÓSZOBA', color: '#7a5fa8', fresh: [], pay: 150 },
 ]);
-const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2, ...BIZ3, ...BIZ4]);   // minden bolt; új bolt ITT mindig a VÉGÉRE (a BIZ3 későbbi bővítését külön, a végére kell fűzni): a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
+const BIZ5 = Object.freeze([                              // jövő és űr (temak2.js, ADR-0075)
+  { id: 'robot', icon: '🤖', label: 'ROBOTMŰHELY', color: '#5a7ab8', fresh: [], pay: 150 },
+  { id: 'raketa', icon: '🚀', label: 'RAKÉTAÁLLOMÁS', color: '#d9603a', fresh: [], pay: 200 },
+  { id: 'dron', icon: '🛸', label: 'DRÓNFUTÁR', color: '#3f9fb8', fresh: [], pay: 100 },
+  { id: 'jatekkesz', icon: '🎮', label: 'JÁTÉKKÉSZÍTŐ', color: '#8a5fc4', fresh: [], pay: 150 },
+  { id: 'idojaras', icon: '🌦️', label: 'IDŐJÁRÁS', color: '#4a90d0', fresh: [], pay: 100 },
+]);
+const BIZ6 = Object.freeze([                              // mesevilág (temak2.js, ADR-0075)
+  { id: 'jelmez', icon: '👸', label: 'JELMEZBOLT', color: '#d0609a', fresh: [], pay: 150 },
+  { id: 'varazs', icon: '🔮', label: 'VARÁZSBOLT', color: '#6a4fa8', fresh: [], pay: 150 },
+  { id: 'sarkany', icon: '🐉', label: 'SÁRKÁNYÓVODA', color: '#3f9a5a', fresh: [], pay: 100 },
+  { id: 'kastely', icon: '🏰', label: 'MESEKASTÉLY', color: '#a87ac8', fresh: [], pay: 200 },
+  { id: 'tunder', icon: '🧚', label: 'TÜNDÉRKERT', color: '#6fae4a', fresh: [], pay: 100 },
+]);
+const BIZ7 = Object.freeze([                              // múzeumok (temak2.js, ADR-0075)
+  { id: 'dino', icon: '🦕', label: 'DÍNÓMÚZEUM', color: '#9a7a3c', fresh: [], pay: 150 },
+  { id: 'kincs', icon: '🗺️', label: 'KINCSKERESŐ', color: '#c8903a', fresh: [], pay: 150 },
+  { id: 'keptar', icon: '🖼️', label: 'KÉPTÁR', color: '#b0604a', fresh: [], pay: 100 },
+  { id: 'babszinhaz', icon: '🎭', label: 'BÁBSZÍNHÁZ', color: '#b8344a', fresh: [], pay: 100 },
+  { id: 'mozi', icon: '🎬', label: 'MOZI', color: '#4a5068', fresh: [], pay: 100 },
+]);
+const BIZ_ALL = Object.freeze([...BIZ, ...BIZ2, ...BIZ3, ...BIZ4, ...BIZ5, ...BIZ6, ...BIZ7]);   // minden bolt; új bolt ITT mindig a VÉGÉRE (egy korábbi sor későbbi bővítését külön, a végére kell fűzni): a rendelés (bizOrder) és a díszek mentése (packSzep) a sorszámból jön
 const BIZ_SLOTS = 12;                                    // ennyi hely van egy soron; ahol nincs bolt: „HAMAROSAN NYITUNK”
 const BIZ_PRICE = Object.freeze([200, 500, 900, 1400, 2000, 2700, 3500, 4500, 5500, 6500, 7500, 8500]);   // az 1., 2., … bolt ára (mindegy, melyiket nyitja előbb)
 const BIZ_STARS = Object.freeze([5, 15, 30]);                   // ennyi ❤️-nél új dísz kerül a boltba, és (az első kettőnél) kicsit nagyobb a rendelés
@@ -577,7 +598,7 @@ function drawBizHall(ox, oy, rw, rh) {                   // a BOLTSOR: a kirakat
   const L = bizLayout(rw, rh), t = player.inHouse && !menuActive() ? bizTarget(player.inHouse, player.ix, player.iy) : null;
   ctx.fillStyle = '#e6dccb'; ctx.fillRect(ox + 8, oy + 8, rw - 16, rh - 16); ctx.fillStyle = '#d8cbb4'; for (let y = 0; y < rh - 40; y += 48) for (let x = (y / 48) % 2 ? 0 : 48; x < rw - 40; x += 96) ctx.fillRect(ox + 8 + x, oy + 8 + y, 48, Math.min(48, rh - 16 - y));
   drawSzepFloorRow(ox, oy, rw, rh);
-  { const [t, c] = rowSign(), w = Math.min(rw - 60, 520), y = oy + rh * 0.44 - 1; ctx.fillStyle = c; ctx.fillRect(ox + rw / 2 - w / 2, y, w, 30); bizText(t, ox + rw / 2, y + 21, 18, w - 16); }   // melyik település sora, és mennyi van meg
+  { const [t, c] = rowNews(time) || rowSign(), w = Math.min(rw - 60, 520), y = oy + rh * 0.44 - 1; ctx.fillStyle = c; ctx.fillRect(ox + rw / 2 - w / 2, y, w, 30); bizText(t, ox + rw / 2, y + 21, 18, w - 16); }   // melyik település sora, és mennyi van meg
   const shut = rowBlock();
   L.units.forEach((z, i) => {
     const b = bizOf(z.id), x = ox + z.x - z.w / 2, y = oy + z.y - z.h / 2, near = t && t.i === i; if (!b) { drawBizSoon(x, y, z, near); return; } const own = bizHas(b.id);
