@@ -127,7 +127,7 @@ function napFill() {
   B.scrollTop = top; if (was) { const e = U.L.find((q) => q.nap === was) || (S.ph === 'elad' ? U.L[1] : null); if (e && e.focus) e.focus({ preventScroll: true }); }
 }
 function openNap() {                                     // V / 🎪 a BOLTSOR csarnokában; a félbehagyott nap folytatódik
-  const U = napUi; if (!U.panel || U.on || mapOpen || helpOpen() || bagOpen() || cheatOpen() || szepOpen() || player.list || !szepHall()) return false;
+  const U = napUi; if (!U.panel || U.on || mapOpen || helpOpen() || bagOpen() || cheatOpen() || szepOpen() || futOpen() || player.list || !szepHall()) return false;
   releaseKeys(); navClear(); if (!napS || (napS.ph === 'este' && !napS.ask.length)) napNew(); napS.msg = ''; if ((napS.ph === 'terv' || napS.ph === 'ar') && napCost() > napPurse()) { napS.buy.fill(0); napS.ph = 'terv'; napS.msg = 'KEVESEBB PÉNZED VAN: VÁLASSZ ÚJRA!'; } U.L = []; U.lockT = performance.now() + NAP_LOCK; U.on = true; napFill(); U.panel.armed = false; U.panel.style.display = 'flex'; U.body.scrollTop = 0; soundPlay('disz'); return true;
 }
 function closeNap() { if (!napUi.on || !napUi.panel) return; napUi.on = false; napUi.panel.style.display = 'none'; if (typeof document !== 'undefined' && document.activeElement && document.activeElement.blur) document.activeElement.blur(); }

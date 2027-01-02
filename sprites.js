@@ -366,7 +366,7 @@ function draw() {
   if (player.inHouse) { drawInterior(); drawBagFx(); return; }
   if (rideViewSync()) drawRideView();                  // utazás: a táj a jármű ablakából (ADR-0051)
   else { drawCity(); drawNavMark(); }                  // a talaj az egész képet kitölti
-  drawHud(); drawBagFx();
+  drawFutHud(); drawHud(); drawBagFx();
 }
 // HUD (bal felül): hálózat, vezérlés, és ha a játékos egy város korongjában van, a város neve
 function drawHud() {

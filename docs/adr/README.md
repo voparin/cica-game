@@ -83,3 +83,4 @@ Itt van naplózva minden architekturális döntés: mit, miért és milyen alter
 | [0075](0075-uj-temak-es-nyitasi-szabaly.md) | Jövő és űr, mesevilág, múzeumok; az első bolt bárhol nyitható | Elfogadva | 2027-01-01 |
 | [0076](0076-turabolt.md) | Kemping és túra: túrabolt és saját felszerelés | Elfogadva | 2027-01-02 |
 | [0077](0077-piacnap.md) | Piacnap: saját stand egy napra | Elfogadva | 2027-01-02 |
+| [0078](0078-kiszallitas.md) | Kiszállítás: pakolás, útvonal, vezetés és időmérős futam | Elfogadva | 2027-01-02 |

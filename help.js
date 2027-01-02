@@ -3,7 +3,7 @@
 // ===== Súgó (ADR-0059): mindenütt elérhető, helyzetfüggő =====
 // A ❓ gomb (a Belépés mellett) vagy a H billentyű nyitja. Három rész: MOST (mit csinál itt az E – helpNow), a hely lehetőségei (helpPlace → HELP_PLACES),
 // irányítás (helpControls); alul a verzió és a kiadás napja. Nyitva a játék áll. A helpNow az onUse sorrendjét követi: ha ott új ág kerül be, ide is kell.
-const GAME_VERSION = '0.76.0', GAME_DATE = '2027-01-02';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
+const GAME_VERSION = '0.77.0', GAME_DATE = '2027-01-02';   // egyezik a CHANGELOG legfelső verziójával (docs.test.js); a dátumot a deploy.yml a kiadás napjára írja
 const HELP_MONTHS = ['január', 'február', 'március', 'április', 'május', 'június', 'július', 'augusztus', 'szeptember', 'október', 'november', 'december'];
 function helpVersion() { const [y, m, d] = GAME_DATE.split('-').map(Number); return `Verzió: ${GAME_VERSION} · Kiadva: ${y}. ${HELP_MONTHS[m - 1]} ${d}.`; }
 
@@ -38,6 +38,7 @@ function helpNow() {
   if (player.ride) return World.transitAt(player.ride.line, player.ride.k, worldClock()).at >= 0 ? o('leszall', ['🚏', 'LESZÁLLSZ']) : o('var', ['⏳', 'A KÖVETKEZŐ MEGÁLLÓNÁL TUDSZ LESZÁLLNI']);
   if (isIce(player.holding)) return o('fagyi', ['🍦', 'MEGESZED A FAGYIT']);
   if (menuActive()) return o('menu', menuHelp());
+  if (futNear()) return o('csomag', ['📦', 'ÁTADOD A CSOMAGOT']);
   const v = player.riding, bt = v ? null : beachTarget(player.x, player.y);
   if (bt) return o('strand', HELP_BEACH[bt.kind]);
   if (isFood(player.holding)) return o('szatyor', ['🛍️', 'ELTESZED AZ ÉTELT A SZATYORBA']);
@@ -179,7 +180,7 @@ function helpControls(place = helpPlace()) {             // az irányítás: csa
   if (!t) rows.push(['M', 'TÉRKÉP'], ['T', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
   else if (out) rows.push(['🗺️', 'KIS TÉRKÉP (BALRA FENT): MEGNYÍLIK A NAGY'], [timeFrozen ? '▶' : '⏸', timeFrozen ? 'AZ IDŐ ELINDÍTÁSA' : 'AZ IDŐ MEGÁLLÍTÁSA']);
   if (place === 'uzlet' || place === 'sajat') rows.push([t ? '🎨' : 'R', 'SZÉPÍTÉS: DÍSZEKET VEHETSZ']);
-  if (place === 'uzlet') rows.push([t ? '🎪' : 'V', 'PIACNAP: SAJÁT STAND EGY NAPRA']);
+  if (place === 'uzlet') rows.push([t ? '🎪' : 'V', 'PIACNAP: SAJÁT STAND EGY NAPRA'], [t ? '🚚' : 'K', 'KISZÁLLÍTÁS: CSOMAGOT VISZEL A HÁZAKHOZ']);
   if (!t) rows.push(['H', 'SÚGÓ']);
   return rows;
 }
@@ -194,7 +195,7 @@ function helpNowFill() {                                 // a MOST sáv szövege
   N.text.textContent = now ? now.text : player.inHouse ? 'MENJ KÖZELEBB VALAMIHEZ' : 'MENJ EGY AJTÓHOZ, AUTÓHOZ VAGY MEGÁLLÓHOZ';
 }
 function helpTick(dt) {                                  // nyitott súgónál / táskánál képkockánként: a bérlés ideje is áll; a busz / vonat a menetrend szerint megy tovább
-  if (!helpUi.on && !bagOpen() && !cheatOpen() && !szepOpen() && !napOpen()) return;
+  if (!helpUi.on && !bagOpen() && !cheatOpen() && !szepOpen() && !napOpen() && !futOpen()) return;
   if (rental) rental.until += dt;
   if (player.ride) transitTick();
   if (!helpUi.on) return;

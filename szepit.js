@@ -211,7 +211,7 @@ function szepFill() {
   B.scrollTop = top; if (was) { const e = U.L.find((q) => q.szep === was); if (e && e.focus) e.focus({ preventScroll: true }); }   // a fókusz ugyanazon a gombon marad, akkor is, ha elé új gomb került
 }
 function openSzep() {                                    // R / 🎨: a boltban a bolté, a csarnokban a soré
-  const U = szepUi; if (!U.panel || U.on || mapOpen || helpOpen() || bagOpen() || cheatOpen() || napOpen() || player.list || !(player.shop || szepHall())) return false;
+  const U = szepUi; if (!U.panel || U.on || mapOpen || helpOpen() || bagOpen() || cheatOpen() || napOpen() || futOpen() || player.list || !(player.shop || szepHall())) return false;
   if (!player.shop && !bizCount()) { showMsg('ELŐBB NYISS ITT EGY BOLTOT!'); return false; }
   releaseKeys(); navClear(); U.pick = {}; U.msg = ''; U.L = []; U.lockT = performance.now() + SZEP_LOCK; U.on = true; szepFill(); U.panel.armed = false; U.panel.style.display = 'flex'; U.body.scrollTop = 0; soundPlay('disz'); return true;
 }

@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.77.0 – 2027-01-02
+
+- KISZÁLLÍTÁS (ADR-0078): csomagokat viszel a saját boltjaidból a település házaihoz. Bármelyik BOLTSOR csarnokában a 🚚 gomb nyitja (gépen `K`).
+  - Bepakolás: a csomagtartóban 6 hely van, a csomagok 1–4 helyet foglalnak. Néha minden befér, néha választanod kell; ami kint marad, azt a cica viszi ki.
+  - Útvonal: a térképen te jelölöd ki, melyik házhoz mész először, és látod, hány 🐾 lesz az út.
+  - Vezetés kölcsön furgonnal vagy a saját autóddal. Nyíl mutatja a következő házat, az ajtónál az `E` adja át a csomagot.
+  - A végén látod, mennyit kerestél, és volt-e rövidebb út. Nincs késés és nincs büntetés; a félbehagyott kört később folytathatod.
+- IDŐMÉRŐS FUTAM: ugyanitt, saját bolt nélkül is. Három cím, a saját rekordod ellen, címenként 60 Ft-ért; minden településnek külön rekordja van.
+
 ## 0.76.0 – 2027-01-02
 
 - PIACNAP (ADR-0077): egy napra saját standod lehet, és most te vagy a főnök. Bármelyik BOLTSOR csarnokában a 🎪 gomb nyitja (gépen `V`).
