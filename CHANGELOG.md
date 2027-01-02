@@ -2,6 +2,15 @@
 
 A verziószám jelentése: nagy.közepes.kicsi (SemVer-szerűen).
 
+## 0.76.0 – 2027-01-02
+
+- PIACNAP (ADR-0077): egy napra saját standod lehet, és most te vagy a főnök. Bármelyik BOLTSOR csarnokában a 🎪 gomb nyitja (gépen `V`).
+  - Megnézed, milyen nap lesz (meleg, hideg, esős vagy gyereknap), és kitalálod, mit keresnek majd az emberek.
+  - Bevásárolsz, és árat választasz: olcsón többen veszik, drágán kevesebben.
+  - Kiszolgálod a vevőket. Aki nem vesz, megmondja, miért.
+  - Este megszámolod, mi fogyott, mennyit költöttél, és mennyi jött be.
+- Nincs vesztes nap: ami megmarad, azt legközelebb is eladhatod. A készletet a TÁSKÁM lap is mutatja.
+
 ## 0.75.0 – 2027-01-02
 
 - Új téma: KEMPING ÉS TÚRA, az első boltja a TÚRABOLT (ADR-0076). Vevőnként 150 Ft.

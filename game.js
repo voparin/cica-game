@@ -1724,7 +1724,7 @@ function unpackFarm(o) {                              // tisztított betöltés:
   }
 }
 function applyEconomy(src) {                          // tisztított betöltés (helyi mentésből és a szerver állásából is): korlátos, csak ismert fajták
-  src = src && typeof src === 'object' ? src : {}; closeCheat(); closeSzep();   // a nyitott szülői menü előbb zár: a félbehagyott beírás ne a betöltött állásba írjon
+  src = src && typeof src === 'object' ? src : {}; closeCheat(); closeSzep(); closeNap();   // a nyitott szülői menü előbb zár: a félbehagyott beírás ne a betöltött állásba írjon
   player.money = START_MONEY; player.holding = ''; bagReset();
   for (const k of Object.keys(player.bag)) delete player.bag[k];
   for (const k of Object.keys(fridges)) delete fridges[k];
@@ -1748,6 +1748,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
   applyLearn(src.learn);
   applyBank(src.bank);
   applyTura(src.tura);
+  applyNap(src.nap);
   leaveBiz(); closeList(); applyBiz(src.shops);   // a nyitva maradt lista a régi állapothoz tartozna
   const x = src.xmas;
   if (x && typeof x === 'object' && !Array.isArray(x)) {
@@ -1762,7 +1763,7 @@ function applyEconomy(src) {                          // tisztított betöltés 
 function loadEconomy() {
   const get = k => { try { return (typeof localStorage !== 'undefined' && localStorage.getItem(k)) || null; } catch (e) { return null; } };
   const parse = k => { try { return JSON.parse(get(k)); } catch (e) { return null; } };   // sérült: alapérték
-  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY), learn: parse(LEARN_KEY), bank: parse(BANK_KEY), tura: parse(TURA_KEY) });
+  applyEconomy({ money: parse(WALLET_KEY), bag: parse(BAG_KEY), fridges: parse(FRIDGE_KEY), hand: parse(HAND_KEY), xmas: parse(XMAS_KEY), farm: parse(FARM_KEY), sacks: parse(SACKS_KEY), clothes: parse(CLOTHES_KEY), home: parse(HOME_KEY), decor: parse(DECOR_KEY), school: parse(SCHOOL_KEY), shops: parse(SHOPS_KEY), learn: parse(LEARN_KEY), bank: parse(BANK_KEY), tura: parse(TURA_KEY), nap: parse(NAP_KEY) });
 }
 function saveEconomy() {
   try {
@@ -1779,6 +1780,7 @@ function saveEconomy() {
     localStorage.setItem(LEARN_KEY, JSON.stringify(packLearn()));
     localStorage.setItem(BANK_KEY, JSON.stringify(packBank()));
     localStorage.setItem(TURA_KEY, JSON.stringify(packTura()));
+    localStorage.setItem(NAP_KEY, JSON.stringify(packNap()));
     localStorage.setItem(SHOPS_KEY, JSON.stringify(packBiz()));
     localStorage.setItem(DECOR_KEY, JSON.stringify(packDecor()));
     localStorage.setItem(HAND_KEY, JSON.stringify(isFood(player.holding) ? player.holding : ''));   // két lapon az utolsó mentés nyer
@@ -1788,7 +1790,7 @@ function saveEconomy() {
 const keys = Object.create(null);
 window.addEventListener('keydown', e => {
   if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;   // az űrlapba gépelt betű nem játékparancs
-  if (szepOpen() ? szepKey(e) : cheatOpen() ? cheatKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || cheatKey(e) || szepKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
+  if (napOpen() ? napKey(e) : szepOpen() ? szepKey(e) : cheatOpen() ? cheatKey(e) : bagOpen() ? bagKey(e) : helpKey(e) || bagKey(e) || cheatKey(e) || szepKey(e) || napKey(e)) return;   // a súgó (H / Esc) és a táska (B / Esc); nyitva minden más parancs áll
   if ((e.key === 'm' || e.key === 'M') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { if (mapOpen) closeMap(); else openMap(); return; }
   if (e.key === 'Escape' && (player.pen || player.shop) && !mapOpen) { if (player.shop) soundPlay('ajto'); leavePen(); leaveBiz(); return; }   // Esc: ki a kifutóból / a saját boltból
   if ((e.key === 'n' || e.key === 'N') && player.shop && !mapOpen && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { soundSet(!snd.on); return; }   // a boltban: hang ki / be
@@ -1849,7 +1851,7 @@ function handleTap(sx, sy) {
     return;
   }                                                     // utazás közben a koppintás nem mozgat (leszállni az E-gombbal lehet)
   if (mapOpen) { mapTap(sx, sy); return; }             // nyitott térképnél minden koppintás a térképé
-  if (szepTap(sx, sy)) return;                           // a 🎨 gomb a BOLTSOR csarnokában (ADR-0069)
+  if (szepTap(sx, sy) || napTap(sx, sy)) return;                           // a 🎨 gomb a BOLTSOR csarnokában (ADR-0069)
   if (player.shop && player.inHouse) { menuTap(sx, sy); return; }   // a saját boltban csak a gombjai élnek
   if (player.inHouse) {                                  // szobában: lapos koordináta, a falakon belülre szorítva
     if (!menuActive() && salePosterTap(sx, sy)) return;  // akciós plakát (a térkép-gomb helyére is lóghat: a látható plakát nyer)
@@ -1916,7 +1918,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   const tracker = makeTapTracker(), shopTaps = makeShopTaps();
   const pos = e => { const r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { left: 0, top: 0 }; return { id: e.pointerId, primary: e.isPrimary, x: e.clientX - r.left, y: e.clientY - r.top, t: e.timeStamp > 0 ? e.timeStamp : performance.now() }; };   // az esemény saját ideje: lassú gépen a késve feldolgozott koppintás ne tűnjön hosszúnak
   let mouseIn = false, curT = 0;                         // az egér a táskagombon nyomódott-e le; a mutató rejtve van, mozgatáskor rövid időre előjön (a BOLTSOR-on, ahol kattintani is lehet, ott marad)
-  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) || szepOn(szepLook(player.shop.id), 'cica') : (szepHall() && inBox(szepBtn(), p.x, p.y)) || (!!bagBox && inBox(bagBox, p.x, p.y)));   // a táskagomb, a saját boltban a gombok
+  const onBag = p => !mapOpen && (player.shop ? bizHit(p.x, p.y) >= 0 || playFree(player.shop) || szepOn(szepLook(player.shop.id), 'cica') : (szepHall() && (inBox(szepBtn(), p.x, p.y) || inBox(napBtn(), p.x, p.y))) || (!!bagBox && inBox(bagBox, p.x, p.y)));   // a táskagomb, a saját boltban a gombok
   canvas.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || !canvas.style || mapOpen || player.ride) return;   // a térkép és az utazás maga állítja a mutatót
     canvas.style.cursor = onBag(pos(e)) ? 'pointer' : 'default';
@@ -1926,7 +1928,7 @@ if (typeof canvas.addEventListener === 'function') {     // a vásznon; a kamu b
   canvas.addEventListener('contextrestored', () => { health.lost++; resize(); });   // kevés memóriánál a böngésző eldobhatja a vásznat
   canvas.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { const p = pos(e); tracker.down(p); shopTaps.down(p); } else mouseIn = e.button === 0 && onBag(pos(e)); });
   canvas.addEventListener('pointerup', e => {
-    if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) { if (player.shop) bizTap(p.x, p.y); else if (!szepTap(p.x, p.y)) bagTap(p.x, p.y); } mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
+    if (e.pointerType === 'mouse') { const p = pos(e); if (mapOpen) mapTap(p.x, p.y); else if (mouseIn && onBag(p)) { if (player.shop) bizTap(p.x, p.y); else if (!szepTap(p.x, p.y) && !napTap(p.x, p.y)) bagTap(p.x, p.y); } mouseIn = false; return; }   // az egér csak a nyitott térképen és a táskagombon él
     const p = pos(e), tap = tracker.up(p); if (shopTaps.up(p)) { goFullscreenOnce(); return; }
     if (tap) { handleTap(tap.x, tap.y); goFullscreenOnce(); }
   });
@@ -2339,7 +2341,7 @@ function hangOrnament(seed) {
   xmas[seed].sort(); player.holding = ''; saveEconomy();
 }
 function onUse() {
-  if (helpOpen() || bagOpen() || cheatOpen() || szepOpen()) return;
+  if (helpOpen() || bagOpen() || cheatOpen() || szepOpen() || napOpen()) return;
   if (mapOpen) return;
   if (!player.inHouse && player.lounge != null) { getUp(); return; }   // napozás: E-re felkel
   if (!player.inHouse && player.bounce != null) { endBounce(); return; }   // ugrálóvár: E-re leszáll
@@ -3832,7 +3834,7 @@ function drawInterior() {
   people.sort((a, b) => a.y - b.y);
   for (const p of people) p.draw();
   if (r.room && r.room.shop) drawShopFront(ox, oy, r);
-  ctx.restore(); drawSzepBtn();
+  ctx.restore(); drawSzepBtn(); drawNapBtn();
   if (player.inBed) {                                                                     // alvás: az egész képernyő sötét
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#fff'; ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Zzz…', W / 2, H / 2);
@@ -5710,7 +5712,7 @@ function acctMarkDirty() {
 }
 function buildProgress() {                            // a szinkronizált játékállás (korlátos: ≤ ACCT_SYNC_MAX ház hűtője / fája)
   const cap = o => { const out = {}; let n = 0; for (const k of Object.keys(o)) { if (n++ >= ACCT_SYNC_MAX) break; out[k] = o[k]; } return out; };
-  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), learn: packLearn(), bank: packBank(), tura: packTura(), vehicles: packOwned(), castle: castles.slice() };
+  const pr = { money: player.money, bag: { ...player.bag }, hand: isFood(player.holding) ? player.holding : '', fridges: cap(fridges), xmas: cap(xmas), farm: packFarm(ACCT_SYNC_MAX), sacks: packSacks(), clothes: packClothes(), home: home.seed, decor: packDecor(), school: school.stars, shops: packBiz(), learn: packLearn(), bank: packBank(), tura: packTura(), nap: packNap(), vehicles: packOwned(), castle: castles.slice() };
   if (!urlClock) pr.snowmen = snowmen.map(m => ({ x: Math.round(m.x), y: Math.round(m.y), s: m.s, year: m.year }));
   return fitProgress(pr);
 }
@@ -5905,7 +5907,7 @@ function frame(now) {
   time += dt; paceTick(now);                                         // globális óra (állatok kóborlása, stb.)
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);             // a rajzkód logikai (CSS) pixelben marad
   let bad = null; try {                                // a léptetés hibája se fagyassza le a képet
-  if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen() && !szepOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
+  if (!mapOpen && !helpOpen() && !bagOpen() && !cheatOpen() && !szepOpen() && !napOpen()) {   // nyitott térképnél / súgónál / táskánál / szülői menünél a játék áll (a hálózat él)
     if (player.inHouse) updateInterior(dt);
     else { transitTick(); updatePlayer(dt); updateDriving(dt); }
     earnTick(dt);                                      // fizetés: iroda asztalánál ülve
@@ -5936,6 +5938,7 @@ acctRestore();                                        // a mentett belépés (to
 initAcctUi();                                         // belépő gomb + űrlap (csak böngészőben)
 initBagUi();                                          // a TÁSKÁM lap (csak böngészőben)
 initSzepUi();                                         // a szépítés lapja (ADR-0069)
+initNapUi();                                          // a PIACNAP lapja (ADR-0077)
 initHelpUi();                                         // a ❓ gomb és a súgó (csak böngészőben)
 soundBind();                                          // a BOLTSOR hangjai (ADR-0068)
 initCheatUi();                                        // a rejtett szülői menü (csak böngészőben)

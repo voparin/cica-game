@@ -74,6 +74,7 @@ function bagSections() {                                 // a lap tartalma (tisz
     { k: 'penz', icon: '💰', title: `PÉNZTÁRCA: ${player.money} Ft`, use: 'EBBŐL VÁSÁROLSZ', empty: 'ÜRES: DOLGOZZ VAGY ADJ EL VALAMIT', money: moneyPieces(player.money) },
     ...(bankSum() ? [{ k: 'bank', icon: '🏦', title: 'A BANKBAN', use: '', empty: bankSum(), things: [] }] : []),
     ...turaBag(),
+    ...napBag(),
     { k: 'kez', icon: '✋', title: 'A KEZEMBEN', use: !hand ? '' : food ? 'EDD MEG OTTHON, VAGY TEDD EL' : isIce(hand) ? 'EDD MEG!' : isOrn(hand) ? 'TEDD A KARÁCSONYFÁRA' : hand === FEED ? 'ETESD MEG VELE AZ ÁLLATOKAT' : 'LE IS TEHETED', empty: 'ÜRES A KEZED', things: hand ? things({ [hand]: 1 }).map((q) => ({ ...q, price: 0 })) : [] },
     { k: 'szatyor', icon: '🛍️', title: 'SZATYOR', use: 'EDD MEG OTTHON, VAGY TEDD A HŰTŐBE', empty: 'ÜRES: VEGYÉL ÉTELT A BOLTBAN', things: things(player.bag) },
     { k: 'takarmany', icon: '🌾', title: `TAKARMÁNY: ${player.feedSack} / ${FEED_SACK_MAX}`, use: 'ETESD MEG VELE AZ ÁLLATOKAT', empty: 'ÜRES: A TANYÁN A LÁDÁNÁL TÖLTSD MEG', slots: Array(player.feedSack).fill(FEED), cap: FEED_SACK_MAX },
@@ -98,7 +99,7 @@ function bagFill() {
     } }
   }
 }
-function openBag() { if (!bagUi.panel || bagUi.on || mapOpen || helpOpen() || szepOpen()) return; releaseKeys(); bagFill(); bagUi.on = true; bagUi.panel.armed = false; bagUi.panel.style.display = 'flex'; bagUi.body.scrollTop = 0; }
+function openBag() { if (!bagUi.panel || bagUi.on || mapOpen || helpOpen() || szepOpen() || napOpen()) return; releaseKeys(); bagFill(); bagUi.on = true; bagUi.panel.armed = false; bagUi.panel.style.display = 'flex'; bagUi.body.scrollTop = 0; }
 function closeBag() { if (!bagUi.panel) return; bagUi.on = false; bagUi.panel.style.display = 'none'; }
 function bagKey(e) {                                     // igaz, ha a táskáé volt a billentyű (nyitva mindent elnyel)
   const plain = !e.ctrlKey && !e.metaKey && !e.altKey, b = (e.key === 'b' || e.key === 'B') && plain && !e.repeat;
